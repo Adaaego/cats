@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ArrowLeft, CheckCircle } from "lucide-react";
 import { serviceRecords } from "../../Lib/data-service";
 import FormField from "./FormField";
 
@@ -53,16 +54,21 @@ export default function MidweekForm({ onBack }) {
   };
 
   return (
-    <div className="max-w-2xl">
-      <button
-        onClick={onBack}
-        className="mb-8 text-primary hover:text-primary/80 font-semibold text-sm flex items-center gap-2"
-      >
-        Go Back
-      </button>
+    <div className="min-h-screen flex flex-col items-center justify-center px-4">
 
-      <div className="bg-card rounded-lg p-8 border border-border">
-        <h2 className="text-3xl font-bold text-foreground mb-2">
+      {/* ── Back button ── */}
+      <div className="w-full max-w-2xl mb-4">
+        <button
+          onClick={onBack}
+          className="inline-flex items-center gap-1.5 text-primary hover:text-primary/80 font-semibold text-sm transition-colors"
+        >
+          <ArrowLeft size={15} /> Go Back
+        </button>
+      </div>
+
+      {/* ── Card ── */}
+      <div className="w-full max-w-2xl bg-card rounded-xl p-8 border border-border shadow-sm">
+        <h2 className="text-3xl font-bold text-foreground mb-1">
           Mid-Week Service Entry
         </h2>
         <p className="text-muted-foreground text-sm mb-8">
@@ -70,6 +76,7 @@ export default function MidweekForm({ onBack }) {
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-8">
+
           <FormField
             label="Date"
             type="date"
@@ -80,7 +87,7 @@ export default function MidweekForm({ onBack }) {
           />
 
           <div>
-            <h3 className="text-lg font-semibold text-foreground mb-4">
+            <h3 className="text-base font-semibold text-foreground mb-4 pb-2 border-b border-border">
               Financial Information
             </h3>
             <FormField
@@ -94,7 +101,7 @@ export default function MidweekForm({ onBack }) {
           </div>
 
           <div>
-            <h3 className="text-lg font-semibold text-foreground mb-4">
+            <h3 className="text-base font-semibold text-foreground mb-4 pb-2 border-b border-border">
               Attendance
             </h3>
             <div className="grid grid-cols-2 gap-4">
@@ -116,12 +123,13 @@ export default function MidweekForm({ onBack }) {
           </div>
 
           {successMsg && (
-            <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 text-sm font-medium">
+            <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 text-sm font-medium">
+              <CheckCircle size={18} className="flex-shrink-0" />
               {successMsg}
             </div>
           )}
 
-          <div className="flex gap-3 pt-4">
+          <div className="flex gap-3 pt-2">
             <button
               type="button"
               onClick={onBack}
@@ -137,6 +145,7 @@ export default function MidweekForm({ onBack }) {
               {isLoading ? "Saving..." : "Save Entry"}
             </button>
           </div>
+
         </form>
       </div>
     </div>
