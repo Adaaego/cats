@@ -1,6 +1,6 @@
 import { useState } from "react";
+import { ArrowLeft, CheckCircle, Plus, X } from "lucide-react";
 import { serviceRecords } from "../../Lib/data-service";
-import { Button } from "../ui/Button";
 import FormField from "./FormField";
 
 export default function SundayForm({ onBack }) {
@@ -49,13 +49,13 @@ export default function SundayForm({ onBack }) {
     try {
       const dataToSubmit = {
         ...formData,
-        offering: parseFloat(formData.offering) || 0,
+        offering:         parseFloat(formData.offering)         || 0,
         childrenOffering: parseFloat(formData.childrenOffering) || 0,
-        contributions: parseFloat(formData.contributions) || 0,
-        tithe: parseFloat(formData.tithe) || 0,
-        numberChildren: parseInt(formData.numberChildren) || 0,
-        numberAdults: parseInt(formData.numberAdults) || 0,
-        totalAttendance: parseInt(formData.totalAttendance) || 0,
+        contributions:    parseFloat(formData.contributions)    || 0,
+        tithe:            parseFloat(formData.tithe)            || 0,
+        numberChildren:   parseInt(formData.numberChildren)     || 0,
+        numberAdults:     parseInt(formData.numberAdults)       || 0,
+        totalAttendance:  parseInt(formData.totalAttendance)    || 0,
         customFields,
         serviceType: "sunday",
         timestamp: new Date().toISOString(),
@@ -83,16 +83,21 @@ export default function SundayForm({ onBack }) {
   };
 
   return (
-    <div className="max-w-3xl">
-      <button
-        onClick={onBack}
-        className="mb-8 text-primary hover:text-primary/80 font-semibold text-sm flex items-center gap-2"
-      >
-        Go Back
-      </button>
+    <div className="min-h-screen flex flex-col items-center justify-center px-4 py-10">
 
-      <div className="bg-card rounded-lg p-8 border border-border">
-        <h2 className="text-3xl font-bold text-foreground mb-2">
+      {/* ── Back button ── */}
+      <div className="w-full max-w-3xl mb-4">
+        <button
+          onClick={onBack}
+          className="inline-flex items-center gap-1.5 text-primary hover:text-primary/80 font-semibold text-sm transition-colors"
+        >
+          <ArrowLeft size={15} /> Go Back
+        </button>
+      </div>
+
+      {/* ── Card ── */}
+      <div className="w-full max-w-3xl bg-card rounded-xl p-8 border border-border shadow-sm">
+        <h2 className="text-3xl font-bold text-foreground mb-1">
           Sunday Service Entry
         </h2>
         <p className="text-muted-foreground text-sm mb-8">
@@ -100,6 +105,7 @@ export default function SundayForm({ onBack }) {
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-8">
+
           <FormField
             label="Date"
             type="date"
@@ -109,100 +115,53 @@ export default function SundayForm({ onBack }) {
             required
           />
 
+          {/* ── Financial ── */}
           <div>
-            <h3 className="text-lg font-semibold text-foreground mb-4">
+            <h3 className="text-base font-semibold text-foreground mb-4 pb-2 border-b border-border">
               Financial Information
             </h3>
             <div className="grid grid-cols-2 gap-4">
-              <FormField
-                label="Offering"
-                type="number"
-                name="offering"
-                value={formData.offering}
-                onChange={handleInputChange}
-                placeholder="0.00"
-              />
-              <FormField
-                label="Children's Offering"
-                type="number"
-                name="childrenOffering"
-                value={formData.childrenOffering}
-                onChange={handleInputChange}
-                placeholder="0.00"
-              />
+              <FormField label="Offering"            type="number" name="offering"         value={formData.offering}         onChange={handleInputChange} placeholder="0.00" />
+              <FormField label="Children's Offering" type="number" name="childrenOffering" value={formData.childrenOffering} onChange={handleInputChange} placeholder="0.00" />
             </div>
             <div className="grid grid-cols-2 gap-4 mt-4">
-              <FormField
-                label="Contributions"
-                type="number"
-                name="contributions"
-                value={formData.contributions}
-                onChange={handleInputChange}
-                placeholder="0.00"
-              />
-              <FormField
-                label="Tithe"
-                type="number"
-                name="tithe"
-                value={formData.tithe}
-                onChange={handleInputChange}
-                placeholder="0.00"
-              />
+              <FormField label="Contributions" type="number" name="contributions" value={formData.contributions} onChange={handleInputChange} placeholder="0.00" />
+              <FormField label="Tithe"         type="number" name="tithe"         value={formData.tithe}         onChange={handleInputChange} placeholder="0.00" />
             </div>
           </div>
 
+          {/* ── Attendance ── */}
           <div>
-            <h3 className="text-lg font-semibold text-foreground mb-4">
+            <h3 className="text-base font-semibold text-foreground mb-4 pb-2 border-b border-border">
               Attendance
             </h3>
             <div className="grid grid-cols-3 gap-4">
-              <FormField
-                label="Number of Children"
-                type="number"
-                name="numberChildren"
-                value={formData.numberChildren}
-                onChange={handleInputChange}
-              />
-              <FormField
-                label="Number of Adults"
-                type="number"
-                name="numberAdults"
-                value={formData.numberAdults}
-                onChange={handleInputChange}
-              />
-              <FormField
-                label="Total Attendance"
-                type="number"
-                name="totalAttendance"
-                value={formData.totalAttendance}
-                onChange={handleInputChange}
-              />
+              <FormField label="Number of Children" type="number" name="numberChildren"  value={formData.numberChildren}  onChange={handleInputChange} />
+              <FormField label="Number of Adults"   type="number" name="numberAdults"    value={formData.numberAdults}    onChange={handleInputChange} />
+              <FormField label="Total Attendance"   type="number" name="totalAttendance" value={formData.totalAttendance} onChange={handleInputChange} />
             </div>
           </div>
 
+          {/* ── Additional / custom fields ── */}
           <div className="border-t border-border pt-8">
-            <h3 className="text-lg font-semibold text-foreground mb-4">
+            <h3 className="text-base font-semibold text-foreground mb-4 pb-2 border-b border-border">
               Additional Information
             </h3>
 
             {customFields.length > 0 && (
-              <div className="space-y-3 mb-6 p-4 bg-muted/30 rounded-lg">
+              <div className="space-y-2 mb-5 p-4 bg-muted/30 rounded-lg">
                 {customFields.map((field) => (
                   <div key={field.id} className="flex items-center justify-between">
                     <div>
-                      <p className="text-sm font-semibold text-foreground">
-                        {field.name}
-                      </p>
-                      <p className="text-sm text-muted-foreground">
-                        {field.value}
-                      </p>
+                      <p className="text-sm font-semibold text-foreground">{field.name}</p>
+                      <p className="text-sm text-muted-foreground">{field.value}</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => removeCustomField(field.id)}
-                      className="px-3 py-1 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded transition-colors"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-lg transition-colors"
                     >
-                      Remove
+                      <X size={12} /> Remove
                     </button>
                   </div>
                 ))}
@@ -229,20 +188,22 @@ export default function SundayForm({ onBack }) {
               <button
                 type="button"
                 onClick={addCustomField}
-                className="w-full px-4 py-3 text-sm border-2 border-secondary text-secondary-foreground hover:bg-secondary/10 rounded-lg transition-colors font-semibold"
+                className="inline-flex items-center gap-2 w-full justify-center px-4 py-3 text-sm border-2 border-secondary text-secondary-foreground hover:bg-secondary/10 rounded-lg transition-colors font-semibold"
               >
-                Add Field
+                <Plus size={15} /> Add Field
               </button>
             </div>
           </div>
 
+          {/* ── Success ── */}
           {successMsg && (
-            <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 text-sm font-medium">
+            <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 text-sm font-medium">
+              <CheckCircle size={18} className="flex-shrink-0" />
               {successMsg}
             </div>
           )}
 
-          <div className="flex gap-3 pt-4">
+          <div className="flex gap-3 pt-2">
             <button
               type="button"
               onClick={onBack}
@@ -258,6 +219,7 @@ export default function SundayForm({ onBack }) {
               {isLoading ? "Saving..." : "Save Entry"}
             </button>
           </div>
+
         </form>
       </div>
     </div>
