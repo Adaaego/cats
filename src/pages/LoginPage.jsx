@@ -58,17 +58,31 @@ const LoginPage = () => {
     }
 
     if (mode === "signup") {
-      if (!confirmPassword) {
-        setError("Please confirm your password.");
-        return;
-      }
-
-      if (password !== confirmPassword) {
-        setError("Passwords do not match.");
-        return;
-      }
+      const userCredential = await doCreateWithEmailAndPassword(
+        normalizedEmail,
+        password
+      );
+    
+      const user = userCredential.user;
+    
+      await setDoc(doc(db, "users", user.uid), {
+        email: user.email,
+        role: "member",
+        createdAt: serverTimestamp(),
+      });
+    
+      await sendEmailVerification(user);
+      await doSignOut();
+    
+      setMessage(
+        `Account created successfully. A verification email has been sent to ${normalizedEmail}. Please verify your email before signing in.`
+      );
+    
+      setMode("signin");
+      setPassword("");
+      setConfirmPassword("");
     }
-
+    
     try {
       setIsLoading(true);
 
