@@ -1,0 +1,144 @@
+import { useState } from "react";
+import { serviceRecords } from "../../Lib/data-service";
+import FormField from "./FormField";
+
+export default function MidweekForm({ onBack }) {
+  const [formData, setFormData] = useState({
+    date: new Date().toISOString().split("T")[0],
+    offering: "",
+    numberChildren: "",
+    numberAdults: "",
+  });
+
+  const [isLoading, setIsLoading] = useState(false);
+  const [successMsg, setSuccessMsg] = useState("");
+
+  const handleInputChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setIsLoading(true);
+    setSuccessMsg("");
+
+    try {
+      const dataToSubmit = {
+        ...formData,
+        offering: parseFloat(formData.offering) || 0,
+        numberChildren: parseInt(formData.numberChildren) || 0,
+        numberAdults: parseInt(formData.numberAdults) || 0,
+        totalAttendance:
+          (parseInt(formData.numberChildren) || 0) +
+          (parseInt(formData.numberAdults) || 0),
+        serviceType: "midweek",
+        timestamp: new Date().toISOString(),
+      };
+
+      await serviceRecords.add(dataToSubmit);
+      setSuccessMsg("Mid-week entry recorded successfully!");
+      setFormData({
+        date: new Date().toISOString().split("T")[0],
+        offering: "",
+        numberChildren: "",
+        numberAdults: "",
+      });
+      setTimeout(() => onBack(), 1500);
+    } catch (error) {
+      console.error("Error saving data:", error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <div className="max-w-2xl">
+      <button
+        onClick={onBack}
+        className="mb-8 text-primary hover:text-primary/80 font-semibold text-sm flex items-center gap-2"
+      >
+        Go Back
+      </button>
+
+      <div className="bg-card rounded-lg p-8 border border-border">
+        <h2 className="text-3xl font-bold text-foreground mb-2">
+          Mid-Week Service Entry
+        </h2>
+        <p className="text-muted-foreground text-sm mb-8">
+          Record offerings and attendance
+        </p>
+
+        <form onSubmit={handleSubmit} className="space-y-8">
+          <FormField
+            label="Date"
+            type="date"
+            name="date"
+            value={formData.date}
+            onChange={handleInputChange}
+            required
+          />
+
+          <div>
+            <h3 className="text-lg font-semibold text-foreground mb-4">
+              Financial Information
+            </h3>
+            <FormField
+              label="Offering"
+              type="number"
+              name="offering"
+              value={formData.offering}
+              onChange={handleInputChange}
+              placeholder="0.00"
+            />
+          </div>
+
+          <div>
+            <h3 className="text-lg font-semibold text-foreground mb-4">
+              Attendance
+            </h3>
+            <div className="grid grid-cols-2 gap-4">
+              <FormField
+                label="Number of Children"
+                type="number"
+                name="numberChildren"
+                value={formData.numberChildren}
+                onChange={handleInputChange}
+              />
+              <FormField
+                label="Number of Adults"
+                type="number"
+                name="numberAdults"
+                value={formData.numberAdults}
+                onChange={handleInputChange}
+              />
+            </div>
+          </div>
+
+          {successMsg && (
+            <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 text-sm font-medium">
+              {successMsg}
+            </div>
+          )}
+
+          <div className="flex gap-3 pt-4">
+            <button
+              type="button"
+              onClick={onBack}
+              className="flex-1 px-4 py-3 border border-border rounded-lg text-foreground hover:bg-muted transition-colors font-semibold text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="flex-1 px-4 py-3 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+            >
+              {isLoading ? "Saving..." : "Save Entry"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
