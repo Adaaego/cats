@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowLeft, CheckCircle } from "lucide-react";
-import { serviceRecords } from "../../Lib/data-service";
 import FormField from "./FormField";
+import { submitServiceRecord } from "../../Lib/Upload";
 
 export default function MidweekForm({ onBack }) {
   const [formData, setFormData] = useState({
@@ -23,21 +23,27 @@ export default function MidweekForm({ onBack }) {
     e.preventDefault();
     setIsLoading(true);
     setSuccessMsg("");
-
+  
     try {
+      const numberChildren = parseInt(formData.numberChildren, 10) || 0;
+      const numberAdults = parseInt(formData.numberAdults, 10) || 0;
+      const totalAttendance = numberChildren + numberAdults;
+  
       const dataToSubmit = {
-        ...formData,
+        date: formData.date,
         offering: parseFloat(formData.offering) || 0,
-        numberChildren: parseInt(formData.numberChildren) || 0,
-        numberAdults: parseInt(formData.numberAdults) || 0,
-        totalAttendance:
-          (parseInt(formData.numberChildren) || 0) +
-          (parseInt(formData.numberAdults) || 0),
+        numberChildren,
+        numberAdults,
+        totalAttendance,
         serviceType: "midweek",
         timestamp: new Date().toISOString(),
       };
-
-      await serviceRecords.add(dataToSubmit);
+  
+      await submitServiceRecord({
+        type: "mid-week-service",
+        data: dataToSubmit,
+      });
+  
       setSuccessMsg("Mid-week entry recorded successfully!");
       setFormData({
         date: new Date().toISOString().split("T")[0],
@@ -45,6 +51,7 @@ export default function MidweekForm({ onBack }) {
         numberChildren: "",
         numberAdults: "",
       });
+  
       setTimeout(() => onBack(), 1500);
     } catch (error) {
       console.error("Error saving data:", error);
@@ -52,6 +59,7 @@ export default function MidweekForm({ onBack }) {
       setIsLoading(false);
     }
   };
+  
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center px-4">

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowLeft, CheckCircle, Plus, X } from "lucide-react";
-import { serviceRecords } from "../../Lib/data-service";
 import FormField from "./FormField";
+import { submitServiceRecord } from "../../Lib/Upload";
 
 export default function SundayForm({ onBack }) {
   const [formData, setFormData] = useState({
@@ -45,23 +45,32 @@ export default function SundayForm({ onBack }) {
     e.preventDefault();
     setIsLoading(true);
     setSuccessMsg("");
-
+  
     try {
+      const numberChildren = parseInt(formData.numberChildren, 10) || 0;
+      const numberAdults = parseInt(formData.numberAdults, 10) || 0;
+      const totalAttendance =
+        parseInt(formData.totalAttendance, 10) || numberChildren + numberAdults;
+  
       const dataToSubmit = {
-        ...formData,
-        offering:         parseFloat(formData.offering)         || 0,
+        date: formData.date,
+        offering: parseFloat(formData.offering) || 0,
         childrenOffering: parseFloat(formData.childrenOffering) || 0,
-        contributions:    parseFloat(formData.contributions)    || 0,
-        tithe:            parseFloat(formData.tithe)            || 0,
-        numberChildren:   parseInt(formData.numberChildren)     || 0,
-        numberAdults:     parseInt(formData.numberAdults)       || 0,
-        totalAttendance:  parseInt(formData.totalAttendance)    || 0,
-        customFields,
+        contributions: parseFloat(formData.contributions) || 0,
+        tithe: parseFloat(formData.tithe) || 0,
+        numberChildren,
+        numberAdults,
+        totalAttendance,
         serviceType: "sunday",
         timestamp: new Date().toISOString(),
+        ...(customFields.length > 0 && { additionalInformation: customFields }),
       };
-
-      await serviceRecords.add(dataToSubmit);
+  
+      await submitServiceRecord({
+        type: "sunday-service",
+        data: dataToSubmit,
+      });
+  
       setSuccessMsg("Sunday entry recorded successfully!");
       setFormData({
         date: new Date().toISOString().split("T")[0],
@@ -74,6 +83,7 @@ export default function SundayForm({ onBack }) {
         totalAttendance: "",
       });
       setCustomFields([]);
+  
       setTimeout(() => onBack(), 1500);
     } catch (error) {
       console.error("Error saving data:", error);
@@ -81,7 +91,7 @@ export default function SundayForm({ onBack }) {
       setIsLoading(false);
     }
   };
-
+  
   return (
     <div className="min-h-screen flex flex-col items-center justify-center px-4 py-10">
 

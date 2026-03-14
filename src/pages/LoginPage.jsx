@@ -1,8 +1,18 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Church, Mail, Lock, CheckCircle, AlertCircle } from "lucide-react";
+import { sendEmailVerification } from "firebase/auth";
 import { Button } from "../components/ui/Button";
+import {
+  doSignInWithEmailAndPassword,
+  doCreateWithEmailAndPassword,
+  doSignOut,
+  doResetPassword,
+} from "../firebase/authMethods";
 
 const LoginPage = () => {
+  const navigate = useNavigate();
+
   const [mode, setMode] = useState("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -11,37 +21,121 @@ const LoginPage = () => {
   const [message, setMessage] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = (e) => {
+  const redirectPath = "/dashboard"; // change this to your actual post-login route
+
+  const getAuthErrorMessage = (error) => {
+    switch (error?.code) {
+      case "auth/invalid-email":
+        return "Please enter a valid email address.";
+      case "auth/user-not-found":
+      case "auth/wrong-password":
+      case "auth/invalid-credential":
+        return "Invalid email or password.";
+      case "auth/email-already-in-use":
+        return "An account already exists with this email address.";
+      case "auth/weak-password":
+        return "Password should be at least 6 characters long.";
+      case "auth/too-many-requests":
+        return "Too many attempts. Please try again later.";
+      default:
+        return error?.message || "Something went wrong. Please try again.";
+    }
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
+
+    if (isLoading) return;
+
     setError("");
     setMessage("");
-    setIsLoading(true);
 
-    setTimeout(() => {
-      if (!email || !password) {
-        setError("Please enter your email and password.");
-        setIsLoading(false);
+    const normalizedEmail = email.trim().toLowerCase();
+
+    if (!normalizedEmail || !password) {
+      setError("Please enter your email and password.");
+      return;
+    }
+
+    if (mode === "signup") {
+      if (!confirmPassword) {
+        setError("Please confirm your password.");
         return;
       }
 
-      if (mode === "signup") {
-        if (!confirmPassword) {
-          setError("Please confirm your password.");
-          setIsLoading(false);
-          return;
-        }
-        if (password !== confirmPassword) {
-          setError("Passwords do not match.");
-          setIsLoading(false);
-          return;
-        }
-        setMessage("Account created successfully. No authentication is connected yet.");
-      } else {
-        setMessage("Signed in successfully. No authentication is connected yet.");
+      if (password !== confirmPassword) {
+        setError("Passwords do not match.");
+        return;
       }
+    }
 
+    try {
+      setIsLoading(true);
+
+      if (mode === "signup") {
+        const userCredential = await doCreateWithEmailAndPassword(
+          normalizedEmail,
+          password
+        );
+
+        const user = userCredential.user;
+
+        await sendEmailVerification(user);
+        await doSignOut();
+
+        setMessage(
+          `Account created successfully. A verification email has been sent to ${normalizedEmail}. Please verify your email before signing in.`
+        );
+
+        setMode("signin");
+        setPassword("");
+        setConfirmPassword("");
+      } else {
+        const userCredential = await doSignInWithEmailAndPassword(
+          normalizedEmail,
+          password
+        );
+
+        const user = userCredential.user;
+        await user.reload();
+
+        if (!user.emailVerified) {
+          await doSignOut();
+          setError("Please verify your email address before signing in.");
+          return;
+        }
+
+        navigate(redirectPath);
+      }
+    } catch (error) {
+      setError(getAuthErrorMessage(error));
+    } finally {
       setIsLoading(false);
-    }, 500);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    if (isLoading) return;
+
+    setError("");
+    setMessage("");
+
+    const normalizedEmail = email.trim().toLowerCase();
+
+    if (!normalizedEmail) {
+      setError("Enter your email address first, then click Forgot Password.");
+      return;
+    }
+
+    try {
+      setIsLoading(true);
+      await doResetPassword(normalizedEmail);
+      setMessage(`Password reset email sent to ${normalizedEmail}.`);
+    } catch (error) {
+      setError(getAuthErrorMessage(error));
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const inputClass =
@@ -51,27 +145,32 @@ const LoginPage = () => {
     <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-b from-muted/50 to-background px-4 py-12">
       <div className="w-full max-w-md">
         <div className="bg-card rounded-xl shadow-xl p-10 border border-border">
-
-          {/* ── Brand header ── */}
           <div className="text-center mb-10">
             <div className="inline-flex items-center justify-center w-16 h-16 bg-primary/10 rounded-full mb-4">
               <Church size={30} className="text-primary" strokeWidth={1.8} />
             </div>
             <h1 className="text-4xl font-bold text-foreground">ST. MONICA</h1>
             <p className="text-foreground font-semibold mt-1">Anglican Church</p>
-            <p className="text-muted-foreground text-sm mt-3">Management System</p>
+            <p className="text-muted-foreground text-sm mt-3">
+              Management System
+            </p>
           </div>
 
-          {/* ── Mode toggle ── */}
           <div className="flex mb-6 rounded-lg border border-border overflow-hidden">
             {[
-              { id: "signin", label: "Sign In"        },
+              { id: "signin", label: "Sign In" },
               { id: "signup", label: "Create Account" },
             ].map((m) => (
               <button
                 key={m.id}
                 type="button"
-                onClick={() => { setMode(m.id); setError(""); setMessage(""); }}
+                onClick={() => {
+                  setMode(m.id);
+                  setError("");
+                  setMessage("");
+                  setPassword("");
+                  setConfirmPassword("");
+                }}
                 className={`flex-1 py-3 text-sm font-semibold transition-colors ${
                   mode === m.id
                     ? "bg-primary text-primary-foreground"
@@ -83,15 +182,16 @@ const LoginPage = () => {
             ))}
           </div>
 
-          {/* ── Form ── */}
           <form onSubmit={handleSubmit} className="space-y-5">
-
             <div>
               <label className="block text-sm font-semibold text-foreground mb-2">
                 Email Address
               </label>
               <div className="relative">
-                <Mail size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <Mail
+                  size={15}
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                />
                 <input
                   type="email"
                   value={email}
@@ -108,7 +208,10 @@ const LoginPage = () => {
                 Password
               </label>
               <div className="relative">
-                <Lock size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <Lock
+                  size={15}
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                />
                 <input
                   type="password"
                   value={password}
@@ -126,7 +229,10 @@ const LoginPage = () => {
                   Confirm Password
                 </label>
                 <div className="relative">
-                  <Lock size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                  <Lock
+                    size={15}
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                  />
                   <input
                     type="password"
                     value={confirmPassword}
@@ -136,6 +242,19 @@ const LoginPage = () => {
                     placeholder="Confirm your password"
                   />
                 </div>
+              </div>
+            )}
+
+            {mode === "signin" && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleForgotPassword}
+                  disabled={isLoading}
+                  className="text-sm text-primary hover:underline disabled:opacity-60"
+                >
+                  Forgot password?
+                </button>
               </div>
             )}
 
@@ -159,10 +278,13 @@ const LoginPage = () => {
               className="w-full px-4 py-3 text-base mt-1"
             >
               {isLoading
-                ? mode === "signup" ? "Creating Account..." : "Signing In..."
-                : mode === "signup" ? "Create Account"     : "Sign In"}
+                ? mode === "signup"
+                  ? "Creating Account..."
+                  : "Signing In..."
+                : mode === "signup"
+                ? "Create Account"
+                : "Sign In"}
             </Button>
-
           </form>
 
           <div className="mt-8 pt-6 border-t border-border">
