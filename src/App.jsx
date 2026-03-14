@@ -7,7 +7,7 @@ import Dashboard from "./pages/ManagementDashboard"
 
 const App = () => {
   return(
-    <Dashboard/>
+    <LoginPage/>
   )
 }
 
