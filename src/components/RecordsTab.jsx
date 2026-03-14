@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { serviceRecords } from "@/lib/dataService";
-import { exportRecordsToCSV } from "@/lib/csvExport";
+import { serviceRecords } from "../Lib/data-service";
 
 export default function RecordsTab() {
   const [records, setRecords] = useState([]);
