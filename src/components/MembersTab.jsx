@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { members as memberService } from "../Lib/data-service";
-import { exportMembersToCSV } from "../Lib/csvExport";
+import { exportMembersToCSV } from "../Lib/csvExports";
 
 export default function MembersTab() {
   const [members, setMembers] = useState([]);
