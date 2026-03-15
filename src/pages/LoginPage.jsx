@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Church, Mail, Lock, CheckCircle, AlertCircle } from "lucide-react";
 import { sendEmailVerification } from "firebase/auth";
+import { doc, setDoc, serverTimestamp, getDoc } from "firebase/firestore";
+import { db } from "../firebase/firebase";
 import { Button } from "../components/ui/Button";
 import {
   doSignInWithEmailAndPassword,
@@ -21,7 +23,7 @@ const LoginPage = () => {
   const [message, setMessage] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
-  const redirectPath = "/dashboard"; // change this to your actual post-login route
+  const redirectPath = "/dashboard";
 
   const getAuthErrorMessage = (error) => {
     switch (error?.code) {
@@ -32,13 +34,27 @@ const LoginPage = () => {
       case "auth/invalid-credential":
         return "Invalid email or password.";
       case "auth/email-already-in-use":
-        return "An account already exists with this email address.";
+        return "An authentication account already exists for this email. Try signing in, resetting the password, or resending the verification email.";
       case "auth/weak-password":
         return "Password should be at least 6 characters long.";
       case "auth/too-many-requests":
         return "Too many attempts. Please try again later.";
       default:
         return error?.message || "Something went wrong. Please try again.";
+    }
+  };
+
+  const ensureUserDocExists = async (user) => {
+    const userRef = doc(db, "users", user.uid);
+    const userSnap = await getDoc(userRef);
+
+    if (!userSnap.exists()) {
+      await setDoc(userRef, {
+        email: user.email,
+        role: "member",
+        access:"false",
+        createdAt: serverTimestamp(),
+      });
     }
   };
 
@@ -58,31 +74,17 @@ const LoginPage = () => {
     }
 
     if (mode === "signup") {
-      const userCredential = await doCreateWithEmailAndPassword(
-        normalizedEmail,
-        password
-      );
-    
-      const user = userCredential.user;
-    
-      await setDoc(doc(db, "users", user.uid), {
-        email: user.email,
-        role: "member",
-        createdAt: serverTimestamp(),
-      });
-    
-      await sendEmailVerification(user);
-      await doSignOut();
-    
-      setMessage(
-        `Account created successfully. A verification email has been sent to ${normalizedEmail}. Please verify your email before signing in.`
-      );
-    
-      setMode("signin");
-      setPassword("");
-      setConfirmPassword("");
+      if (!confirmPassword) {
+        setError("Please confirm your password.");
+        return;
+      }
+
+      if (password !== confirmPassword) {
+        setError("Passwords do not match.");
+        return;
+      }
     }
-    
+
     try {
       setIsLoading(true);
 
@@ -94,6 +96,7 @@ const LoginPage = () => {
 
         const user = userCredential.user;
 
+        await ensureUserDocExists(user);
         await sendEmailVerification(user);
         await doSignOut();
 
@@ -111,17 +114,21 @@ const LoginPage = () => {
         );
 
         const user = userCredential.user;
+        await ensureUserDocExists(user);
         await user.reload();
 
         if (!user.emailVerified) {
           await doSignOut();
-          setError("Please verify your email address before signing in.");
+          setError(
+            "Your account exists, but your email is not verified yet. Click 'Resend verification email' below."
+          );
           return;
         }
 
         navigate(redirectPath);
       }
     } catch (error) {
+      console.error("Auth error:", error);
       setError(getAuthErrorMessage(error));
     } finally {
       setIsLoading(false);
@@ -146,6 +153,47 @@ const LoginPage = () => {
       await doResetPassword(normalizedEmail);
       setMessage(`Password reset email sent to ${normalizedEmail}.`);
     } catch (error) {
+      console.error("Reset password error:", error);
+      setError(getAuthErrorMessage(error));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (isLoading) return;
+
+    setError("");
+    setMessage("");
+
+    const normalizedEmail = email.trim().toLowerCase();
+
+    if (!normalizedEmail || !password) {
+      setError(
+        "Enter the email and password for the account, then click Resend verification email."
+      );
+      return;
+    }
+
+    try {
+      setIsLoading(true);
+
+      const userCredential = await doSignInWithEmailAndPassword(
+        normalizedEmail,
+        password
+      );
+
+      const user = userCredential.user;
+
+      await ensureUserDocExists(user);
+      await sendEmailVerification(user);
+      await doSignOut();
+
+      setMessage(
+        `Verification email sent to ${normalizedEmail}. Please also check spam or promotions folders.`
+      );
+    } catch (error) {
+      console.error("Resend verification error:", error);
       setError(getAuthErrorMessage(error));
     } finally {
       setIsLoading(false);
@@ -260,7 +308,7 @@ const LoginPage = () => {
             )}
 
             {mode === "signin" && (
-              <div className="flex justify-end">
+              <div className="flex items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={handleForgotPassword}
@@ -268,6 +316,15 @@ const LoginPage = () => {
                   className="text-sm text-primary hover:underline disabled:opacity-60"
                 >
                   Forgot password?
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleResendVerification}
+                  disabled={isLoading}
+                  className="text-sm text-primary hover:underline disabled:opacity-60"
+                >
+                  Resend verification email
                 </button>
               </div>
             )}
@@ -311,7 +368,7 @@ const LoginPage = () => {
         </div>
 
         <p className="text-center text-xs text-muted-foreground mt-6">
-          © 2026 St Monica's Anglican Church. All rights reserved.
+          © 2026 St Monica&apos;s Anglican Church. All rights reserved.
         </p>
       </div>
     </div>
