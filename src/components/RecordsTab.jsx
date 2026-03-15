@@ -7,16 +7,17 @@ import {
   TrendingUp,
   Sun,
   Moon,
+  CalendarDays,
+  X,
 } from "lucide-react";
 import { subscribeToServiceRecords } from "../Lib/serviceRecords";
 import { exportRecordsToCSV } from "../Lib/csvExports";
-
-
 
 export default function RecordsTab() {
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterType, setFilterType] = useState("all");
+  const [customDate, setCustomDate] = useState("");
 
   useEffect(() => {
     const unsubscribe = subscribeToServiceRecords(
@@ -83,11 +84,26 @@ export default function RecordsTab() {
           return normalizedRecordDate >= monthAgo && normalizedRecordDate <= today;
         }
 
+        case "custom": {
+          if (!customDate) return true;
+
+          const selectedDate = new Date(customDate);
+          const normalizedSelectedDate = new Date(
+            selectedDate.getFullYear(),
+            selectedDate.getMonth(),
+            selectedDate.getDate()
+          );
+
+          return (
+            normalizedRecordDate.getTime() === normalizedSelectedDate.getTime()
+          );
+        }
+
         default:
           return true;
       }
     });
-  }, [records, filterType]);
+  }, [records, filterType, customDate]);
 
   const totals = useMemo(() => {
     return filteredRecords.reduce(
@@ -129,6 +145,17 @@ export default function RecordsTab() {
     { id: "month", label: "Last 30 Days" },
   ];
 
+  const handleCustomDateChange = (e) => {
+    const value = e.target.value;
+    setCustomDate(value);
+    setFilterType(value ? "custom" : "all");
+  };
+
+  const clearCustomDate = () => {
+    setCustomDate("");
+    setFilterType("all");
+  };
+
   if (loading) {
     return (
       <div className="text-center py-12 text-muted-foreground text-sm">
@@ -156,12 +183,15 @@ export default function RecordsTab() {
         </button>
       </div>
 
-      <div className="flex gap-2 flex-wrap">
+      <div className="flex flex-wrap items-center gap-2">
         {filters.map((f) => (
           <button
             key={f.id}
-            onClick={() => setFilterType(f.id)}
-            className={`px-4 py-2 rounded-lg font-medium text-sm transition-colors ${
+            onClick={() => {
+              setFilterType(f.id);
+              setCustomDate("");
+            }}
+            className={`h-10 px-4 rounded-lg font-medium text-sm transition-all ${
               filterType === f.id
                 ? "bg-primary text-primary-foreground shadow-sm"
                 : "bg-muted text-foreground hover:bg-muted/80"
@@ -170,6 +200,46 @@ export default function RecordsTab() {
             {f.label}
           </button>
         ))}
+
+        <div
+          className={`relative flex items-center h-10 rounded-lg border shadow-sm transition-all overflow-hidden ${
+            filterType === "custom"
+              ? "border-primary ring-2 ring-primary/15 bg-card"
+              : "border-border bg-card hover:border-primary/40"
+          }`}
+        >
+          <div className="flex items-center gap-2 px-3 text-sm text-muted-foreground border-r border-border h-full bg-muted/30">
+            <CalendarDays size={15} />
+            <span className="font-medium whitespace-nowrap">Custom Date</span>
+          </div>
+
+          <input
+            type="date"
+            value={customDate}
+            onChange={handleCustomDateChange}
+            className="h-full px-3 pr-10 text-sm bg-transparent text-foreground outline-none min-w-[180px]"
+          />
+
+          {customDate && (
+            <button
+              type="button"
+              onClick={clearCustomDate}
+              className="absolute right-2 inline-flex items-center justify-center w-6 h-6 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+              aria-label="Clear custom date"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+
+        {filterType === "custom" && customDate && (
+          <span className="text-sm text-muted-foreground ml-1">
+            Showing:{" "}
+            <span className="font-medium text-foreground">
+              {formatDate(customDate)}
+            </span>
+          </span>
+        )}
       </div>
 
       {filteredRecords.length > 0 && (
@@ -313,7 +383,9 @@ export default function RecordsTab() {
       </div>
 
       {records.some(
-        (r) => Array.isArray(r.additionalInformation) && r.additionalInformation.length > 0
+        (r) =>
+          Array.isArray(r.additionalInformation) &&
+          r.additionalInformation.length > 0
       ) && (
         <div className="rounded-xl border border-border p-6 bg-card shadow-sm">
           <h3 className="text-xl font-bold text-foreground mb-6">
