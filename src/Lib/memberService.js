@@ -2,7 +2,7 @@ import {
     collection,
     deleteDoc,
     doc,
-    getDocs,
+    onSnapshot,
     orderBy,
     query,
     updateDoc,
@@ -12,22 +12,58 @@ import {
   
   const MEMBERS_COLLECTION = "members";
   
+  let membersCache = [];
+  let hasLoadedMembers = false;
+  
+  const normalizeMembers = (snapshot) => {
+    const list = snapshot.docs.map((docSnap) => ({
+      id: docSnap.id,
+      ...docSnap.data(),
+    }));
+  
+    membersCache = list;
+    hasLoadedMembers = true;
+  
+    return list;
+  };
+  
   export const members = {
     /**
-     * Fetches all members sorted alphabetically by full name.
+     * Returns the last loaded members immediately.
+     * This avoids the visible delay when the tab is opened again.
      */
-    async getAll() {
+    getCached() {
+      return membersCache;
+    },
+  
+    /**
+     * Tells the UI whether members have already been loaded before.
+     */
+    hasLoaded() {
+      return hasLoadedMembers;
+    },
+  
+    /**
+     * Subscribes to the members collection in real time.
+     * The UI gets updates immediately when data changes.
+     */
+    subscribe(callback, onError) {
       const q = query(
         collection(db, MEMBERS_COLLECTION),
         orderBy("fullName", "asc")
       );
   
-      const snapshot = await getDocs(q);
-  
-      return snapshot.docs.map((docSnap) => ({
-        id: docSnap.id,
-        ...docSnap.data(),
-      }));
+      return onSnapshot(
+        q,
+        (snapshot) => {
+          const list = normalizeMembers(snapshot);
+          callback(list);
+        },
+        (error) => {
+          console.error("Error subscribing to members:", error);
+          if (onError) onError(error);
+        }
+      );
     },
   
     /**

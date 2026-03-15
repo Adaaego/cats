@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Download,
   UserPlus,
@@ -12,8 +12,8 @@ import { members as memberService } from "../Lib/memberService";
 import { exportMembersToCSV } from "../Lib/csvExports";
 
 export default function MembersTab() {
-  const [members, setMembers] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [members, setMembers] = useState(() => memberService.getCached());
+  const [loading, setLoading] = useState(() => !memberService.hasLoaded());
   const [showForm, setShowForm] = useState(false);
   const [formData, setFormData] = useState({
     fullName: "",
@@ -22,21 +22,19 @@ export default function MembersTab() {
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const reload = async () => {
-    const list = await memberService.getAll();
-    setMembers(list);
-  };
-
   useEffect(() => {
-    (async () => {
-      try {
-        await reload();
-      } catch (e) {
-        console.error("Error loading members:", e);
-      } finally {
+    const unsubscribe = memberService.subscribe(
+      (list) => {
+        setMembers(list);
+        setLoading(false);
+      },
+      (error) => {
+        console.error("Error loading members:", error);
         setLoading(false);
       }
-    })();
+    );
+
+    return () => unsubscribe();
   }, []);
 
   const handleAddMember = async (e) => {
@@ -48,7 +46,6 @@ export default function MembersTab() {
 
     try {
       await memberService.add(formData);
-      await reload();
       setFormData({ fullName: "", phoneNumber: "", status: "active" });
       setShowForm(false);
     } catch (err) {
@@ -64,9 +61,8 @@ export default function MembersTab() {
         id,
         current === "active" ? "inactive" : "active"
       );
-      await reload();
     } catch (e) {
-      console.error(e);
+      console.error("Error updating status:", e);
     }
   };
 
@@ -75,17 +71,20 @@ export default function MembersTab() {
   };
 
   const handleDeleteMember = async (id) => {
-    if (!confirm("Are you sure you want to delete this member?")) return;
+    if (!window.confirm("Are you sure you want to delete this member?")) return;
 
     try {
       await memberService.delete(id);
-      await reload();
     } catch (e) {
-      console.error(e);
+      console.error("Error deleting member:", e);
     }
   };
 
-  const activeCount = members.filter((m) => m.status !== "inactive").length;
+  const activeCount = useMemo(
+    () => members.filter((m) => m.status !== "inactive").length,
+    [members]
+  );
+
   const inactiveCount = members.length - activeCount;
 
   return (
@@ -138,9 +137,7 @@ export default function MembersTab() {
 
       <div
         className={`grid transition-all duration-300 ease-out ${
-          showForm
-            ? "grid-rows-[1fr] opacity-100"
-            : "grid-rows-[0fr] opacity-0"
+          showForm ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
         }`}
       >
         <div className="overflow-hidden">
@@ -219,12 +216,6 @@ export default function MembersTab() {
         </div>
       </div>
 
-      {loading && (
-        <div className="text-center py-12 text-muted-foreground text-sm">
-          Loading members...
-        </div>
-      )}
-
       <div className="rounded-xl border border-border overflow-hidden shadow-sm">
         <table className="w-full">
           <thead>
@@ -245,7 +236,27 @@ export default function MembersTab() {
           </thead>
 
           <tbody className="divide-y divide-border">
-            {!loading && members.length === 0 ? (
+            {loading ? (
+              [...Array(4)].map((_, idx) => (
+                <tr key={idx} className={idx % 2 !== 0 ? "bg-muted/20" : ""}>
+                  <td className="px-6 py-4">
+                    <div className="h-4 w-40 animate-pulse rounded bg-muted" />
+                  </td>
+                  <td className="px-6 py-4">
+                    <div className="h-4 w-32 animate-pulse rounded bg-muted" />
+                  </td>
+                  <td className="px-6 py-4 text-center">
+                    <div className="mx-auto h-7 w-20 animate-pulse rounded-full bg-muted" />
+                  </td>
+                  <td className="px-6 py-4">
+                    <div className="mx-auto flex w-fit gap-2">
+                      <div className="h-9 w-20 animate-pulse rounded-lg bg-muted" />
+                      <div className="h-9 w-24 animate-pulse rounded-lg bg-muted" />
+                    </div>
+                  </td>
+                </tr>
+              ))
+            ) : members.length === 0 ? (
               <tr>
                 <td
                   colSpan={4}
