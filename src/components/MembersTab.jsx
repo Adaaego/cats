@@ -83,8 +83,7 @@ export default function MembersTab() {
             onClick={() => exportMembersToCSV(members)}
             className="inline-flex items-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold text-sm transition-colors shadow-sm"
           >
-            <Download size={15} />
-            Export CSV
+            <Download size={15} /> Export CSV
           </button>
           <button
             onClick={() => setShowForm(!showForm)}
@@ -97,9 +96,9 @@ export default function MembersTab() {
 
       {/* ── Add member form ── */}
       {showForm && (
-        <div className="bg-card rounded-xl p-8 border-2 border-secondary shadow-sm">
-          <h3 className="text-xl font-semibold text-foreground mb-6">Add New Member</h3>
-          <form onSubmit={handleAddMember} className="space-y-5 max-w-md">
+        <div className="max-w-md bg-card rounded-xl p-6 border-2 border-secondary shadow-sm">
+          <h3 className="text-lg font-semibold text-foreground mb-5">Add New Member</h3>
+          <form onSubmit={handleAddMember} className="space-y-4">
             <div>
               <label className="block text-sm font-semibold text-foreground mb-2">Full Name</label>
               <input
