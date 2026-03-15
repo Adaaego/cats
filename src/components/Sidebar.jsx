@@ -91,7 +91,10 @@ export default function Sidebar({ activeTab, onTabChange }) {
           return (
             <button
               key={id}
-              onClick={() => onTabChange(id)}
+              onClick={() => {
+                if (!isActive) onTabChange(id);
+              }}
+              
               className="w-full flex items-center gap-3 px-[14px] py-[11px] rounded-[9px] text-left relative transition-all duration-200"
               style={{
                 background: isActive ? "rgba(196, 164, 100, 0.12)" : "transparent",
