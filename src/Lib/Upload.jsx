@@ -3,11 +3,8 @@ import { db } from "../firebase/firebase";
 
 const SERVICE_RECORDS_COLLECTION = "serviceRecords";
 const MEMBERS_COLLECTION = "members";
+const ATTENDANCE_COLLECTION = "attendanceRecords";
 
-/**
- * Removes values that do not add useful meaning to the document.
- * Keeps 0, false, arrays, and objects.
- */
 const removeEmptyValues = (data) => {
   return Object.fromEntries(
     Object.entries(data).filter(([, value]) => {
@@ -18,10 +15,6 @@ const removeEmptyValues = (data) => {
   );
 };
 
-/**
- * Writes one document into any Firestore collection.
- * A timestamp is added so records can be sorted later.
- */
 const addDocumentToCollection = async (collectionName, data) => {
   if (!collectionName) {
     throw new Error("A collection name is required.");
@@ -46,10 +39,6 @@ const addDocumentToCollection = async (collectionName, data) => {
   };
 };
 
-/**
- * Saves one service record into Firestore.
- * Records stay in one collection and are separated by type.
- */
 export const submitServiceRecord = async ({ type, data }) => {
   if (!type) {
     throw new Error("A record type is required.");
@@ -62,14 +51,58 @@ export const submitServiceRecord = async ({ type, data }) => {
   });
 };
 
-/**
- * Saves one church member into Firestore.
- * Each member stores the core directory details needed by the app.
- */
 export const submitMember = async ({ fullName, phoneNumber, status = "active" }) => {
   return addDocumentToCollection(MEMBERS_COLLECTION, {
     fullName: fullName?.trim(),
     phoneNumber: phoneNumber?.trim(),
     status,
+  });
+};
+
+/**
+ * Saves one completed attendance record.
+ * The date is created automatically when attendance is closed.
+ */
+export const submitAttendanceRecord = async ({ members, presentMemberIds }) => {
+  if (!Array.isArray(members)) {
+    throw new Error("Members must be provided as an array.");
+  }
+
+  if (!Array.isArray(presentMemberIds)) {
+    throw new Error("Present members must be provided as an array.");
+  }
+
+  const today = new Date().toISOString().split("T")[0];
+
+  const presentMembers = members
+    .filter((member) => presentMemberIds.includes(member.id))
+    .map((member) => ({
+      memberId: member.id,
+      fullName: member.fullName,
+      phoneNumber: member.phoneNumber || "",
+      attendanceStatus: "present",
+    }));
+
+  const absentMembers = members
+    .filter((member) => !presentMemberIds.includes(member.id))
+    .map((member) => ({
+      memberId: member.id,
+      fullName: member.fullName,
+      phoneNumber: member.phoneNumber || "",
+      attendanceStatus: "absent",
+    }));
+
+  return addDocumentToCollection(ATTENDANCE_COLLECTION, {
+    type: "member-attendance",
+    date: today,
+    totalMembers: members.length,
+    presentCount: presentMembers.length,
+    absentCount: absentMembers.length,
+    presentMemberIds,
+    absentMemberIds: absentMembers.map((member) => member.memberId),
+    presentMembers,
+    absentMembers,
+    attendanceList: [...presentMembers, ...absentMembers],
+    submittedAt: serverTimestamp(),
   });
 };
