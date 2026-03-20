@@ -52,7 +52,7 @@ const LoginPage = () => {
       await setDoc(userRef, {
         email: user.email,
         role: "member",
-        access:"false",
+        access: "false",
         createdAt: serverTimestamp(),
       });
     }
@@ -201,23 +201,24 @@ const LoginPage = () => {
   };
 
   const inputClass =
-    "w-full px-4 py-3 border border-border rounded-lg bg-background text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all";
+    "w-full px-4 py-3 border border-border rounded-lg bg-background text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all text-base";
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-b from-muted/50 to-background px-4 py-12">
-      <div className="w-full max-w-md">
-        <div className="bg-card rounded-xl shadow-xl p-10 border border-border">
-          <div className="text-center mb-10">
-            <div className="inline-flex items-center justify-center w-16 h-16 bg-primary/10 rounded-full mb-4">
-              <Church size={30} className="text-primary" strokeWidth={1.8} />
+    <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-b from-muted/50 to-background px-4 py-10 sm:py-12">
+      <div className="w-full max-w-sm sm:max-w-md">
+        <div className="bg-card rounded-xl shadow-xl p-6 sm:p-10 border border-border">
+
+          {/* Header */}
+          <div className="text-center mb-8">
+            <div className="inline-flex items-center justify-center w-14 h-14 sm:w-16 sm:h-16 bg-primary/10 rounded-full mb-4">
+              <Church size={26} className="text-primary" strokeWidth={1.8} />
             </div>
-            <h1 className="text-4xl font-bold text-foreground">ST. MONICA</h1>
-            <p className="text-foreground font-semibold mt-1">Anglican Church</p>
-            <p className="text-muted-foreground text-sm mt-3">
-              Management System
-            </p>
+            <h1 className="text-3xl sm:text-4xl font-bold text-foreground">ST. MONICA</h1>
+            <p className="text-foreground font-semibold mt-1 text-sm sm:text-base">Anglican Church</p>
+            <p className="text-muted-foreground text-xs sm:text-sm mt-2">Management System</p>
           </div>
 
+          {/* Mode toggle */}
           <div className="flex mb-6 rounded-lg border border-border overflow-hidden">
             {[
               { id: "signin", label: "Sign In" },
@@ -233,7 +234,7 @@ const LoginPage = () => {
                   setPassword("");
                   setConfirmPassword("");
                 }}
-                className={`flex-1 py-3 text-sm font-semibold transition-colors ${
+                className={`flex-1 py-2.5 sm:py-3 text-sm font-semibold transition-colors ${
                   mode === m.id
                     ? "bg-primary text-primary-foreground"
                     : "bg-background text-muted-foreground hover:bg-muted"
@@ -244,15 +245,16 @@ const LoginPage = () => {
             ))}
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          {/* Form */}
+          <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
             <div>
-              <label className="block text-sm font-semibold text-foreground mb-2">
+              <label className="block text-sm font-semibold text-foreground mb-1.5 sm:mb-2">
                 Email Address
               </label>
               <div className="relative">
                 <Mail
                   size={15}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
                 />
                 <input
                   type="email"
@@ -261,18 +263,19 @@ const LoginPage = () => {
                   className={`${inputClass} pl-10`}
                   disabled={isLoading}
                   placeholder="your.email@example.com"
+                  autoComplete="email"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-foreground mb-2">
+              <label className="block text-sm font-semibold text-foreground mb-1.5 sm:mb-2">
                 Password
               </label>
               <div className="relative">
                 <Lock
                   size={15}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
                 />
                 <input
                   type="password"
@@ -281,19 +284,20 @@ const LoginPage = () => {
                   className={`${inputClass} pl-10`}
                   disabled={isLoading}
                   placeholder="Enter your password"
+                  autoComplete={mode === "signup" ? "new-password" : "current-password"}
                 />
               </div>
             </div>
 
             {mode === "signup" && (
               <div>
-                <label className="block text-sm font-semibold text-foreground mb-2">
+                <label className="block text-sm font-semibold text-foreground mb-1.5 sm:mb-2">
                   Confirm Password
                 </label>
                 <div className="relative">
                   <Lock
                     size={15}
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
                   />
                   <input
                     type="password"
@@ -302,27 +306,27 @@ const LoginPage = () => {
                     className={`${inputClass} pl-10`}
                     disabled={isLoading}
                     placeholder="Confirm your password"
+                    autoComplete="new-password"
                   />
                 </div>
               </div>
             )}
 
             {mode === "signin" && (
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3">
                 <button
                   type="button"
                   onClick={handleForgotPassword}
                   disabled={isLoading}
-                  className="text-sm text-primary hover:underline disabled:opacity-60"
+                  className="text-sm text-primary hover:underline disabled:opacity-60 text-left"
                 >
                   Forgot password?
                 </button>
-
                 <button
                   type="button"
                   onClick={handleResendVerification}
                   disabled={isLoading}
-                  className="text-sm text-primary hover:underline disabled:opacity-60"
+                  className="text-sm text-primary hover:underline disabled:opacity-60 text-left sm:text-right"
                 >
                   Resend verification email
                 </button>
@@ -330,16 +334,16 @@ const LoginPage = () => {
             )}
 
             {error && (
-              <div className="flex items-center gap-3 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm font-medium">
-                <AlertCircle size={16} className="flex-shrink-0" />
-                {error}
+              <div className="flex items-start gap-3 p-3.5 sm:p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm font-medium">
+                <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                <span>{error}</span>
               </div>
             )}
 
             {message && (
-              <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 text-sm font-medium">
-                <CheckCircle size={16} className="flex-shrink-0" />
-                {message}
+              <div className="flex items-start gap-3 p-3.5 sm:p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 text-sm font-medium">
+                <CheckCircle size={16} className="shrink-0 mt-0.5" />
+                <span>{message}</span>
               </div>
             )}
 
@@ -358,7 +362,7 @@ const LoginPage = () => {
             </Button>
           </form>
 
-          <div className="mt-8 pt-6 border-t border-border">
+          <div className="mt-6 sm:mt-8 pt-5 sm:pt-6 border-t border-border">
             <p className="text-center text-xs text-muted-foreground">
               {mode === "signup"
                 ? "Create an account to get started"
@@ -367,7 +371,7 @@ const LoginPage = () => {
           </div>
         </div>
 
-        <p className="text-center text-xs text-muted-foreground mt-6">
+        <p className="text-center text-xs text-muted-foreground mt-5 sm:mt-6">
           © 2026 St Monica&apos;s Anglican Church. All rights reserved.
         </p>
       </div>
