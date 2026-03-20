@@ -11,15 +11,7 @@ import { members as memberService } from "../Lib/memberService";
 import { subscribeToAttendanceWindow } from "../Lib/attendanceService";
 import { exportAttendanceToCSV } from "../Lib/csvExports";
 
-const DAYS = [
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-];
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export default function AttendanceTab() {
   const [members, setMembers] = useState(() => memberService.getCached?.() || []);
@@ -51,8 +43,7 @@ export default function AttendanceTab() {
   useEffect(() => {
     const unsubscribe = memberService.subscribe(
       (list) => {
-        const activeMembers = list.filter((member) => member.status !== "inactive");
-        setMembers(activeMembers);
+        setMembers(list.filter((m) => m.status !== "inactive"));
         setLoadingMembers(false);
       },
       (error) => {
@@ -60,7 +51,6 @@ export default function AttendanceTab() {
         setLoadingMembers(false);
       }
     );
-
     return () => unsubscribe();
   }, []);
 
@@ -88,18 +78,11 @@ export default function AttendanceTab() {
     const start = new Date(today);
     start.setMonth(start.getMonth() - 3);
 
-    const startDate = start.toISOString().split("T")[0];
-    const endDate = today.toISOString().split("T")[0];
-
     const unsubscribe = subscribeToAttendanceWindow(
-      startDate,
-      endDate,
-      ({ records }) => {
-        setHistoryRecords(records);
-      },
-      (error) => {
-        console.error("Error loading attendance history:", error);
-      }
+      start.toISOString().split("T")[0],
+      today.toISOString().split("T")[0],
+      ({ records }) => setHistoryRecords(records),
+      (error) => console.error("Error loading attendance history:", error)
     );
 
     return () => unsubscribe();
@@ -121,18 +104,18 @@ export default function AttendanceTab() {
     if (period === "all") return members;
 
     const cutoff = new Date();
-
     if (period === "2weeks") cutoff.setDate(cutoff.getDate() - 14);
     else if (period === "1month") cutoff.setMonth(cutoff.getMonth() - 1);
     else if (period === "3months") cutoff.setMonth(cutoff.getMonth() - 3);
 
     return members.filter((member) => {
       const lastPresentDate = historyRecords
-        .filter((record) =>
-          Array.isArray(record.presentMemberIds) &&
-          record.presentMemberIds.includes(member.id)
+        .filter(
+          (r) =>
+            Array.isArray(r.presentMemberIds) &&
+            r.presentMemberIds.includes(member.id)
         )
-        .map((record) => record.date)
+        .map((r) => r.date)
         .sort()
         .pop();
 
@@ -144,10 +127,10 @@ export default function AttendanceTab() {
     absenceFilter === "all" ? members : getMembersAbsentFor(absenceFilter);
 
   const filters = [
-    { id: "all", label: "All Members" },
-    { id: "2weeks", label: "Absent 2+ Weeks" },
-    { id: "1month", label: "Absent 1+ Month" },
-    { id: "3months", label: "Absent 3+ Months" },
+    { id: "all", label: "All" },
+    { id: "2weeks", label: "2+ Weeks" },
+    { id: "1month", label: "1+ Month" },
+    { id: "3months", label: "3+ Months" },
   ];
 
   const loading = loadingMembers || loadingAttendance;
@@ -162,27 +145,26 @@ export default function AttendanceTab() {
 
   const weekStart = new Date(weekDates[0]);
   const weekEnd = new Date(weekDates[6]);
-  const weekLabel = `${weekStart.toLocaleDateString("en-US", {
-    month: "short",
-  })} ${weekStart.getDate()} – ${weekEnd.toLocaleDateString("en-US", {
-    month: "short",
-  })} ${weekEnd.getDate()}, ${weekEnd.getFullYear()}`;
+  const weekLabel = `${weekStart.toLocaleDateString("en-US", { month: "short" })} ${weekStart.getDate()} – ${weekEnd.toLocaleDateString("en-US", { month: "short" })} ${weekEnd.getDate()}, ${weekEnd.getFullYear()}`;
 
   return (
-    <div className="space-y-8 p-1">
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6">
+    <div className="space-y-6 p-1">
+
+      {/* Header */}
+      <div className="flex flex-col gap-4">
         <div>
-          <h2 className="text-3xl font-bold text-foreground">Weekly Attendance</h2>
-          <p className="text-muted-foreground mt-1">{weekLabel}</p>
-          <p className="text-sm text-muted-foreground mt-0.5">
+          <h2 className="text-2xl sm:text-3xl font-bold text-foreground">Weekly Attendance</h2>
+          <p className="text-muted-foreground mt-1 text-sm sm:text-base">{weekLabel}</p>
+          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
             Live reflection of attendance already closed from the attendance page
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap self-start lg:self-auto">
+        {/* Controls */}
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={goToPreviousWeek}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted transition-colors"
           >
             <ChevronLeft size={15} /> Prev
           </button>
@@ -191,33 +173,30 @@ export default function AttendanceTab() {
             type="date"
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value)}
-            className="px-4 py-2.5 border border-border rounded-lg text-sm text-foreground bg-card hover:border-primary transition-colors"
+            className="px-3 py-2 border border-border rounded-lg text-sm text-foreground bg-card hover:border-primary transition-colors"
           />
 
           <button
             onClick={goToNextWeek}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted transition-colors"
           >
             Next <ChevronRight size={15} />
           </button>
 
           <button
-            onClick={() =>
-              exportAttendanceToCSV(
-                displayedMembers,
-                weekPresence,
-                weekDates
-              )
-            }
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors shadow-sm"
+            onClick={() => exportAttendanceToCSV(displayedMembers, weekPresence, weekDates)}
+            className="inline-flex items-center gap-2 px-3 py-2 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors shadow-sm"
           >
-            <Download size={15} /> Export CSV
+            <Download size={15} />
+            <span className="hidden sm:inline">Export CSV</span>
+            <span className="sm:hidden">Export</span>
           </button>
         </div>
       </div>
 
+      {/* Absence filter */}
       <div>
-        <h3 className="text-sm font-semibold text-foreground mb-3">
+        <h3 className="text-xs sm:text-sm font-semibold text-foreground mb-2 sm:mb-3">
           Filter by Absence
         </h3>
         <div className="flex gap-2 flex-wrap">
@@ -225,7 +204,7 @@ export default function AttendanceTab() {
             <button
               key={f.id}
               onClick={() => setAbsenceFilter(f.id)}
-              className={`px-4 py-2 rounded-lg font-medium text-sm transition-colors ${
+              className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg font-medium text-xs sm:text-sm transition-colors ${
                 absenceFilter === f.id
                   ? "bg-primary text-primary-foreground shadow-sm"
                   : "bg-muted text-foreground hover:bg-muted/80"
@@ -237,24 +216,25 @@ export default function AttendanceTab() {
         </div>
       </div>
 
+      {/* Table */}
       <div className="rounded-xl border border-border overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full">
+          <table className="w-full min-w-[520px]">
             <thead>
               <tr className="bg-primary text-primary-foreground">
-                <th className="text-left px-6 py-4 font-semibold text-sm sticky left-0 z-10 bg-primary w-48">
-                  Member Name
+                <th className="text-left px-4 sm:px-6 py-3 sm:py-4 font-semibold text-sm sticky left-0 z-10 bg-primary w-36 sm:w-48">
+                  Member
                 </th>
 
                 {DAYS.map((dayName, idx) => (
                   <th
                     key={weekDates[idx]}
-                    className="text-center px-4 py-4 font-semibold text-sm min-w-[7rem]"
+                    className="text-center px-2 sm:px-4 py-3 sm:py-4 font-semibold text-sm min-w-[48px] sm:min-w-[6rem]"
                   >
-                    <div className="text-xs uppercase tracking-wider font-medium opacity-80">
+                    <div className="text-[10px] sm:text-xs uppercase tracking-wider font-medium opacity-80">
                       {dayName}
                     </div>
-                    <div className="text-base font-bold mt-0.5">
+                    <div className="text-sm sm:text-base font-bold mt-0.5">
                       {new Date(weekDates[idx]).getDate()}
                     </div>
                   </th>
@@ -282,7 +262,7 @@ export default function AttendanceTab() {
                       idx % 2 !== 0 ? "bg-muted/20" : ""
                     }`}
                   >
-                    <td className="px-6 py-4 font-medium text-foreground text-sm sticky left-0 z-10 bg-inherit w-48">
+                    <td className="px-4 sm:px-6 py-3 sm:py-4 font-medium text-foreground text-xs sm:text-sm sticky left-0 z-10 bg-inherit w-36 sm:w-48 truncate max-w-[9rem] sm:max-w-none">
                       {member.fullName}
                     </td>
 
@@ -291,28 +271,29 @@ export default function AttendanceTab() {
                       const hasAttendanceRecord = !!dayRecord?.hasRecord;
                       const isPresent = dayRecord?.members?.[member.id] === true;
                       const isAbsent =
-                        hasAttendanceRecord && dayRecord?.members?.[member.id] === false;
+                        hasAttendanceRecord &&
+                        dayRecord?.members?.[member.id] === false;
 
                       return (
-                        <td key={dateStr} className="text-center px-4 py-3">
+                        <td key={dateStr} className="text-center px-2 sm:px-4 py-2 sm:py-3">
                           <div className="mx-auto flex items-center justify-center">
                             {isPresent ? (
                               <CheckCircle
-                                size={28}
+                                size={20}
                                 strokeWidth={1.8}
-                                className="text-emerald-500"
+                                className="text-emerald-500 sm:w-7 sm:h-7"
                               />
                             ) : isAbsent ? (
                               <XCircle
-                                size={28}
+                                size={20}
                                 strokeWidth={1.8}
-                                className="text-rose-400"
+                                className="text-rose-400 sm:w-7 sm:h-7"
                               />
                             ) : (
                               <MinusCircle
-                                size={28}
+                                size={20}
                                 strokeWidth={1.8}
-                                className="text-gray-300"
+                                className="text-gray-300 sm:w-7 sm:h-7"
                               />
                             )}
                           </div>
@@ -327,36 +308,36 @@ export default function AttendanceTab() {
         </div>
       </div>
 
-      <div className="flex items-center gap-6 flex-wrap">
-        <div className="flex items-center gap-2.5">
-          <CheckCircle size={22} strokeWidth={1.8} className="text-emerald-500" />
-          <div>
-            <p className="text-sm font-semibold text-foreground">Present</p>
-            <p className="text-xs text-muted-foreground">
-              Member was marked present
-            </p>
+      {/* Legend */}
+      <div className="flex flex-wrap gap-4 sm:gap-6">
+        {[
+          {
+            Icon: CheckCircle,
+            cls: "text-emerald-500",
+            label: "Present",
+            desc: "Member was marked present",
+          },
+          {
+            Icon: XCircle,
+            cls: "text-rose-400",
+            label: "Absent",
+            desc: "Attendance closed, not present",
+          },
+          {
+            Icon: MinusCircle,
+            cls: "text-gray-300",
+            label: "No Record",
+            desc: "No record saved for that day",
+          },
+        ].map(({ Icon, cls, label, desc }) => (
+          <div key={label} className="flex items-center gap-2">
+            <Icon size={18} strokeWidth={1.8} className={cls} />
+            <div>
+              <p className="text-xs sm:text-sm font-semibold text-foreground">{label}</p>
+              <p className="text-[10px] sm:text-xs text-muted-foreground hidden sm:block">{desc}</p>
+            </div>
           </div>
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          <XCircle size={22} strokeWidth={1.8} className="text-rose-400" />
-          <div>
-            <p className="text-sm font-semibold text-foreground">Absent</p>
-            <p className="text-xs text-muted-foreground">
-              Attendance was closed and member was not present
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          <MinusCircle size={22} strokeWidth={1.8} className="text-gray-300" />
-          <div>
-            <p className="text-sm font-semibold text-foreground">No Record</p>
-            <p className="text-xs text-muted-foreground">
-              No attendance record saved for that day
-            </p>
-          </div>
-        </div>
+        ))}
       </div>
     </div>
   );
