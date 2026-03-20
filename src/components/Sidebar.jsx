@@ -45,15 +45,11 @@ export default function Sidebar({ activeTab, onTabChange }) {
         style={{ background: "linear-gradient(90deg, transparent, #c4a464, transparent)" }}
       />
 
-      <div
-        className="absolute bottom-6 right-5 text-[80px] font-serif leading-none pointer-events-none select-none"
-        style={{ color: "rgba(196, 164, 100, 0.04)" }}
-      >
-        ✝
-      </div>
-
       {/* Logo */}
-      <div className="p-6 pb-5 flex items-center justify-between" style={{ borderBottom: "1px solid rgba(196, 164, 100, 0.1)" }}>
+      <div
+        className="p-6 pb-5 flex items-center justify-between"
+        style={{ borderBottom: "1px solid rgba(196, 164, 100, 0.1)" }}
+      >
         <div className="flex items-center gap-3">
           <div
             className="w-[42px] h-[42px] rounded-[10px] flex items-center justify-center flex-shrink-0"
@@ -80,7 +76,6 @@ export default function Sidebar({ activeTab, onTabChange }) {
           </div>
         </div>
 
-        {/* Close button — mobile only */}
         <button
           onClick={() => setMobileOpen(false)}
           className="lg:hidden flex items-center justify-center w-8 h-8 rounded-lg"
@@ -121,7 +116,9 @@ export default function Sidebar({ activeTab, onTabChange }) {
               <div
                 className="w-8 h-8 rounded-[7px] flex items-center justify-center flex-shrink-0 transition-all"
                 style={{
-                  background: isActive ? "rgba(196, 164, 100, 0.15)" : "rgba(255, 255, 255, 0.04)",
+                  background: isActive
+                    ? "rgba(196, 164, 100, 0.15)"
+                    : "rgba(255, 255, 255, 0.04)",
                   color: isActive ? "#c4a464" : "rgba(255,255,255,0.4)",
                 }}
               >
@@ -232,9 +229,7 @@ export default function Sidebar({ activeTab, onTabChange }) {
         <div className="flex items-center gap-2.5">
           <div
             className="w-8 h-8 rounded-[8px] flex items-center justify-center flex-shrink-0"
-            style={{
-              background: "linear-gradient(135deg, #c4a464, #a8893e)",
-            }}
+            style={{ background: "linear-gradient(135deg, #c4a464, #a8893e)" }}
           >
             <Church size={16} strokeWidth={1.8} color="white" />
           </div>
@@ -255,16 +250,14 @@ export default function Sidebar({ activeTab, onTabChange }) {
         </button>
       </div>
 
-      {/* Mobile drawer overlay */}
+      {/* Mobile drawer */}
       {mobileOpen && (
         <div
           className="lg:hidden fixed inset-0 z-50 flex"
           onClick={() => setMobileOpen(false)}
         >
-          {/* Backdrop */}
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
 
-          {/* Drawer */}
           <aside
             className="relative w-72 flex flex-col h-full overflow-hidden"
             style={{

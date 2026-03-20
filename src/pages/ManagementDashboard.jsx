@@ -132,7 +132,8 @@ export default function Dashboard() {
         <Sidebar activeTab={activeTab} onTabChange={setActiveTab} />
 
         <main className="flex-1 overflow-auto">
-          <div className="p-8">
+         
+          <div className="pt-14 px-4 pb-6 lg:p-8">
             <div className={panelClass}>{renderContent()}</div>
           </div>
         </main>
