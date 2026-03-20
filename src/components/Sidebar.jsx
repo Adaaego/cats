@@ -6,12 +6,16 @@ import {
   Church,
   ChevronRight,
   LogOut,
+  Menu,
+  X,
 } from "lucide-react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { doSignOut } from "../firebase/authMethods";
 
 export default function Sidebar({ activeTab, onTabChange }) {
   const navigate = useNavigate();
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   const tabs = [
     { id: "entries", label: "New Entries", Icon: FilePen, badge: 3 },
@@ -29,14 +33,13 @@ export default function Sidebar({ activeTab, onTabChange }) {
     }
   };
 
-  return (
-    <aside
-      className="w-64 flex flex-col h-screen border-r relative overflow-hidden"
-      style={{
-        background: "linear-gradient(160deg, #0f1923 0%, #141e2b 60%, #0d1720 100%)",
-        borderColor: "rgba(196, 164, 100, 0.15)",
-      }}
-    >
+  const handleTabChange = (id) => {
+    if (activeTab !== id) onTabChange(id);
+    setMobileOpen(false);
+  };
+
+  const sidebarContent = (
+    <>
       <div
         className="absolute top-0 left-0 right-0 h-[2px]"
         style={{ background: "linear-gradient(90deg, transparent, #c4a464, transparent)" }}
@@ -49,7 +52,8 @@ export default function Sidebar({ activeTab, onTabChange }) {
         ✝
       </div>
 
-      <div className="p-6 pb-5" style={{ borderBottom: "1px solid rgba(196, 164, 100, 0.1)" }}>
+      {/* Logo */}
+      <div className="p-6 pb-5 flex items-center justify-between" style={{ borderBottom: "1px solid rgba(196, 164, 100, 0.1)" }}>
         <div className="flex items-center gap-3">
           <div
             className="w-[42px] h-[42px] rounded-[10px] flex items-center justify-center flex-shrink-0"
@@ -75,6 +79,15 @@ export default function Sidebar({ activeTab, onTabChange }) {
             </p>
           </div>
         </div>
+
+        {/* Close button — mobile only */}
+        <button
+          onClick={() => setMobileOpen(false)}
+          className="lg:hidden flex items-center justify-center w-8 h-8 rounded-lg"
+          style={{ background: "rgba(255,255,255,0.06)", color: "rgba(255,255,255,0.5)" }}
+        >
+          <X size={16} />
+        </button>
       </div>
 
       <p
@@ -91,10 +104,7 @@ export default function Sidebar({ activeTab, onTabChange }) {
           return (
             <button
               key={id}
-              onClick={() => {
-                if (!isActive) onTabChange(id);
-              }}
-              
+              onClick={() => handleTabChange(id)}
               className="w-full flex items-center gap-3 px-[14px] py-[11px] rounded-[9px] text-left relative transition-all duration-200"
               style={{
                 background: isActive ? "rgba(196, 164, 100, 0.12)" : "transparent",
@@ -138,6 +148,7 @@ export default function Sidebar({ activeTab, onTabChange }) {
         })}
       </nav>
 
+      {/* Sign out */}
       <div className="px-3 pb-3">
         <button
           onClick={handleSignOut}
@@ -156,7 +167,6 @@ export default function Sidebar({ activeTab, onTabChange }) {
           >
             <LogOut size={15} strokeWidth={1.8} />
           </div>
-
           <span
             className="text-[13.5px] font-medium tracking-tight"
             style={{ color: "rgba(255,255,255,0.6)" }}
@@ -166,6 +176,7 @@ export default function Sidebar({ activeTab, onTabChange }) {
         </button>
       </div>
 
+      {/* User footer */}
       <div
         className="px-5 py-4 flex items-center gap-2.5 cursor-pointer"
         style={{ borderTop: "1px solid rgba(196, 164, 100, 0.08)" }}
@@ -194,6 +205,78 @@ export default function Sidebar({ activeTab, onTabChange }) {
           style={{ color: "rgba(255,255,255,0.2)", flexShrink: 0 }}
         />
       </div>
-    </aside>
+    </>
+  );
+
+  return (
+    <>
+      {/* Desktop sidebar */}
+      <aside
+        className="hidden lg:flex w-64 flex-col h-screen border-r relative overflow-hidden flex-shrink-0"
+        style={{
+          background: "linear-gradient(160deg, #0f1923 0%, #141e2b 60%, #0d1720 100%)",
+          borderColor: "rgba(196, 164, 100, 0.15)",
+        }}
+      >
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile top bar */}
+      <div
+        className="lg:hidden fixed top-0 left-0 right-0 z-40 flex items-center justify-between px-4 h-14"
+        style={{
+          background: "linear-gradient(160deg, #0f1923 0%, #141e2b 100%)",
+          borderBottom: "1px solid rgba(196, 164, 100, 0.15)",
+        }}
+      >
+        <div className="flex items-center gap-2.5">
+          <div
+            className="w-8 h-8 rounded-[8px] flex items-center justify-center flex-shrink-0"
+            style={{
+              background: "linear-gradient(135deg, #c4a464, #a8893e)",
+            }}
+          >
+            <Church size={16} strokeWidth={1.8} color="white" />
+          </div>
+          <span
+            className="font-bold text-[15px] tracking-wide"
+            style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", color: "#f0e8d6" }}
+          >
+            St. Monica
+          </span>
+        </div>
+
+        <button
+          onClick={() => setMobileOpen(true)}
+          className="flex items-center justify-center w-9 h-9 rounded-lg"
+          style={{ background: "rgba(196,164,100,0.1)", color: "#c4a464" }}
+        >
+          <Menu size={18} />
+        </button>
+      </div>
+
+      {/* Mobile drawer overlay */}
+      {mobileOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 flex"
+          onClick={() => setMobileOpen(false)}
+        >
+          {/* Backdrop */}
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
+
+          {/* Drawer */}
+          <aside
+            className="relative w-72 flex flex-col h-full overflow-hidden"
+            style={{
+              background: "linear-gradient(160deg, #0f1923 0%, #141e2b 60%, #0d1720 100%)",
+              borderRight: "1px solid rgba(196, 164, 100, 0.15)",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {sidebarContent}
+          </aside>
+        </div>
+      )}
+    </>
   );
 }
