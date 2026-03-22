@@ -24,6 +24,7 @@ const LoginPage = () => {
   const [isLoading, setIsLoading] = useState(false);
 
   const redirectPath = "/dashboard";
+  const accessPendingPath = "/access-pending";
 
   const getAuthErrorMessage = (error) => {
     switch (error?.code) {
@@ -52,10 +53,24 @@ const LoginPage = () => {
       await setDoc(userRef, {
         email: user.email,
         role: "member",
-        access: "false",
+        access: false,
         createdAt: serverTimestamp(),
       });
     }
+  };
+
+  const getUserAccessStatus = async (user) => {
+    const userRef = doc(db, "users", user.uid);
+    const userSnap = await getDoc(userRef);
+
+    if (!userSnap.exists()) {
+      return false;
+    }
+
+    const access = userSnap.data()?.access;
+
+    // Treat missing values and old string values safely.
+    return access === true || access === "true";
   };
 
   const handleSubmit = async (e) => {
@@ -114,6 +129,7 @@ const LoginPage = () => {
         );
 
         const user = userCredential.user;
+
         await ensureUserDocExists(user);
         await user.reload();
 
@@ -125,7 +141,15 @@ const LoginPage = () => {
           return;
         }
 
-        navigate(redirectPath);
+        const hasAccess = await getUserAccessStatus(user);
+
+        if (!hasAccess) {
+          await doSignOut();
+          navigate(accessPendingPath, { replace: true });
+          return;
+        }
+
+        navigate(redirectPath, { replace: true });
       }
     } catch (error) {
       console.error("Auth error:", error);
@@ -207,18 +231,21 @@ const LoginPage = () => {
     <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-b from-muted/50 to-background px-4 py-10 sm:py-12">
       <div className="w-full max-w-sm sm:max-w-md">
         <div className="bg-card rounded-xl shadow-xl p-6 sm:p-10 border border-border">
-
-          {/* Header */}
           <div className="text-center mb-8">
             <div className="inline-flex items-center justify-center w-14 h-14 sm:w-16 sm:h-16 bg-primary/10 rounded-full mb-4">
               <Church size={26} className="text-primary" strokeWidth={1.8} />
             </div>
-            <h1 className="text-3xl sm:text-4xl font-bold text-foreground">ST. MONICA</h1>
-            <p className="text-foreground font-semibold mt-1 text-sm sm:text-base">Anglican Church</p>
-            <p className="text-muted-foreground text-xs sm:text-sm mt-2">Management System</p>
+            <h1 className="text-3xl sm:text-4xl font-bold text-foreground">
+              ST. MONICA
+            </h1>
+            <p className="text-foreground font-semibold mt-1 text-sm sm:text-base">
+              Anglican Church
+            </p>
+            <p className="text-muted-foreground text-xs sm:text-sm mt-2">
+              Management System
+            </p>
           </div>
 
-          {/* Mode toggle */}
           <div className="flex mb-6 rounded-lg border border-border overflow-hidden">
             {[
               { id: "signin", label: "Sign In" },
@@ -245,7 +272,6 @@ const LoginPage = () => {
             ))}
           </div>
 
-          {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
             <div>
               <label className="block text-sm font-semibold text-foreground mb-1.5 sm:mb-2">
@@ -284,7 +310,9 @@ const LoginPage = () => {
                   className={`${inputClass} pl-10`}
                   disabled={isLoading}
                   placeholder="Enter your password"
-                  autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                  autoComplete={
+                    mode === "signup" ? "new-password" : "current-password"
+                  }
                 />
               </div>
             </div>

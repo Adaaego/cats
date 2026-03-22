@@ -3,14 +3,16 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 
-
-
 // app shell
 import App from "./App.jsx";
 
 // pages
 import LoginPage from "./pages/LoginPage.jsx";
 import Dashboard from "./pages/ManagementDashboard.jsx";
+import AccessPendingPage from "./pages/AccessPendingPage.jsx";
+
+// routes
+import ProtectedRoute from "./components/ProtectedRoute.jsx";
 // context
 import { AuthProvider } from "./firebase/authContext.jsx";
 
@@ -24,8 +26,16 @@ const router = createBrowserRouter([
         element: <LoginPage />,
       },
       {
+        path: "access-pending",
+        element: <AccessPendingPage />,
+      },
+      {
         path: "dashboard",
-        element: <Dashboard/>,
+        element: (
+          <ProtectedRoute>
+            <Dashboard />
+          </ProtectedRoute>
+        ),
       },
     ],
   },
