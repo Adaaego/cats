@@ -4,29 +4,64 @@ import { onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { auth, db } from "../firebase/firebase";
 
-const ProtectedRoute = ({ children }) => {
-  const [status, setStatus] = useState("loading");
+const ProtectedRoute = ({ children, allowedRoles = [] }) => {
+  const [state, setState] = useState({
+    loading: true,
+    isAllowed: false,
+    redirectTo: "/",
+  });
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (!user) {
-        setStatus("signed-out");
+        setState({
+          loading: false,
+          isAllowed: false,
+          redirectTo: "/",
+        });
         return;
       }
 
       const userSnap = await getDoc(doc(db, "users", user.uid));
-      const access = userSnap.exists() ? userSnap.data()?.access : false;
-      const hasAccess = access === true || access === "true";
+      const data = userSnap.exists() ? userSnap.data() : {};
+      const hasAccess = data?.access === true || data?.access === "true";
+      const role = data?.role || "member";
 
-      setStatus(hasAccess ? "allowed" : "blocked");
+      if (!hasAccess) {
+        setState({
+          loading: false,
+          isAllowed: false,
+          redirectTo: "/access-pending",
+        });
+        return;
+      }
+
+      if (allowedRoles.length > 0 && !allowedRoles.includes(role)) {
+        const redirectTo = role === "attendance" ? "/attendance" : "/dashboard";
+
+        setState({
+          loading: false,
+          isAllowed: false,
+          redirectTo,
+        });
+        return;
+      }
+
+      setState({
+        loading: false,
+        isAllowed: true,
+        redirectTo: "",
+      });
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [allowedRoles]);
 
-  if (status === "loading") return null;
-  if (status === "signed-out") return <Navigate to="/" replace />;
-  if (status === "blocked") return <Navigate to="/access-pending" replace />;
+  if (state.loading) return null;
+
+  if (!state.isAllowed) {
+    return <Navigate to={state.redirectTo} replace />;
+  }
 
   return children;
 };

@@ -23,7 +23,8 @@ const LoginPage = () => {
   const [message, setMessage] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
-  const redirectPath = "/dashboard";
+  const dashboardPath = "/dashboard";
+  const attendancePath = "/attendance";
   const accessPendingPath = "/access-pending";
 
   const getAuthErrorMessage = (error) => {
@@ -59,18 +60,23 @@ const LoginPage = () => {
     }
   };
 
-  const getUserAccessStatus = async (user) => {
+  const getUserProfile = async (user) => {
     const userRef = doc(db, "users", user.uid);
     const userSnap = await getDoc(userRef);
 
     if (!userSnap.exists()) {
-      return false;
+      return {
+        access: false,
+        role: "member",
+      };
     }
 
-    const access = userSnap.data()?.access;
+    const data = userSnap.data();
 
-    // Treat missing values and old string values safely.
-    return access === true || access === "true";
+    return {
+      access: data?.access === true || data?.access === "true",
+      role: data?.role || "member",
+    };
   };
 
   const handleSubmit = async (e) => {
@@ -141,15 +147,25 @@ const LoginPage = () => {
           return;
         }
 
-        const hasAccess = await getUserAccessStatus(user);
+        const { access, role } = await getUserProfile(user);
 
-        if (!hasAccess) {
+        if (!access) {
           await doSignOut();
           navigate(accessPendingPath, { replace: true });
           return;
         }
 
-        navigate(redirectPath, { replace: true });
+        if (role === "attendance") {
+          navigate(attendancePath, { replace: true });
+          return;
+        }
+
+        if (role === "admin") {
+          navigate(dashboardPath, { replace: true });
+          return;
+        }
+
+        navigate(dashboardPath, { replace: true });
       }
     } catch (error) {
       console.error("Auth error:", error);
@@ -235,15 +251,9 @@ const LoginPage = () => {
             <div className="inline-flex items-center justify-center w-14 h-14 sm:w-16 sm:h-16 bg-primary/10 rounded-full mb-4">
               <Church size={26} className="text-primary" strokeWidth={1.8} />
             </div>
-            <h1 className="text-3xl sm:text-4xl font-bold text-foreground">
-              ST. MONICA
-            </h1>
-            <p className="text-foreground font-semibold mt-1 text-sm sm:text-base">
-              Anglican Church
-            </p>
-            <p className="text-muted-foreground text-xs sm:text-sm mt-2">
-              Management System
-            </p>
+            <h1 className="text-3xl sm:text-4xl font-bold text-foreground">ST. MONICA</h1>
+            <p className="text-foreground font-semibold mt-1 text-sm sm:text-base">Anglican Church</p>
+            <p className="text-muted-foreground text-xs sm:text-sm mt-2">Management System</p>
           </div>
 
           <div className="flex mb-6 rounded-lg border border-border overflow-hidden">
@@ -310,9 +320,7 @@ const LoginPage = () => {
                   className={`${inputClass} pl-10`}
                   disabled={isLoading}
                   placeholder="Enter your password"
-                  autoComplete={
-                    mode === "signup" ? "new-password" : "current-password"
-                  }
+                  autoComplete={mode === "signup" ? "new-password" : "current-password"}
                 />
               </div>
             </div>

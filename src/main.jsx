@@ -10,6 +10,7 @@ import App from "./App.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import Dashboard from "./pages/ManagementDashboard.jsx";
 import AccessPendingPage from "./pages/AccessPendingPage.jsx";
+import AttendancePage from "./pages/AttendancePage.jsx";
 
 // routes
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
@@ -37,6 +38,16 @@ const router = createBrowserRouter([
           </ProtectedRoute>
         ),
       },
+
+      {
+        path: "attendance",
+        element: (
+          <ProtectedRoute allowedRoles={["attendance"]}>
+            <AttendancePage />
+          </ProtectedRoute>
+        ),
+      },
+
     ],
   },
 ]);
