@@ -52,91 +52,99 @@ const ExpenseForm = ({ onBack }) => {
   };
 
   return (
-    <div className="max-w-3xl">
-      <button
-        onClick={onBack}
-        className="mb-8 text-primary hover:text-primary/80 font-semibold text-sm flex items-center gap-2"
-      >
-        <ArrowLeft size={15} />
-        Go Back
-      </button>
+    <div className="w-full flex justify-center px-4 py-6">
+      <div className="w-full max-w-3xl">
+        <button
+          onClick={onBack}
+          className="mb-8 text-primary hover:text-primary/80 font-semibold text-sm flex items-center gap-2"
+        >
+          <ArrowLeft size={15} />
+          Go Back
+        </button>
 
-      <div className="bg-card rounded-lg p-8 border border-border">
-        <h2 className="text-3xl font-bold text-foreground mb-2">Record Expense</h2>
-        <p className="text-muted-foreground text-sm mb-8">
-          Add an expense entry to the church account
-        </p>
+        <div className="bg-card rounded-xl p-8 border border-border shadow-sm">
+          <h2 className="text-3xl font-bold text-foreground mb-2">Record Expense</h2>
+          <p className="text-muted-foreground text-sm mb-8">
+            Add an expense entry to the church account
+          </p>
 
-        <form onSubmit={handleSubmit} className="space-y-8">
-          <FormField
-            label="Date"
-            type="date"
-            name="date"
-            value={formData.date}
-            onChange={handleInputChange}
-            required
-          />
-
-          <FormField
-            label="Amount"
-            type="number"
-            name="amount"
-            value={formData.amount}
-            onChange={handleInputChange}
-            placeholder="0.00"
-            step="0.01"
-            required
-          />
-
-          <div>
-            <label className="block text-sm font-semibold text-foreground mb-3">
-              Description
-            </label>
-            <textarea
-              name="description"
-              value={formData.description}
+          <form onSubmit={handleSubmit} className="space-y-8">
+            <FormField
+              label="Date"
+              type="date"
+              name="date"
+              value={formData.date}
               onChange={handleInputChange}
-              placeholder="e.g. Building maintenance, utilities, supplies, etc."
-              className="w-full px-4 py-3 border border-border rounded-lg bg-background text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent transition-all text-sm"
-              rows={4}
               required
             />
-          </div>
 
-          <FormField
-            label="Approved By"
-            type="text"
-            name="approvedBy"
-            value={formData.approvedBy}
-            onChange={handleInputChange}
-            placeholder="Name of approver"
-            required
-          />
+            <FormField
+              label="Amount"
+              type="number"
+              name="amount"
+              value={formData.amount}
+              onChange={handleInputChange}
+              placeholder="0.00"
+              step="0.01"
+              required
+            />
 
-          {successMsg && (
-            <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 text-sm font-medium">
-              <CheckCircle size={18} className="flex-shrink-0" />
-              {successMsg}
+            <div>
+              <label className="block text-sm font-semibold text-foreground mb-3">
+                Description
+              </label>
+              <textarea
+                name="description"
+                value={formData.description}
+                onChange={handleInputChange}
+                placeholder="e.g. Building maintenance, utilities, supplies, etc."
+                className="w-full h-32 resize-none px-4 py-3 border border-border rounded-lg bg-background text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent transition-all text-sm"
+                required
+              />
             </div>
-          )}
 
-          <div className="flex gap-3 pt-4">
-            <button
-              type="button"
-              onClick={onBack}
-              className="flex-1 px-4 py-3 border border-border rounded-lg text-foreground hover:bg-muted transition-colors font-semibold text-sm"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="flex-1 px-4 py-3 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
-            >
-              {isLoading ? "Saving..." : "Record Expense"}
-            </button>
-          </div>
-        </form>
+            <FormField
+              label="Approved By"
+              type="text"
+              name="approvedBy"
+              value={formData.approvedBy}
+              onChange={handleInputChange}
+              placeholder="Name of approver"
+              required
+            />
+
+            {successMsg && (
+              <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 text-sm font-medium">
+                <CheckCircle size={18} className="flex-shrink-0" />
+                {successMsg}
+              </div>
+            )}
+
+            <div className="flex gap-3 pt-4">
+              <button
+                type="button"
+                onClick={onBack}
+                className="flex-1 px-4 py-3 border border-border rounded-lg text-foreground hover:bg-muted transition-colors font-semibold text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="flex-1 px-4 py-3 rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm text-white"
+                style={{ backgroundColor: "#1C5181" }}
+                onMouseEnter={(e) => {
+                  if (!isLoading) e.currentTarget.style.backgroundColor = "#17456d";
+                }}
+                onMouseLeave={(e) => {
+                  if (!isLoading) e.currentTarget.style.backgroundColor = "#1C5181";
+                }}
+              >
+                {isLoading ? "Saving..." : "Record Expense"}
+              </button>
+            </div>
+          </form>
+        </div>
       </div>
     </div>
   );
