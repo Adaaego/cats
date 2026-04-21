@@ -8,6 +8,8 @@ import {
   LogOut,
   Menu,
   X,
+  Wallet,
+  BarChart3,
 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -20,6 +22,8 @@ export default function Sidebar({ activeTab, onTabChange }) {
   const tabs = [
     { id: "entries", label: "New Entries", Icon: FilePen, badge: 3 },
     { id: "records", label: "Records", Icon: FileText },
+    { id: "income-expense", label: "Income & Expense", Icon: Wallet },
+    { id: "monthly-reports", label: "Monthly Reports", Icon: BarChart3 },
     { id: "members", label: "Members", Icon: Users },
     { id: "attendance", label: "Attendance", Icon: CalendarCheck },
   ];
@@ -45,7 +49,6 @@ export default function Sidebar({ activeTab, onTabChange }) {
         style={{ background: "linear-gradient(90deg, transparent, #c4a464, transparent)" }}
       />
 
-      {/* Logo */}
       <div
         className="p-6 pb-5 flex items-center justify-between"
         style={{ borderBottom: "1px solid rgba(196, 164, 100, 0.1)" }}
@@ -145,7 +148,6 @@ export default function Sidebar({ activeTab, onTabChange }) {
         })}
       </nav>
 
-      {/* Sign out */}
       <div className="px-3 pb-3">
         <button
           onClick={handleSignOut}
@@ -173,7 +175,6 @@ export default function Sidebar({ activeTab, onTabChange }) {
         </button>
       </div>
 
-      {/* User footer */}
       <div
         className="px-5 py-4 flex items-center gap-2.5 cursor-pointer"
         style={{ borderTop: "1px solid rgba(196, 164, 100, 0.08)" }}
@@ -207,7 +208,6 @@ export default function Sidebar({ activeTab, onTabChange }) {
 
   return (
     <>
-      {/* Desktop sidebar */}
       <aside
         className="hidden lg:flex w-64 flex-col h-screen border-r relative overflow-hidden flex-shrink-0"
         style={{
@@ -218,7 +218,6 @@ export default function Sidebar({ activeTab, onTabChange }) {
         {sidebarContent}
       </aside>
 
-      {/* Mobile top bar */}
       <div
         className="lg:hidden fixed top-0 left-0 right-0 z-40 flex items-center justify-between px-4 h-14"
         style={{
@@ -250,7 +249,6 @@ export default function Sidebar({ activeTab, onTabChange }) {
         </button>
       </div>
 
-      {/* Mobile drawer */}
       {mobileOpen && (
         <div
           className="lg:hidden fixed inset-0 z-50 flex"
