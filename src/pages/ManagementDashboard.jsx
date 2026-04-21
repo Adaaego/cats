@@ -4,6 +4,8 @@ import AttendanceTab from "../components/AttendanceTab";
 import MembersTab from "../components/MembersTab";
 import NewEntriesTab from "../components/NewEntriesTab";
 import RecordsTab from "../components/RecordsTab";
+import IncomeAndExpenseTab from "../components/IncomeAndExpenseTab";
+import MonthlyReportsTab from "../components/MonthlyReportsTab";
 
 export default function Dashboard() {
   const [activeTab, setActiveTab] = useState("entries");
@@ -12,7 +14,14 @@ export default function Dashboard() {
   const timers = useRef([]);
 
   const tabOrder = useMemo(
-    () => ["entries", "records", "members", "attendance"],
+    () => [
+      "entries",
+      "records",
+      "income-expense",
+      "monthly-reports",
+      "members",
+      "attendance",
+    ],
     []
   );
 
@@ -58,6 +67,10 @@ export default function Dashboard() {
         return <NewEntriesTab />;
       case "records":
         return <RecordsTab />;
+      case "income-expense":
+        return <IncomeAndExpenseTab />;
+      case "monthly-reports":
+        return <MonthlyReportsTab />;
       case "members":
         return <MembersTab />;
       case "attendance":
@@ -132,7 +145,6 @@ export default function Dashboard() {
         <Sidebar activeTab={activeTab} onTabChange={setActiveTab} />
 
         <main className="flex-1 overflow-auto">
-         
           <div className="pt-14 px-4 pb-6 lg:p-8">
             <div className={panelClass}>{renderContent()}</div>
           </div>
