@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { collection, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase/firebase";
+import { subscribeToServiceRecords } from "../Lib/serviceRecords";
 
 const ITEMS_PER_PAGE = 20;
 const MONTH_NAMES = [
@@ -29,44 +30,48 @@ const MONTH_NAMES = [
 ];
 
 const IncomeAndExpenseTab = () => {
+  const [serviceRecords, setServiceRecords] = useState([]);
   const [incomes, setIncomes] = useState([]);
   const [expenses, setExpenses] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [servicesLoading, setServicesLoading] = useState(true);
+  const [incomesLoading, setIncomesLoading] = useState(true);
+  const [expensesLoading, setExpensesLoading] = useState(true);
   const [filterType, setFilterType] = useState("all");
   const [currentPage, setCurrentPage] = useState(1);
 
   const now = new Date();
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth());
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
-  const [selectedQuarter, setSelectedQuarter] = useState(Math.floor(now.getMonth() / 3) + 1);
+  const [selectedQuarter, setSelectedQuarter] = useState(
+    Math.floor(now.getMonth() / 3) + 1
+  );
   const [selectedQYear, setSelectedQYear] = useState(now.getFullYear());
 
   useEffect(() => {
-    let incomeReady = false;
-    let expenseReady = false;
-
-    const updateLoading = () => {
-      if (incomeReady && expenseReady) {
-        setLoading(false);
+    const unsubscribeServices = subscribeToServiceRecords(
+      (data) => {
+        setServiceRecords(data);
+        setServicesLoading(false);
+      },
+      (error) => {
+        console.error("Error loading service records:", error);
+        setServicesLoading(false);
       }
-    };
+    );
 
     const unsubscribeIncomes = onSnapshot(
       collection(db, "incomes"),
       (snapshot) => {
         const data = snapshot.docs.map((doc) => ({
           id: doc.id,
-          type: "income",
           ...doc.data(),
         }));
         setIncomes(data);
-        incomeReady = true;
-        updateLoading();
+        setIncomesLoading(false);
       },
       (error) => {
         console.error("Error loading incomes:", error);
-        incomeReady = true;
-        updateLoading();
+        setIncomesLoading(false);
       }
     );
 
@@ -75,21 +80,19 @@ const IncomeAndExpenseTab = () => {
       (snapshot) => {
         const data = snapshot.docs.map((doc) => ({
           id: doc.id,
-          type: "expense",
           ...doc.data(),
         }));
         setExpenses(data);
-        expenseReady = true;
-        updateLoading();
+        setExpensesLoading(false);
       },
       (error) => {
         console.error("Error loading expenses:", error);
-        expenseReady = true;
-        updateLoading();
+        setExpensesLoading(false);
       }
     );
 
     return () => {
+      unsubscribeServices();
       unsubscribeIncomes();
       unsubscribeExpenses();
     };
@@ -97,7 +100,18 @@ const IncomeAndExpenseTab = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [filterType, selectedMonth, selectedYear, selectedQuarter, selectedQYear, incomes, expenses]);
+  }, [
+    filterType,
+    selectedMonth,
+    selectedYear,
+    selectedQuarter,
+    selectedQYear,
+    serviceRecords,
+    incomes,
+    expenses,
+  ]);
+
+  const loading = servicesLoading || incomesLoading || expensesLoading;
 
   const getTimestampValue = (value) => {
     if (!value) return 0;
@@ -135,25 +149,96 @@ const IncomeAndExpenseTab = () => {
     });
   };
 
-  const allTransactions = useMemo(() => {
-    return [...incomes, ...expenses]
-      .map((item) => ({
-        ...item,
-        amount: Number(item.amount) || 0,
-      }))
-      .sort((a, b) => {
-        const dateDiff = (parseDate(b.date)?.getTime() || 0) - (parseDate(a.date)?.getTime() || 0);
-        if (dateDiff !== 0) return dateDiff;
-        return getTimestampValue(b.timestamp) - getTimestampValue(a.timestamp);
+  const formatCurrency = (amount) => {
+    const value = Number(amount) || 0;
+    return `GH₵${value.toLocaleString("en-US", {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+    })}`;
+  };
+
+  const getServiceIncomeAmount = (record) =>
+    Number(record.offering || 0) +
+    Number(record.childrenOffering || 0) +
+    Number(record.contributions || 0) +
+    Number(record.tithe || 0);
+
+  const serviceTransactions = useMemo(() => {
+    return serviceRecords
+      .filter((record) => parseDate(record.date))
+      .map((record) => {
+        const isSunday =
+          record.type === "sunday-service" || record.serviceType === "sunday";
+
+        return {
+          id: `service-${record.id}`,
+          type: "income",
+          source: "service",
+          date: record.date,
+          amount: getServiceIncomeAmount(record),
+          description: isSunday
+            ? "Sunday Service Offering"
+            : "Midweek Service Offering",
+          approvedBy: "Service Record",
+          timestamp: record.timestamp || null,
+        };
       });
-  }, [incomes, expenses]);
+  }, [serviceRecords]);
+
+  const incomeTransactions = useMemo(() => {
+    return incomes
+      .filter((income) => parseDate(income.date))
+      .map((income) => ({
+        id: `income-${income.id}`,
+        type: "income",
+        source: "income",
+        date: income.date,
+        amount: Number(income.amount) || 0,
+        description: income.description || "Income",
+        approvedBy: income.approvedBy || "-",
+        timestamp: income.timestamp || null,
+      }));
+  }, [incomes]);
+
+  const expenseTransactions = useMemo(() => {
+    return expenses
+      .filter((expense) => parseDate(expense.date))
+      .map((expense) => ({
+        id: `expense-${expense.id}`,
+        type: "expense",
+        source: "expense",
+        date: expense.date,
+        amount: Number(expense.amount) || 0,
+        description: expense.description || "Expense",
+        approvedBy: expense.approvedBy || "-",
+        timestamp: expense.timestamp || null,
+      }));
+  }, [expenses]);
+
+  const allTransactions = useMemo(() => {
+    return [...serviceTransactions, ...incomeTransactions, ...expenseTransactions].sort(
+      (a, b) => {
+        const dateDiff =
+          (parseDate(b.date)?.getTime() || 0) - (parseDate(a.date)?.getTime() || 0);
+
+        if (dateDiff !== 0) return dateDiff;
+
+        return getTimestampValue(b.timestamp) - getTimestampValue(a.timestamp);
+      }
+    );
+  }, [serviceTransactions, incomeTransactions, expenseTransactions]);
 
   const filteredTransactions = useMemo(() => {
     const today = new Date();
-    const normalizedToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const normalizedToday = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate()
+    );
 
     return allTransactions.filter((transaction) => {
       const transDate = parseDate(transaction.date);
+
       if (!transDate) return filterType === "all";
 
       switch (filterType) {
@@ -194,7 +279,8 @@ const IncomeAndExpenseTab = () => {
     return allTransactions.reduce(
       (acc, transaction) => ({
         income: acc.income + (transaction.type === "income" ? transaction.amount : 0),
-        expense: acc.expense + (transaction.type === "expense" ? transaction.amount : 0),
+        expense:
+          acc.expense + (transaction.type === "expense" ? transaction.amount : 0),
       }),
       { income: 0, expense: 0 }
     );
@@ -204,7 +290,8 @@ const IncomeAndExpenseTab = () => {
     return filteredTransactions.reduce(
       (acc, transaction) => ({
         income: acc.income + (transaction.type === "income" ? transaction.amount : 0),
-        expense: acc.expense + (transaction.type === "expense" ? transaction.amount : 0),
+        expense:
+          acc.expense + (transaction.type === "expense" ? transaction.amount : 0),
       }),
       { income: 0, expense: 0 }
     );
@@ -213,7 +300,10 @@ const IncomeAndExpenseTab = () => {
   const currentBalance = allTimeTotals.income - allTimeTotals.expense;
   const netBalance = totals.income - totals.expense;
 
-  const totalPages = Math.max(1, Math.ceil(filteredTransactions.length / ITEMS_PER_PAGE));
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredTransactions.length / ITEMS_PER_PAGE)
+  );
 
   const paginatedTransactions = useMemo(() => {
     const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
@@ -227,14 +317,19 @@ const IncomeAndExpenseTab = () => {
       transaction.type || "",
       `"${String(transaction.description || "").replace(/"/g, '""')}"`,
       `"${String(transaction.approvedBy || "").replace(/"/g, '""')}"`,
-      transaction.amount?.toFixed ? transaction.amount.toFixed(2) : Number(transaction.amount || 0).toFixed(2),
+      formatCurrency(transaction.amount),
     ]);
 
-    const csvContent = [headers.join(","), ...rows.map((row) => row.join(","))].join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const csvContent = [headers.join(","), ...rows.map((row) => row.join(","))].join(
+      "\n"
+    );
+    const blob = new Blob([csvContent], {
+      type: "text/csv;charset=utf-8;",
+    });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     const stamp = new Date().toISOString().split("T")[0];
+
     link.href = url;
     link.setAttribute("download", `income_expense_records_${stamp}.csv`);
     document.body.appendChild(link);
@@ -378,31 +473,31 @@ const IncomeAndExpenseTab = () => {
         </div>
       )}
 
-      {filteredTransactions.length > 0 && (
+      {allTransactions.length > 0 && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
           {[
             {
               icon: <Landmark size={16} />,
               label: "Current Balance",
-              value: currentBalance.toFixed(2),
+              value: formatCurrency(currentBalance),
               cls: currentBalance >= 0 ? "text-[#1C5181]" : "text-red-600",
             },
             {
               icon: <TrendingUp size={16} />,
               label: "Total Income",
-              value: totals.income.toFixed(2),
+              value: formatCurrency(totals.income),
               cls: "text-emerald-600",
             },
             {
               icon: <TrendingDown size={16} />,
               label: "Total Expenses",
-              value: totals.expense.toFixed(2),
+              value: formatCurrency(totals.expense),
               cls: "text-red-600",
             },
             {
               icon: <Wallet size={16} />,
               label: "Net Balance",
-              value: netBalance.toFixed(2),
+              value: formatCurrency(netBalance),
               cls: netBalance >= 0 ? "text-[#1C5181]" : "text-red-600",
             },
           ].map(({ icon, label, value, cls }) => (
@@ -460,7 +555,7 @@ const IncomeAndExpenseTab = () => {
             ) : (
               paginatedTransactions.map((transaction, idx) => (
                 <tr
-                  key={`${transaction.type}-${transaction.id}`}
+                  key={transaction.id}
                   className={`border-b border-border transition-colors hover:bg-muted/40 ${
                     idx % 2 !== 0 ? "bg-muted/20" : ""
                   }`}
@@ -489,10 +584,12 @@ const IncomeAndExpenseTab = () => {
                   </td>
                   <td
                     className={`px-6 py-4 text-right text-sm font-semibold tabular-nums ${
-                      transaction.type === "income" ? "text-emerald-600" : "text-red-600"
+                      transaction.type === "income"
+                        ? "text-emerald-600"
+                        : "text-red-600"
                     }`}
                   >
-                    {transaction.amount.toFixed(2)}
+                    {formatCurrency(transaction.amount)}
                   </td>
                 </tr>
               ))
@@ -511,7 +608,7 @@ const IncomeAndExpenseTab = () => {
         ) : (
           paginatedTransactions.map((transaction) => (
             <div
-              key={`${transaction.type}-${transaction.id}`}
+              key={transaction.id}
               className="rounded-xl border border-border bg-card p-4 space-y-3"
             >
               <div className="flex items-center justify-between gap-2">
@@ -552,10 +649,12 @@ const IncomeAndExpenseTab = () => {
                     <p className="text-muted-foreground">Amount</p>
                     <p
                       className={`font-bold text-sm tabular-nums ${
-                        transaction.type === "income" ? "text-emerald-600" : "text-red-600"
+                        transaction.type === "income"
+                          ? "text-emerald-600"
+                          : "text-red-600"
                       }`}
                     >
-                      {transaction.amount.toFixed(2)}
+                      {formatCurrency(transaction.amount)}
                     </p>
                   </div>
                 </div>
@@ -600,7 +699,9 @@ const IncomeAndExpenseTab = () => {
 
             <button
               type="button"
-              onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
+              onClick={() =>
+                setCurrentPage((prev) => Math.min(prev + 1, totalPages))
+              }
               disabled={currentPage === totalPages}
               className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-border text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-muted"
             >
