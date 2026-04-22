@@ -6,6 +6,7 @@ import NewEntriesTab from "../components/NewEntriesTab";
 import RecordsTab from "../components/RecordsTab";
 import IncomeAndExpenseTab from "../components/IncomeAndExpenseTab";
 import MonthlyReportsTab from "../components/MonthlyReportsTab";
+import BudgetManagementTab from "../components/BudgetManagementTab";
 
 export default function Dashboard() {
   const [activeTab, setActiveTab] = useState("entries");
@@ -17,6 +18,7 @@ export default function Dashboard() {
     () => [
       "entries",
       "records",
+      "budget-management",
       "income-expense",
       "monthly-reports",
       "members",
@@ -75,6 +77,8 @@ export default function Dashboard() {
         return <MembersTab />;
       case "attendance":
         return <AttendanceTab />;
+        case "budget-management":
+        return <BudgetManagementTab />;
       default:
         return <NewEntriesTab />;
     }
