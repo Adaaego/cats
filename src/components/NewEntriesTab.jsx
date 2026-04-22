@@ -1,9 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { Sun, Moon, ArrowRight, DollarSign, Receipt } from "lucide-react";
+import {
+  Sun,
+  Moon,
+  ArrowRight,
+  DollarSign,
+  Receipt,
+  Wallet,
+} from "lucide-react";
 import SundayForm from "./forms/SundayForm";
 import MidweekForm from "./forms/MidweekForm";
 import IncomeForm from "./forms/IncomeForm";
 import ExpenseForm from "./forms/ExpenseForm";
+import BudgetForm from "./forms/BudgetForm";
 
 export default function NewEntriesTab() {
   const [view, setView] = useState("menu");
@@ -73,6 +81,10 @@ export default function NewEntriesTab() {
 
     if (displayView === "expense") {
       return <ExpenseForm onBack={() => goToView("menu")} />;
+    }
+
+    if (displayView === "budget") {
+      return <BudgetForm onBack={() => goToView("menu")} />;
     }
 
     return (
@@ -177,6 +189,31 @@ export default function NewEntriesTab() {
             </p>
 
             <div className="inline-flex items-center gap-2 text-sm font-semibold text-rose-600">
+              Enter Details
+              <ArrowRight
+                size={15}
+                className="transition-transform duration-200 group-hover:translate-x-1"
+              />
+            </div>
+          </button>
+
+          <button
+            onClick={() => goToView("budget")}
+            className="group text-left rounded-xl p-5 sm:p-7 border border-border bg-card hover:border-amber-300 hover:shadow-md transition-all duration-200"
+          >
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center mb-4 sm:mb-5">
+              <Wallet size={22} strokeWidth={1.8} />
+            </div>
+
+            <h3 className="text-lg sm:text-xl font-bold text-foreground mb-1.5 sm:mb-2">
+              Budget Form
+            </h3>
+            <p className="text-sm text-muted-foreground mb-4 sm:mb-6 leading-relaxed">
+              Create and save income or expense budget items for a selected
+              month or year.
+            </p>
+
+            <div className="inline-flex items-center gap-2 text-sm font-semibold text-amber-600">
               Enter Details
               <ArrowRight
                 size={15}
