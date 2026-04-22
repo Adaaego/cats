@@ -1,7 +1,5 @@
-'use client';
-
-import { useMemo, useState } from 'react';
-import { addDoc, collection } from 'firebase/firestore';
+import { useEffect, useMemo, useState } from 'react';
+import { addDoc, collection, getDocs, limit, query, where } from 'firebase/firestore';
 import { ArrowLeft, CalendarDays, CheckCircle2, ChevronDown, PiggyBank, TrendingUp } from 'lucide-react';
 import { db } from '../../firebase/firebase';
 import FormField from './FormField';
@@ -31,14 +29,15 @@ const MONTHS = [
 
 const YEAR_OPTIONS = Array.from({ length: 41 }, (_, i) => String(2000 + i));
 
-const PREVIOUS_YEAR_VALUE = 41822.05;
-
 export default function BudgetForm({ onBack }) {
   const currentYear = String(new Date().getFullYear());
 
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedType, setSelectedType] = useState('');
   const [customItemLabel, setCustomItemLabel] = useState('');
+  const [previousYearActual, setPreviousYearActual] = useState(0);
+  const [hasPreviousYearRecord, setHasPreviousYearRecord] = useState(false);
+  const [loadingPreviousYear, setLoadingPreviousYear] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -80,6 +79,10 @@ export default function BudgetForm({ onBack }) {
   };
 
   const handleValueMethodChange = (method) => {
+    if (!hasPreviousYearRecord && method !== 'manual') {
+      return;
+    }
+
     setFormData((prev) => ({
       ...prev,
       valueMethod: method,
@@ -87,6 +90,85 @@ export default function BudgetForm({ onBack }) {
     }));
     setErrorMsg('');
   };
+
+  useEffect(() => {
+    const fetchPreviousYearActual = async () => {
+      if (!selectedCategory || !selectedType || !periodData.year) {
+        setPreviousYearActual(0);
+        setHasPreviousYearRecord(false);
+        return;
+      }
+
+      setLoadingPreviousYear(true);
+
+      try {
+        const previousYear = String(Number(periodData.year) - 1);
+        let budgetQuery;
+
+        if (periodData.budgetFor === 'month') {
+          budgetQuery = query(
+            collection(db, 'budget-items'),
+            where('categoryType', '==', selectedCategory),
+            where('itemType', '==', selectedType),
+            where('budgetFor', '==', 'month'),
+            where('year', '==', previousYear),
+            where('month', '==', periodData.month),
+            limit(1)
+          );
+        } else {
+          budgetQuery = query(
+            collection(db, 'budget-items'),
+            where('categoryType', '==', selectedCategory),
+            where('itemType', '==', selectedType),
+            where('budgetFor', '==', 'year'),
+            where('year', '==', previousYear),
+            limit(1)
+          );
+        }
+
+        const snapshot = await getDocs(budgetQuery);
+
+        if (!snapshot.empty) {
+          const item = snapshot.docs[0].data();
+          const previousValue =
+            Number(item.budgetAmount) ||
+            Number(item.proposedAmount) ||
+            Number(item.manualValue) ||
+            Number(item.inputValue) ||
+            0;
+
+          if (previousValue > 0) {
+            setPreviousYearActual(previousValue);
+            setHasPreviousYearRecord(true);
+          } else {
+            setPreviousYearActual(0);
+            setHasPreviousYearRecord(false);
+          }
+        } else {
+          setPreviousYearActual(0);
+          setHasPreviousYearRecord(false);
+        }
+      } catch (error) {
+        console.error('Error fetching previous year budget:', error);
+        setPreviousYearActual(0);
+        setHasPreviousYearRecord(false);
+      } finally {
+        setLoadingPreviousYear(false);
+      }
+    };
+
+    fetchPreviousYearActual();
+  }, [selectedCategory, selectedType, periodData.budgetFor, periodData.month, periodData.year]);
+
+  useEffect(() => {
+    if (!hasPreviousYearRecord && formData.valueMethod !== 'manual') {
+      setFormData((prev) => ({
+        ...prev,
+        valueMethod: 'manual',
+        budgetInput: '',
+      }));
+    }
+  }, [hasPreviousYearRecord, formData.valueMethod]);
 
   const driverType = useMemo(() => {
     const inputValue = formData.budgetInput.trim();
@@ -113,21 +195,28 @@ export default function BudgetForm({ onBack }) {
       return inputValue;
     }
 
+    if (!hasPreviousYearRecord) {
+      return 0;
+    }
+
     if (formData.valueMethod === 'percentage') {
-      return PREVIOUS_YEAR_VALUE * (1 + inputValue / 100);
+      return previousYearActual * (1 + inputValue / 100);
     }
 
     if (formData.valueMethod === 'fixed-amount') {
-      return PREVIOUS_YEAR_VALUE + inputValue;
+      return previousYearActual + inputValue;
     }
 
     return 0;
-  }, [formData.valueMethod, formData.budgetInput]);
+  }, [formData.valueMethod, formData.budgetInput, previousYearActual, hasPreviousYearRecord]);
 
   const resetForm = () => {
     setSelectedCategory('');
     setSelectedType('');
     setCustomItemLabel('');
+    setPreviousYearActual(0);
+    setHasPreviousYearRecord(false);
+    setLoadingPreviousYear(false);
     setIsLoading(false);
     setSuccessMsg('');
     setErrorMsg('');
@@ -200,6 +289,12 @@ export default function BudgetForm({ onBack }) {
       return;
     }
 
+    if (!hasPreviousYearRecord && formData.valueMethod !== 'manual') {
+      setErrorMsg('Only manual input is allowed when no previous year value exists.');
+      setIsLoading(false);
+      return;
+    }
+
     try {
       await addDoc(collection(db, 'budget-items'), {
         budgetFor: periodData.budgetFor,
@@ -209,7 +304,8 @@ export default function BudgetForm({ onBack }) {
         categoryType: selectedCategory,
         itemType: selectedType,
         customItemLabel: selectedType === 'Other' ? customItemLabel.trim() : '',
-        previousYearActual: PREVIOUS_YEAR_VALUE,
+        previousYearActual: hasPreviousYearRecord ? previousYearActual : null,
+        hasPreviousYearRecord,
         valueMethod: formData.valueMethod,
         inputValue: numericInput,
         budgetAmount,
@@ -231,6 +327,16 @@ export default function BudgetForm({ onBack }) {
       setIsLoading(false);
     }
   };
+
+  const assignmentOptions = hasPreviousYearRecord
+    ? [
+        { value: 'manual', label: 'Manual Input', desc: 'Enter the full budget amount directly.' },
+        { value: 'percentage', label: 'Percentage Increase from Last Year', desc: 'Increase previous year actual by a percentage.' },
+        { value: 'fixed-amount', label: 'Add Fixed Amount to Last Year', desc: 'Add a fixed amount to the previous year actual.' },
+      ]
+    : [
+        { value: 'manual', label: 'Manual Input', desc: 'Enter the full budget amount directly.' },
+      ];
 
   return (
     <div className="max-w-3xl mx-auto space-y-5">
@@ -405,19 +511,17 @@ export default function BudgetForm({ onBack }) {
 
           {selectedType === 'Other' && (
             <div className="mt-4">
-              <FormField label="Specify Other Item Type" required>
-                <input
-                  type="text"
-                  value={customItemLabel}
-                  onChange={(e) => {
-                    setCustomItemLabel(e.target.value);
-                    setErrorMsg('');
-                  }}
-                  placeholder="Enter item name"
-                  className="w-full h-11 px-3 border border-border rounded-xl bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-                  required
-                />
-              </FormField>
+              <FormField
+                label="Specify Other Item Type"
+                name="customItemLabel"
+                value={customItemLabel}
+                onChange={(e) => {
+                  setCustomItemLabel(e.target.value);
+                  setErrorMsg('');
+                }}
+                placeholder="Enter item name"
+                required
+              />
             </div>
           )}
         </div>
@@ -436,7 +540,11 @@ export default function BudgetForm({ onBack }) {
             <div className="mt-3 pt-3 border-t border-border flex items-center justify-between">
               <span className="text-xs text-muted-foreground">Previous Year Actual</span>
               <span className="text-sm font-bold text-foreground">
-                GHS {PREVIOUS_YEAR_VALUE.toFixed(2)}
+                {loadingPreviousYear
+                  ? 'Loading...'
+                  : hasPreviousYearRecord
+                    ? `GHS ${previousYearActual.toFixed(2)}`
+                    : 'No previous year record'}
               </span>
             </div>
           </div>
@@ -447,12 +555,14 @@ export default function BudgetForm({ onBack }) {
               <p className="text-xs text-muted-foreground mt-0.5">Choose how the budget amount is calculated.</p>
             </div>
 
+            {!loadingPreviousYear && !hasPreviousYearRecord && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                No previous year value was found for this item, so only manual input is available.
+              </div>
+            )}
+
             <div className="grid grid-cols-1 gap-2">
-              {[
-                { value: 'manual', label: 'Manual Input', desc: 'Enter the full budget amount directly.' },
-                { value: 'percentage', label: 'Percentage Increase from Last Year', desc: 'Increase previous year actual by a percentage.' },
-                { value: 'fixed-amount', label: 'Add Fixed Amount to Last Year', desc: 'Add a fixed amount to the previous year actual.' },
-              ].map((opt) => (
+              {assignmentOptions.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
@@ -486,27 +596,19 @@ export default function BudgetForm({ onBack }) {
                     ? 'Percentage Increase (%)'
                     : 'Fixed Amount to Add'
               }
+              type="number"
+              name="budgetInput"
+              value={formData.budgetInput}
+              onChange={handleInputChange}
+              placeholder={
+                formData.valueMethod === 'manual'
+                  ? 'Enter amount'
+                  : formData.valueMethod === 'percentage'
+                    ? 'e.g. 15'
+                    : 'Enter amount'
+              }
               required
-            >
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                name="budgetInput"
-                value={formData.budgetInput}
-                onChange={handleInputChange}
-                autoComplete="off"
-                placeholder={
-                  formData.valueMethod === 'manual'
-                    ? 'Enter amount'
-                    : formData.valueMethod === 'percentage'
-                      ? 'e.g. 15'
-                      : 'Enter amount'
-                }
-                className="w-full h-11 px-3 border border-border rounded-xl bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-                required
-              />
-            </FormField>
+            />
           </div>
 
           <div className="rounded-2xl border border-border bg-card shadow-sm p-5 sm:p-6 space-y-4">
@@ -526,18 +628,14 @@ export default function BudgetForm({ onBack }) {
               </div>
             </div>
 
-            <FormField label="Approved By" required>
-              <input
-                type="text"
-                name="approvedBy"
-                value={formData.approvedBy}
-                onChange={handleInputChange}
-                autoComplete="off"
-                placeholder="Name of approver"
-                className="w-full h-11 px-3 border border-border rounded-xl bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-                required
-              />
-            </FormField>
+            <FormField
+              label="Approved By"
+              name="approvedBy"
+              value={formData.approvedBy}
+              onChange={handleInputChange}
+              placeholder="Name of approver"
+              required
+            />
           </div>
 
           {errorMsg && (
@@ -562,7 +660,7 @@ export default function BudgetForm({ onBack }) {
             </button>
             <button
               type="submit"
-              disabled={isLoading}
+              disabled={isLoading || loadingPreviousYear}
               className="flex-1 px-5 py-3 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isLoading ? 'Saving...' : 'Add to Budget'}
