@@ -4,40 +4,94 @@ import { ArrowLeft, CalendarDays, CheckCircle2, ChevronDown, PiggyBank, Trending
 import { db } from '../../firebase/firebase';
 import FormField from './FormField';
 
-const INCOME_TYPES = [
-  'Sunday Offering',
-  'Children Offering',
-  'Tithes',
-  'Special Contributions',
-  'Fundraising',
-  'Donations',
-];
-
-const EXPENSE_TYPES = [
-  'Utilities',
-  'Events & Programs',
-  'Maintenance',
-  'Staff & Honorariums',
-  'Outreach',
-  'Other',
-];
-
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
 const YEAR_OPTIONS = Array.from({ length: 41 }, (_, i) => String(2000 + i));
+const ADD_NEW_ITEM_VALUE = '__add_new_item__';
+
+const createBudgetItems = (year) => ({
+  income: {
+    'Regular Offerings & Contributions': [
+      { value: 'sunday-service', label: 'Sunday Service' },
+      { value: 'children-service', label: 'Children Service' },
+      { value: 'monthly-offering', label: 'Monthly Offering' },
+      { value: 'tithes', label: 'Tithes' },
+      { value: 'dues', label: 'Dues' },
+    ],
+    'Special Offerings & Seasonal Giving': [
+      { value: 'first-fruit', label: `First Fruit ${year}` },
+      { value: 'thanksgiving', label: 'Thanksgiving' },
+      { value: 'easter-income', label: 'Easter Income' },
+      { value: 'special-offering', label: 'Special Offering' },
+      { value: 'special-service', label: 'Special Service' },
+    ],
+    'Fundraising & Project Income': [
+      { value: 'project-income', label: 'Project Income' },
+      { value: 'fundraising-income', label: 'Fundraising Income' },
+    ],
+    'Designated Income': [
+      { value: 'welfare-income', label: 'Welfare Income' },
+    ],
+  },
+  expense: {
+    'Fixed / Administrative Expenses': [
+      { value: 'office-expenses-purchases', label: 'Office Expenses (Purchases)' },
+      { value: 'utilities', label: 'Utilities' },
+      { value: 't-and-t', label: 'T & T' },
+      { value: 'refreshment', label: 'Refreshment' },
+      { value: 'repairs-and-maintenance', label: 'Repairs & Maintenance' },
+      { value: 'financial-charges', label: 'Financial Charges' },
+      { value: 'altar-expenses', label: 'Altar Expenses' },
+      { value: 'stipend', label: 'Stipend' },
+      { value: 'pm-to-adot-tema', label: 'P/M to ADOT (Tema)' },
+      { value: 'donations', label: 'Donations' },
+      { value: 'project-expense', label: 'Project Expense' },
+      { value: 'tema-arch-levy', label: 'Tema Arch. Levy' },
+      { value: 'synod-fees-adot', label: 'Synod Fees (ADOT)' },
+      { value: 'assessment-to-adot', label: 'Assessment to ADOT' },
+      { value: 'miscellaneous', label: 'Miscellaneous' },
+      { value: 'fundraising-expense', label: 'Fundraising Expense' },
+      { value: 'easter-program-expense', label: 'Easter Program Expense' },
+      { value: 'other-parish-payments', label: 'Other Parish Payments' },
+      { value: 'krowor-mun-levy-signage', label: 'Krowor Mun. Levy (Signage)' },
+      { value: 'ground-rent-oasl', label: 'Ground Rent (OASL)' },
+      { value: 'welfare-expense', label: 'Welfare Expense' },
+      { value: 'expenses-for-vicarage', label: 'Expenses for Vicarage' },
+    ],
+    'Ministry & Program Expenses': [
+      { value: 'womens-fellowship', label: "Women's Fellowship" },
+      { value: 'evangelism-and-outreach', label: 'Evangelism & Outreach' },
+      { value: 'mens-fellowship', label: "Men's Fellowship" },
+      { value: 'childrens-ministry', label: "Children's Ministry" },
+      { value: 'youth-ministry', label: 'Youth Ministry' },
+      { value: 'music-and-media', label: 'Music & Media' },
+      { value: 'servants-of-the-sanctuary', label: 'Servants of the Sanctuary' },
+    ],
+    'Special Programs': [
+      { value: 'church-anniversary', label: 'Church Anniversary' },
+      { value: 'parochial', label: 'Parochial' },
+      { value: 'revivals', label: 'Revivals' },
+    ],
+    'Savings & Reserves': [
+      { value: 'bank', label: 'Bank' },
+      { value: 'investments', label: 'Investments' },
+    ],
+  },
+});
 
 export default function BudgetForm({ onBack }) {
   const currentYear = String(new Date().getFullYear());
 
   const [selectedCategory, setSelectedCategory] = useState('');
+  const [selectedItemCategory, setSelectedItemCategory] = useState('');
   const [selectedType, setSelectedType] = useState('');
   const [customItemLabel, setCustomItemLabel] = useState('');
-  const [previousYearActual, setPreviousYearActual] = useState(0);
-  const [hasPreviousYearRecord, setHasPreviousYearRecord] = useState(false);
-  const [loadingPreviousYear, setLoadingPreviousYear] = useState(false);
+  const [previousPeriodActual, setPreviousPeriodActual] = useState(0);
+  const [hasPreviousPeriodRecord, setHasPreviousPeriodRecord] = useState(false);
+  const [loadingPreviousPeriod, setLoadingPreviousPeriod] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -48,13 +102,87 @@ export default function BudgetForm({ onBack }) {
     year: currentYear,
   });
 
+  const [itemSetup, setItemSetup] = useState({
+    itemNature: 'fixed',
+    whenType: 'full-year',
+    singleMonth: MONTHS[new Date().getMonth()],
+    multipleMonths: [],
+    specificDate: '',
+  });
+
   const [formData, setFormData] = useState({
     valueMethod: 'manual',
     budgetInput: '',
+    reason: '',
     approvedBy: 'Finance Committee',
   });
 
-  const selectedTypes = selectedCategory === 'income' ? INCOME_TYPES : EXPENSE_TYPES;
+  const budgetItems = useMemo(() => createBudgetItems(periodData.year), [periodData.year]);
+
+  const selectedCategories = useMemo(() => {
+    if (!selectedCategory) {
+      return [];
+    }
+
+    return Object.keys(budgetItems[selectedCategory] || {});
+  }, [budgetItems, selectedCategory]);
+
+  const selectedTypes = useMemo(() => {
+    if (!selectedCategory || !selectedItemCategory) {
+      return [];
+    }
+
+    return [
+      ...(budgetItems[selectedCategory]?.[selectedItemCategory] || []),
+      { value: ADD_NEW_ITEM_VALUE, label: 'Add New Item' },
+    ];
+  }, [budgetItems, selectedCategory, selectedItemCategory]);
+
+  const selectedItemDefinition = useMemo(() => {
+    return selectedTypes.find((item) => item.value === selectedType);
+  }, [selectedTypes, selectedType]);
+
+  const selectedItemLabel =
+    selectedType === ADD_NEW_ITEM_VALUE
+      ? customItemLabel.trim()
+      : selectedItemDefinition?.label || '';
+
+  const selectedItemKey =
+    selectedType === ADD_NEW_ITEM_VALUE
+      ? customItemLabel.trim().toLowerCase()
+      : selectedItemDefinition?.value || '';
+
+  const comparisonPeriod = useMemo(() => {
+    if (periodData.budgetFor === 'month') {
+      const currentMonthIndex = MONTHS.indexOf(periodData.month);
+
+      if (currentMonthIndex === 0) {
+        return {
+          budgetFor: 'month',
+          year: String(Number(periodData.year) - 1),
+          month: 'December',
+          label: 'Previous Month Actual',
+          referenceText: 'last month',
+        };
+      }
+
+      return {
+        budgetFor: 'month',
+        year: periodData.year,
+        month: MONTHS[currentMonthIndex - 1],
+        label: 'Previous Month Actual',
+        referenceText: 'last month',
+      };
+    }
+
+    return {
+      budgetFor: 'year',
+      year: String(Number(periodData.year) - 1),
+      month: '',
+      label: 'Previous Year Actual',
+      referenceText: 'last year',
+    };
+  }, [periodData.budgetFor, periodData.month, periodData.year]);
 
   const periodLabel =
     periodData.budgetFor === 'month'
@@ -79,7 +207,7 @@ export default function BudgetForm({ onBack }) {
   };
 
   const handleValueMethodChange = (method) => {
-    if (!hasPreviousYearRecord && method !== 'manual') {
+    if (!hasPreviousPeriodRecord && method !== 'manual') {
       return;
     }
 
@@ -87,41 +215,43 @@ export default function BudgetForm({ onBack }) {
       ...prev,
       valueMethod: method,
       budgetInput: '',
+      reason: method === 'manual' ? prev.reason : '',
     }));
     setErrorMsg('');
   };
 
   useEffect(() => {
-    const fetchPreviousYearActual = async () => {
-      if (!selectedCategory || !selectedType || !periodData.year) {
-        setPreviousYearActual(0);
-        setHasPreviousYearRecord(false);
+    const fetchPreviousPeriodActual = async () => {
+      if (!selectedCategory || !selectedItemCategory || !selectedItemKey || !comparisonPeriod.year) {
+        setPreviousPeriodActual(0);
+        setHasPreviousPeriodRecord(false);
         return;
       }
 
-      setLoadingPreviousYear(true);
+      setLoadingPreviousPeriod(true);
 
       try {
-        const previousYear = String(Number(periodData.year) - 1);
         let budgetQuery;
 
-        if (periodData.budgetFor === 'month') {
+        if (comparisonPeriod.budgetFor === 'month') {
           budgetQuery = query(
             collection(db, 'budget-items'),
             where('categoryType', '==', selectedCategory),
-            where('itemType', '==', selectedType),
+            where('itemCategory', '==', selectedItemCategory),
+            where('itemKey', '==', selectedItemKey),
             where('budgetFor', '==', 'month'),
-            where('year', '==', previousYear),
-            where('month', '==', periodData.month),
+            where('year', '==', comparisonPeriod.year),
+            where('month', '==', comparisonPeriod.month),
             limit(1)
           );
         } else {
           budgetQuery = query(
             collection(db, 'budget-items'),
             where('categoryType', '==', selectedCategory),
-            where('itemType', '==', selectedType),
+            where('itemCategory', '==', selectedItemCategory),
+            where('itemKey', '==', selectedItemKey),
             where('budgetFor', '==', 'year'),
-            where('year', '==', previousYear),
+            where('year', '==', comparisonPeriod.year),
             limit(1)
           );
         }
@@ -131,6 +261,7 @@ export default function BudgetForm({ onBack }) {
         if (!snapshot.empty) {
           const item = snapshot.docs[0].data();
           const previousValue =
+            Number(item.annualAmount) ||
             Number(item.budgetAmount) ||
             Number(item.proposedAmount) ||
             Number(item.manualValue) ||
@@ -138,85 +269,130 @@ export default function BudgetForm({ onBack }) {
             0;
 
           if (previousValue > 0) {
-            setPreviousYearActual(previousValue);
-            setHasPreviousYearRecord(true);
+            setPreviousPeriodActual(previousValue);
+            setHasPreviousPeriodRecord(true);
           } else {
-            setPreviousYearActual(0);
-            setHasPreviousYearRecord(false);
+            setPreviousPeriodActual(0);
+            setHasPreviousPeriodRecord(false);
           }
         } else {
-          setPreviousYearActual(0);
-          setHasPreviousYearRecord(false);
+          setPreviousPeriodActual(0);
+          setHasPreviousPeriodRecord(false);
         }
       } catch (error) {
-        console.error('Error fetching previous year budget:', error);
-        setPreviousYearActual(0);
-        setHasPreviousYearRecord(false);
+        console.error('Error fetching previous period budget:', error);
+        setPreviousPeriodActual(0);
+        setHasPreviousPeriodRecord(false);
       } finally {
-        setLoadingPreviousYear(false);
+        setLoadingPreviousPeriod(false);
       }
     };
 
-    fetchPreviousYearActual();
-  }, [selectedCategory, selectedType, periodData.budgetFor, periodData.month, periodData.year]);
+    fetchPreviousPeriodActual();
+  }, [selectedCategory, selectedItemCategory, selectedItemKey, comparisonPeriod]);
 
   useEffect(() => {
-    if (!hasPreviousYearRecord && formData.valueMethod !== 'manual') {
+    if (!hasPreviousPeriodRecord && formData.valueMethod !== 'manual') {
       setFormData((prev) => ({
         ...prev,
         valueMethod: 'manual',
         budgetInput: '',
       }));
     }
-  }, [hasPreviousYearRecord, formData.valueMethod]);
+  }, [hasPreviousPeriodRecord, formData.valueMethod]);
 
-  const driverType = useMemo(() => {
-    const inputValue = formData.budgetInput.trim();
+  const reason = useMemo(() => {
+    const inputValue = sanitizeNumber(formData.budgetInput);
 
     if (formData.valueMethod === 'manual') {
-      return 'Manual input';
+      return formData.reason.trim();
     }
 
-    if (formData.valueMethod === 'percentage') {
+    if (formData.valueMethod === 'percentage-increase') {
       return inputValue
-        ? `${inputValue}% increase from the previous year`
-        : 'Percentage increase from the previous year';
+        ? `${inputValue}% increase from ${comparisonPeriod.referenceText}`
+        : `Percentage increase from ${comparisonPeriod.referenceText}`;
     }
 
-    return inputValue
-      ? `Add GHS ${sanitizeNumber(inputValue).toFixed(2)} to the previous year`
-      : 'Add fixed amount to the previous year';
-  }, [formData.valueMethod, formData.budgetInput]);
+    if (formData.valueMethod === 'percentage-decrease') {
+      return inputValue
+        ? `${inputValue}% decrease from ${comparisonPeriod.referenceText}`
+        : `Percentage decrease from ${comparisonPeriod.referenceText}`;
+    }
 
-  const budgetAmount = useMemo(() => {
+    if (formData.valueMethod === 'fixed-amount-add') {
+      return inputValue
+        ? `Add GHS ${inputValue.toFixed(2)} to ${comparisonPeriod.referenceText}`
+        : `Add fixed amount to ${comparisonPeriod.referenceText}`;
+    }
+
+    if (formData.valueMethod === 'fixed-amount-subtract') {
+      return inputValue
+        ? `Subtract GHS ${inputValue.toFixed(2)} from ${comparisonPeriod.referenceText}`
+        : `Subtract fixed amount from ${comparisonPeriod.referenceText}`;
+    }
+
+    return '';
+  }, [comparisonPeriod.referenceText, formData.budgetInput, formData.reason, formData.valueMethod]);
+
+  const annualAmount = useMemo(() => {
     const inputValue = sanitizeNumber(formData.budgetInput);
 
     if (formData.valueMethod === 'manual') {
       return inputValue;
     }
 
-    if (!hasPreviousYearRecord) {
+    if (!hasPreviousPeriodRecord) {
       return 0;
     }
 
-    if (formData.valueMethod === 'percentage') {
-      return previousYearActual * (1 + inputValue / 100);
+    if (formData.valueMethod === 'percentage-increase') {
+      return previousPeriodActual * (1 + inputValue / 100);
     }
 
-    if (formData.valueMethod === 'fixed-amount') {
-      return previousYearActual + inputValue;
+    if (formData.valueMethod === 'percentage-decrease') {
+      return previousPeriodActual * (1 - inputValue / 100);
+    }
+
+    if (formData.valueMethod === 'fixed-amount-add') {
+      return previousPeriodActual + inputValue;
+    }
+
+    if (formData.valueMethod === 'fixed-amount-subtract') {
+      return previousPeriodActual - inputValue;
     }
 
     return 0;
-  }, [formData.valueMethod, formData.budgetInput, previousYearActual, hasPreviousYearRecord]);
+  }, [formData.budgetInput, formData.valueMethod, hasPreviousPeriodRecord, previousPeriodActual]);
+
+  const occurrenceSummary = useMemo(() => {
+    if (itemSetup.whenType === 'full-year') {
+      return 'Full year';
+    }
+
+    if (itemSetup.whenType === 'single-month') {
+      return itemSetup.singleMonth;
+    }
+
+    if (itemSetup.whenType === 'multiple-months') {
+      return itemSetup.multipleMonths.join(', ');
+    }
+
+    if (itemSetup.whenType === 'specific-date') {
+      return itemSetup.specificDate;
+    }
+
+    return '';
+  }, [itemSetup]);
 
   const resetForm = () => {
     setSelectedCategory('');
+    setSelectedItemCategory('');
     setSelectedType('');
     setCustomItemLabel('');
-    setPreviousYearActual(0);
-    setHasPreviousYearRecord(false);
-    setLoadingPreviousYear(false);
+    setPreviousPeriodActual(0);
+    setHasPreviousPeriodRecord(false);
+    setLoadingPreviousPeriod(false);
     setIsLoading(false);
     setSuccessMsg('');
     setErrorMsg('');
@@ -225,11 +401,29 @@ export default function BudgetForm({ onBack }) {
       month: MONTHS[new Date().getMonth()],
       year: currentYear,
     });
+    setItemSetup({
+      itemNature: 'fixed',
+      whenType: 'full-year',
+      singleMonth: MONTHS[new Date().getMonth()],
+      multipleMonths: [],
+      specificDate: '',
+    });
     setFormData({
       valueMethod: 'manual',
       budgetInput: '',
+      reason: '',
       approvedBy: 'Finance Committee',
     });
+  };
+
+  const toggleMultipleMonth = (month) => {
+    setItemSetup((prev) => ({
+      ...prev,
+      multipleMonths: prev.multipleMonths.includes(month)
+        ? prev.multipleMonths.filter((item) => item !== month)
+        : [...prev.multipleMonths, month],
+    }));
+    setErrorMsg('');
   };
 
   const handleSubmit = async (e) => {
@@ -241,8 +435,8 @@ export default function BudgetForm({ onBack }) {
     const rawInput = formData.budgetInput.trim();
     const numericInput = sanitizeNumber(formData.budgetInput);
 
-    if (!selectedCategory || !selectedType) {
-      setErrorMsg('Please select a budget category and item type.');
+    if (!selectedCategory || !selectedItemCategory || !selectedType) {
+      setErrorMsg('Please select a budget category, item category, and item type.');
       setIsLoading(false);
       return;
     }
@@ -259,19 +453,19 @@ export default function BudgetForm({ onBack }) {
       return;
     }
 
-    if (selectedType === 'Other' && !customItemLabel.trim()) {
-      setErrorMsg('Please describe the "Other" item type.');
+    if (selectedType === ADD_NEW_ITEM_VALUE && !customItemLabel.trim()) {
+      setErrorMsg('Please enter the new item name.');
       setIsLoading(false);
       return;
     }
 
     if (!rawInput) {
       if (formData.valueMethod === 'manual') {
-        setErrorMsg('Please enter a budget amount.');
-      } else if (formData.valueMethod === 'percentage') {
+        setErrorMsg('Please enter the annual amount.');
+      } else if (formData.valueMethod === 'percentage-increase' || formData.valueMethod === 'percentage-decrease') {
         setErrorMsg('Please enter a percentage value.');
       } else {
-        setErrorMsg('Please enter a fixed amount.');
+        setErrorMsg('Please enter an amount.');
       }
       setIsLoading(false);
       return;
@@ -279,18 +473,42 @@ export default function BudgetForm({ onBack }) {
 
     if (numericInput <= 0) {
       if (formData.valueMethod === 'manual') {
-        setErrorMsg('Please enter a valid budget amount greater than zero.');
-      } else if (formData.valueMethod === 'percentage') {
+        setErrorMsg('Please enter a valid annual amount greater than zero.');
+      } else if (formData.valueMethod === 'percentage-increase' || formData.valueMethod === 'percentage-decrease') {
         setErrorMsg('Please enter a valid percentage greater than zero.');
       } else {
-        setErrorMsg('Please enter a valid fixed amount greater than zero.');
+        setErrorMsg('Please enter a valid amount greater than zero.');
       }
       setIsLoading(false);
       return;
     }
 
-    if (!hasPreviousYearRecord && formData.valueMethod !== 'manual') {
-      setErrorMsg('Only manual input is allowed when no previous year value exists.');
+    if (!hasPreviousPeriodRecord && formData.valueMethod !== 'manual') {
+      setErrorMsg(`Only manual input is allowed when no ${comparisonPeriod.referenceText} value exists.`);
+      setIsLoading(false);
+      return;
+    }
+
+    if (formData.valueMethod === 'manual' && !formData.reason.trim()) {
+      setErrorMsg('Please enter a reason for the manual input.');
+      setIsLoading(false);
+      return;
+    }
+
+    if (annualAmount < 0) {
+      setErrorMsg('The annual amount cannot be less than zero.');
+      setIsLoading(false);
+      return;
+    }
+
+    if (itemSetup.whenType === 'multiple-months' && itemSetup.multipleMonths.length === 0) {
+      setErrorMsg('Please select at least one month.');
+      setIsLoading(false);
+      return;
+    }
+
+    if (itemSetup.whenType === 'specific-date' && !itemSetup.specificDate) {
+      setErrorMsg('Please select a date.');
       setIsLoading(false);
       return;
     }
@@ -302,15 +520,27 @@ export default function BudgetForm({ onBack }) {
         month: periodData.budgetFor === 'month' ? periodData.month : '',
         periodLabel,
         categoryType: selectedCategory,
-        itemType: selectedType,
-        customItemLabel: selectedType === 'Other' ? customItemLabel.trim() : '',
-        previousYearActual: hasPreviousYearRecord ? previousYearActual : null,
-        hasPreviousYearRecord,
+        itemCategory: selectedItemCategory,
+        itemKey: selectedItemKey,
+        itemType: selectedItemLabel,
+        customItemLabel: selectedType === ADD_NEW_ITEM_VALUE ? customItemLabel.trim() : '',
+        previousPeriodActual: hasPreviousPeriodRecord ? previousPeriodActual : null,
+        comparisonBudgetFor: comparisonPeriod.budgetFor,
+        comparisonYear: comparisonPeriod.year,
+        comparisonMonth: comparisonPeriod.month,
+        hasPreviousPeriodRecord,
         valueMethod: formData.valueMethod,
         inputValue: numericInput,
-        budgetAmount,
-        driverType,
+        annualAmount,
+        budgetAmount: annualAmount,
+        reason,
         approvedBy: formData.approvedBy.trim(),
+        itemNature: itemSetup.itemNature,
+        whenType: itemSetup.whenType,
+        singleMonth: itemSetup.whenType === 'single-month' ? itemSetup.singleMonth : '',
+        multipleMonths: itemSetup.whenType === 'multiple-months' ? itemSetup.multipleMonths : [],
+        specificDate: itemSetup.whenType === 'specific-date' ? itemSetup.specificDate : '',
+        occurrenceSummary,
         timestamp: new Date().toISOString(),
       });
 
@@ -328,14 +558,16 @@ export default function BudgetForm({ onBack }) {
     }
   };
 
-  const assignmentOptions = hasPreviousYearRecord
+  const assignmentOptions = hasPreviousPeriodRecord
     ? [
-        { value: 'manual', label: 'Manual Input', desc: 'Enter the full budget amount directly.' },
-        { value: 'percentage', label: 'Percentage Increase from Last Year', desc: 'Increase previous year actual by a percentage.' },
-        { value: 'fixed-amount', label: 'Add Fixed Amount to Last Year', desc: 'Add a fixed amount to the previous year actual.' },
+        { value: 'manual', label: 'Manual Input', desc: 'Enter the full annual amount directly.' },
+        { value: 'percentage-increase', label: 'Percentage Increase', desc: `Increase ${comparisonPeriod.referenceText} by a percentage.` },
+        { value: 'percentage-decrease', label: 'Percentage Decrease', desc: `Decrease ${comparisonPeriod.referenceText} by a percentage.` },
+        { value: 'fixed-amount-add', label: 'Add Fixed Amount', desc: `Add a fixed amount to ${comparisonPeriod.referenceText}.` },
+        { value: 'fixed-amount-subtract', label: 'Subtract Fixed Amount', desc: `Subtract a fixed amount from ${comparisonPeriod.referenceText}.` },
       ]
     : [
-        { value: 'manual', label: 'Manual Input', desc: 'Enter the full budget amount directly.' },
+        { value: 'manual', label: 'Manual Input', desc: 'Enter the full annual amount directly.' },
       ];
 
   return (
@@ -440,6 +672,7 @@ export default function BudgetForm({ onBack }) {
             type="button"
             onClick={() => {
               setSelectedCategory('income');
+              setSelectedItemCategory('');
               setSelectedType('');
               setCustomItemLabel('');
               setErrorMsg('');
@@ -451,13 +684,14 @@ export default function BudgetForm({ onBack }) {
             }`}
           >
             <p className={`text-sm font-bold ${selectedCategory === 'income' ? 'text-emerald-700' : 'text-foreground'}`}>Income</p>
-            <p className={`text-xs mt-0.5 ${selectedCategory === 'income' ? 'text-emerald-700/70' : 'text-muted-foreground'}`}>Offerings, tithes, fundraising</p>
+            <p className={`text-xs mt-0.5 ${selectedCategory === 'income' ? 'text-emerald-700/70' : 'text-muted-foreground'}`}>Regular, special, fundraising, designated</p>
           </button>
 
           <button
             type="button"
             onClick={() => {
               setSelectedCategory('expense');
+              setSelectedItemCategory('');
               setSelectedType('');
               setCustomItemLabel('');
               setErrorMsg('');
@@ -469,7 +703,7 @@ export default function BudgetForm({ onBack }) {
             }`}
           >
             <p className={`text-sm font-bold ${selectedCategory === 'expense' ? 'text-rose-700' : 'text-foreground'}`}>Expense</p>
-            <p className={`text-xs mt-0.5 ${selectedCategory === 'expense' ? 'text-rose-700/70' : 'text-muted-foreground'}`}>Utilities, programs, maintenance</p>
+            <p className={`text-xs mt-0.5 ${selectedCategory === 'expense' ? 'text-rose-700/70' : 'text-muted-foreground'}`}>Administration, ministry, programs, savings</p>
           </button>
         </div>
       </div>
@@ -478,8 +712,8 @@ export default function BudgetForm({ onBack }) {
         <div className="rounded-2xl border border-border bg-card shadow-sm p-5 sm:p-6">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-sm font-bold text-foreground">Item Type</h3>
-              <p className="text-xs text-muted-foreground mt-0.5">Select the specific budget line item.</p>
+              <h3 className="text-sm font-bold text-foreground">Item Category</h3>
+              <p className="text-xs text-muted-foreground mt-0.5">Select the category this budget item belongs to.</p>
             </div>
             <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
               selectedCategory === 'income' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
@@ -488,31 +722,69 @@ export default function BudgetForm({ onBack }) {
             </span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {selectedTypes.map((type) => (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {selectedCategories.map((category) => (
               <button
-                key={type}
+                key={category}
                 type="button"
                 onClick={() => {
-                  setSelectedType(type);
+                  setSelectedItemCategory(category);
+                  setSelectedType('');
                   setCustomItemLabel('');
                   setErrorMsg('');
                 }}
                 className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
-                  selectedType === type
+                  selectedItemCategory === category
                     ? 'border-primary bg-primary/5 text-primary shadow-sm'
                     : 'border-border bg-background text-foreground hover:border-primary/40 hover:bg-muted/30'
                 }`}
               >
-                {type}
+                {category}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {selectedCategory && selectedItemCategory && (
+        <div className="rounded-2xl border border-border bg-card shadow-sm p-5 sm:p-6">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-sm font-bold text-foreground">Item Type</h3>
+              <p className="text-xs text-muted-foreground mt-0.5">Select the specific budget line item.</p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-muted text-foreground">
+              {selectedItemCategory}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {selectedTypes.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                onClick={() => {
+                  setSelectedType(item.value);
+                  if (item.value !== ADD_NEW_ITEM_VALUE) {
+                    setCustomItemLabel('');
+                  }
+                  setErrorMsg('');
+                }}
+                className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
+                  selectedType === item.value
+                    ? 'border-primary bg-primary/5 text-primary shadow-sm'
+                    : 'border-border bg-background text-foreground hover:border-primary/40 hover:bg-muted/30'
+                }`}
+              >
+                {item.label}
               </button>
             ))}
           </div>
 
-          {selectedType === 'Other' && (
+          {selectedType === ADD_NEW_ITEM_VALUE && (
             <div className="mt-4">
               <FormField
-                label="Specify Other Item Type"
+                label="New Item Name"
                 name="customItemLabel"
                 value={customItemLabel}
                 onChange={(e) => {
@@ -527,24 +799,142 @@ export default function BudgetForm({ onBack }) {
         </div>
       )}
 
-      {selectedCategory && selectedType && (
+      {selectedCategory && selectedItemCategory && selectedType && selectedItemLabel && (
         <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="rounded-2xl border border-border bg-card shadow-sm p-5 sm:p-6 space-y-4">
+            <div>
+              <h3 className="text-sm font-bold text-foreground">Budget Item Setup</h3>
+              <p className="text-xs text-muted-foreground mt-0.5">Set the type of item and when it happens.</p>
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Type</label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2">
+                {['fixed', 'one-off', 'seasonal'].map((type) => (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => {
+                      setItemSetup((prev) => ({ ...prev, itemNature: type }));
+                      setErrorMsg('');
+                    }}
+                    className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
+                      itemSetup.itemNature === type
+                        ? 'border-primary bg-primary/5 text-primary shadow-sm'
+                        : 'border-border bg-background text-foreground hover:border-primary/40 hover:bg-muted/30'
+                    }`}
+                  >
+                    {type === 'one-off' ? 'One-off' : type.charAt(0).toUpperCase() + type.slice(1)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">When It Happens</label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
+                {[
+                  { value: 'full-year', label: 'Full Year' },
+                  { value: 'single-month', label: 'Single Month' },
+                  { value: 'multiple-months', label: 'Multiple Months' },
+                  { value: 'specific-date', label: 'Particular Date' },
+                ].map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => {
+                      setItemSetup((prev) => ({ ...prev, whenType: option.value }));
+                      setErrorMsg('');
+                    }}
+                    className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
+                      itemSetup.whenType === option.value
+                        ? 'border-primary bg-primary/5 text-primary shadow-sm'
+                        : 'border-border bg-background text-foreground hover:border-primary/40 hover:bg-muted/30'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {itemSetup.whenType === 'single-month' && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Month</label>
+                <div className="relative">
+                  <select
+                    value={itemSetup.singleMonth}
+                    onChange={(e) => {
+                      setItemSetup((prev) => ({ ...prev, singleMonth: e.target.value }));
+                      setErrorMsg('');
+                    }}
+                    className="w-full h-10 pl-3 pr-9 border border-border rounded-xl bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary appearance-none"
+                  >
+                    {MONTHS.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                </div>
+              </div>
+            )}
+
+            {itemSetup.whenType === 'multiple-months' && (
+              <div>
+                <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Months</label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-2">
+                  {MONTHS.map((month) => (
+                    <button
+                      key={month}
+                      type="button"
+                      onClick={() => toggleMultipleMonth(month)}
+                      className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
+                        itemSetup.multipleMonths.includes(month)
+                          ? 'border-primary bg-primary/5 text-primary shadow-sm'
+                          : 'border-border bg-background text-foreground hover:border-primary/40 hover:bg-muted/30'
+                      }`}
+                    >
+                      {month}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {itemSetup.whenType === 'specific-date' && (
+              <FormField
+                label="Date"
+                type="date"
+                name="specificDate"
+                value={itemSetup.specificDate}
+                onChange={(e) => {
+                  setItemSetup((prev) => ({ ...prev, specificDate: e.target.value }));
+                  setErrorMsg('');
+                }}
+                required
+              />
+            )}
+          </div>
+
           <div className="rounded-2xl border border-border bg-card shadow-sm p-5 sm:p-6">
             <div className="flex items-center justify-between mb-1">
               <h3 className="text-sm font-bold text-foreground">Selected Item Summary</h3>
               <span className="text-xs text-muted-foreground bg-muted px-2.5 py-1 rounded-full font-medium">{periodLabel}</span>
             </div>
             <p className="text-base font-semibold text-foreground mt-1">
-              {selectedCategory === 'income' ? 'Income' : 'Expense'} — {selectedType === 'Other' && customItemLabel.trim() ? customItemLabel : selectedType}
+              {selectedCategory === 'income' ? 'Income' : 'Expense'} — {selectedItemLabel}
             </p>
+            <p className="text-sm text-muted-foreground mt-1">{selectedItemCategory}</p>
             <div className="mt-3 pt-3 border-t border-border flex items-center justify-between">
-              <span className="text-xs text-muted-foreground">Previous Year Actual</span>
+              <span className="text-xs text-muted-foreground">{comparisonPeriod.label}</span>
               <span className="text-sm font-bold text-foreground">
-                {loadingPreviousYear
+                {loadingPreviousPeriod
                   ? 'Loading...'
-                  : hasPreviousYearRecord
-                    ? `GHS ${previousYearActual.toFixed(2)}`
-                    : 'No previous year record'}
+                  : hasPreviousPeriodRecord
+                    ? `GHS ${previousPeriodActual.toFixed(2)}`
+                    : `No ${comparisonPeriod.referenceText} record`}
               </span>
             </div>
           </div>
@@ -552,12 +942,12 @@ export default function BudgetForm({ onBack }) {
           <div className="rounded-2xl border border-border bg-card shadow-sm p-5 sm:p-6 space-y-4">
             <div>
               <h3 className="text-sm font-bold text-foreground">Budget Assignment Method</h3>
-              <p className="text-xs text-muted-foreground mt-0.5">Choose how the budget amount is calculated.</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Choose how the annual amount is calculated.</p>
             </div>
 
-            {!loadingPreviousYear && !hasPreviousYearRecord && (
+            {!loadingPreviousPeriod && !hasPreviousPeriodRecord && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                No previous year value was found for this item, so only manual input is available.
+                No previous comparison value was found for this item, so only manual input is available.
               </div>
             )}
 
@@ -591,10 +981,10 @@ export default function BudgetForm({ onBack }) {
             <FormField
               label={
                 formData.valueMethod === 'manual'
-                  ? 'Budget Amount'
-                  : formData.valueMethod === 'percentage'
-                    ? 'Percentage Increase (%)'
-                    : 'Fixed Amount to Add'
+                  ? 'Annual Amount'
+                  : formData.valueMethod === 'percentage-increase' || formData.valueMethod === 'percentage-decrease'
+                    ? 'Percentage (%)'
+                    : 'Amount'
               }
               type="number"
               name="budgetInput"
@@ -602,13 +992,24 @@ export default function BudgetForm({ onBack }) {
               onChange={handleInputChange}
               placeholder={
                 formData.valueMethod === 'manual'
-                  ? 'Enter amount'
-                  : formData.valueMethod === 'percentage'
+                  ? 'Enter annual amount'
+                  : formData.valueMethod === 'percentage-increase' || formData.valueMethod === 'percentage-decrease'
                     ? 'e.g. 15'
                     : 'Enter amount'
               }
               required
             />
+
+            {formData.valueMethod === 'manual' && (
+              <FormField
+                label="Reason"
+                name="reason"
+                value={formData.reason}
+                onChange={handleInputChange}
+                placeholder="Enter reason"
+                required
+              />
+            )}
           </div>
 
           <div className="rounded-2xl border border-border bg-card shadow-sm p-5 sm:p-6 space-y-4">
@@ -619,13 +1020,18 @@ export default function BudgetForm({ onBack }) {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="rounded-xl bg-muted/40 border border-border px-4 py-3">
-                <p className="text-xs text-muted-foreground mb-1">Driver Type</p>
-                <p className="text-sm font-semibold text-foreground">{driverType}</p>
+                <p className="text-xs text-muted-foreground mb-1">Reason</p>
+                <p className="text-sm font-semibold text-foreground">{reason || '—'}</p>
               </div>
               <div className="rounded-xl bg-primary/5 border border-primary/20 px-4 py-3">
-                <p className="text-xs text-muted-foreground mb-1">Budget Amount</p>
-                <p className="text-sm font-bold text-primary">GHS {budgetAmount.toFixed(2)}</p>
+                <p className="text-xs text-muted-foreground mb-1">Annual Amount</p>
+                <p className="text-sm font-bold text-primary">GHS {annualAmount.toFixed(2)}</p>
               </div>
+            </div>
+
+            <div className="rounded-xl bg-muted/40 border border-border px-4 py-3">
+              <p className="text-xs text-muted-foreground mb-1">When It Happens</p>
+              <p className="text-sm font-semibold text-foreground">{occurrenceSummary || '—'}</p>
             </div>
 
             <FormField
@@ -660,7 +1066,7 @@ export default function BudgetForm({ onBack }) {
             </button>
             <button
               type="submit"
-              disabled={isLoading || loadingPreviousYear}
+              disabled={isLoading || loadingPreviousPeriod}
               className="flex-1 px-5 py-3 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isLoading ? 'Saving...' : 'Add to Budget'}

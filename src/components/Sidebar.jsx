@@ -10,6 +10,7 @@ import {
   X,
   Wallet,
   BarChart3,
+  PiggyBank,
 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -23,6 +24,7 @@ export default function Sidebar({ activeTab, onTabChange }) {
     { id: "entries", label: "New Entries", Icon: FilePen, badge: 3 },
     { id: "records", label: "Records", Icon: FileText },
     { id: "income-expense", label: "Income & Expense", Icon: Wallet },
+    { id: "budget-management", label: "Budget Management", Icon: PiggyBank },
     { id: "monthly-reports", label: "Monthly Reports", Icon: BarChart3 },
     { id: "members", label: "Members", Icon: Users },
     { id: "attendance", label: "Attendance", Icon: CalendarCheck },
