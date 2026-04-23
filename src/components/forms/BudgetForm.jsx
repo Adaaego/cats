@@ -3,6 +3,7 @@ import { addDoc, collection, getDocs, limit, query, where } from 'firebase/fires
 import { ArrowLeft, CalendarDays, CheckCircle2, ChevronDown, PiggyBank, TrendingUp } from 'lucide-react';
 import { db } from '../../firebase/firebase';
 import FormField from './FormField';
+import { createBudgetItems } from '../../Lib/budgetItems';
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -11,76 +12,6 @@ const MONTHS = [
 
 const YEAR_OPTIONS = Array.from({ length: 41 }, (_, i) => String(2000 + i));
 const ADD_NEW_ITEM_VALUE = '__add_new_item__';
-
-const createBudgetItems = (year) => ({
-  income: {
-    'Regular Offerings & Contributions': [
-      { value: 'sunday-service', label: 'Sunday Service' },
-      { value: 'children-service', label: 'Children Service' },
-      { value: 'monthly-offering', label: 'Monthly Offering' },
-      { value: 'tithes', label: 'Tithes' },
-      { value: 'dues', label: 'Dues' },
-    ],
-    'Special Offerings & Seasonal Giving': [
-      { value: 'first-fruit', label: `First Fruit ${year}` },
-      { value: 'thanksgiving', label: 'Thanksgiving' },
-      { value: 'easter-income', label: 'Easter Income' },
-      { value: 'special-offering', label: 'Special Offering' },
-      { value: 'special-service', label: 'Special Service' },
-    ],
-    'Fundraising & Project Income': [
-      { value: 'project-income', label: 'Project Income' },
-      { value: 'fundraising-income', label: 'Fundraising Income' },
-    ],
-    'Designated Income': [
-      { value: 'welfare-income', label: 'Welfare Income' },
-    ],
-  },
-  expense: {
-    'Fixed / Administrative Expenses': [
-      { value: 'office-expenses-purchases', label: 'Office Expenses (Purchases)' },
-      { value: 'utilities', label: 'Utilities' },
-      { value: 't-and-t', label: 'T & T' },
-      { value: 'refreshment', label: 'Refreshment' },
-      { value: 'repairs-and-maintenance', label: 'Repairs & Maintenance' },
-      { value: 'financial-charges', label: 'Financial Charges' },
-      { value: 'altar-expenses', label: 'Altar Expenses' },
-      { value: 'stipend', label: 'Stipend' },
-      { value: 'pm-to-adot-tema', label: 'P/M to ADOT (Tema)' },
-      { value: 'donations', label: 'Donations' },
-      { value: 'project-expense', label: 'Project Expense' },
-      { value: 'tema-arch-levy', label: 'Tema Arch. Levy' },
-      { value: 'synod-fees-adot', label: 'Synod Fees (ADOT)' },
-      { value: 'assessment-to-adot', label: 'Assessment to ADOT' },
-      { value: 'miscellaneous', label: 'Miscellaneous' },
-      { value: 'fundraising-expense', label: 'Fundraising Expense' },
-      { value: 'easter-program-expense', label: 'Easter Program Expense' },
-      { value: 'other-parish-payments', label: 'Other Parish Payments' },
-      { value: 'krowor-mun-levy-signage', label: 'Krowor Mun. Levy (Signage)' },
-      { value: 'ground-rent-oasl', label: 'Ground Rent (OASL)' },
-      { value: 'welfare-expense', label: 'Welfare Expense' },
-      { value: 'expenses-for-vicarage', label: 'Expenses for Vicarage' },
-    ],
-    'Ministry & Program Expenses': [
-      { value: 'womens-fellowship', label: "Women's Fellowship" },
-      { value: 'evangelism-and-outreach', label: 'Evangelism & Outreach' },
-      { value: 'mens-fellowship', label: "Men's Fellowship" },
-      { value: 'childrens-ministry', label: "Children's Ministry" },
-      { value: 'youth-ministry', label: 'Youth Ministry' },
-      { value: 'music-and-media', label: 'Music & Media' },
-      { value: 'servants-of-the-sanctuary', label: 'Servants of the Sanctuary' },
-    ],
-    'Special Programs': [
-      { value: 'church-anniversary', label: 'Church Anniversary' },
-      { value: 'parochial', label: 'Parochial' },
-      { value: 'revivals', label: 'Revivals' },
-    ],
-    'Savings & Reserves': [
-      { value: 'bank', label: 'Bank' },
-      { value: 'investments', label: 'Investments' },
-    ],
-  },
-});
 
 export default function BudgetForm({ onBack }) {
   const currentYear = String(new Date().getFullYear());
