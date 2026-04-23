@@ -1,11 +1,12 @@
-import { useState } from "react";
-import { ArrowLeft, CheckCircle } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ArrowLeft, CheckCircle, ChevronDown } from "lucide-react";
 import FormField from "./FormField";
 import { submitServiceRecord } from "../../Lib/Upload";
 
 export default function MidweekForm({ onBack }) {
   const [formData, setFormData] = useState({
     date: new Date().toISOString().split("T")[0],
+    serviceDay: "Wednesday",
     offering: "",
     numberChildren: "",
     numberAdults: "",
@@ -13,6 +14,12 @@ export default function MidweekForm({ onBack }) {
 
   const [isLoading, setIsLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
+
+  const totalAttendance = useMemo(() => {
+    const numberChildren = parseInt(formData.numberChildren, 10) || 0;
+    const numberAdults = parseInt(formData.numberAdults, 10) || 0;
+    return numberChildren + numberAdults;
+  }, [formData.numberChildren, formData.numberAdults]);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -23,14 +30,14 @@ export default function MidweekForm({ onBack }) {
     e.preventDefault();
     setIsLoading(true);
     setSuccessMsg("");
-  
+
     try {
       const numberChildren = parseInt(formData.numberChildren, 10) || 0;
       const numberAdults = parseInt(formData.numberAdults, 10) || 0;
-      const totalAttendance = numberChildren + numberAdults;
-  
+
       const dataToSubmit = {
         date: formData.date,
+        serviceDay: formData.serviceDay,
         offering: parseFloat(formData.offering) || 0,
         numberChildren,
         numberAdults,
@@ -38,20 +45,21 @@ export default function MidweekForm({ onBack }) {
         serviceType: "midweek",
         timestamp: new Date().toISOString(),
       };
-  
+
       await submitServiceRecord({
         type: "mid-week-service",
         data: dataToSubmit,
       });
-  
+
       setSuccessMsg("Mid-week entry recorded successfully!");
       setFormData({
         date: new Date().toISOString().split("T")[0],
+        serviceDay: "Wednesday",
         offering: "",
         numberChildren: "",
         numberAdults: "",
       });
-  
+
       setTimeout(() => onBack(), 1500);
     } catch (error) {
       console.error("Error saving data:", error);
@@ -59,12 +67,9 @@ export default function MidweekForm({ onBack }) {
       setIsLoading(false);
     }
   };
-  
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center px-4">
-
-      {/* ── Back button ── */}
       <div className="w-full max-w-2xl mb-4">
         <button
           onClick={onBack}
@@ -74,7 +79,6 @@ export default function MidweekForm({ onBack }) {
         </button>
       </div>
 
-      {/* ── Card ── */}
       <div className="w-full max-w-2xl bg-card rounded-xl p-8 border border-border shadow-sm">
         <h2 className="text-3xl font-bold text-foreground mb-1">
           Mid-Week Service Entry
@@ -84,7 +88,6 @@ export default function MidweekForm({ onBack }) {
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-8">
-
           <FormField
             label="Date"
             type="date"
@@ -93,6 +96,25 @@ export default function MidweekForm({ onBack }) {
             onChange={handleInputChange}
             required
           />
+
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium text-foreground">Service Day</label>
+            <div className="relative">
+              <select
+                name="serviceDay"
+                value={formData.serviceDay}
+                onChange={handleInputChange}
+                className="w-full h-11 px-4 pr-10 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary appearance-none"
+              >
+                <option value="Wednesday">Wednesday</option>
+                <option value="Friday">Friday</option>
+              </select>
+              <ChevronDown
+                size={16}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
+              />
+            </div>
+          </div>
 
           <div>
             <h3 className="text-base font-semibold text-foreground mb-4 pb-2 border-b border-border">
@@ -112,7 +134,7 @@ export default function MidweekForm({ onBack }) {
             <h3 className="text-base font-semibold text-foreground mb-4 pb-2 border-b border-border">
               Attendance
             </h3>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-3 gap-4">
               <FormField
                 label="Number of Children"
                 type="number"
@@ -126,6 +148,13 @@ export default function MidweekForm({ onBack }) {
                 name="numberAdults"
                 value={formData.numberAdults}
                 onChange={handleInputChange}
+              />
+              <FormField
+                label="Total Attendance"
+                type="number"
+                name="totalAttendance"
+                value={totalAttendance}
+                readOnly
               />
             </div>
           </div>
@@ -153,7 +182,6 @@ export default function MidweekForm({ onBack }) {
               {isLoading ? "Saving..." : "Save Entry"}
             </button>
           </div>
-
         </form>
       </div>
     </div>
