@@ -1,40 +1,89 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 import { db } from "../../firebase/firebase";
 import FormField from "./FormField";
+import { createBudgetItems } from "../../Lib/budgetItems";
+
+const EXCLUDED_INCOME_CODES = [
+  "sunday-service",
+  "children-service",
+  "tithes",
+  "monthly-offering",
+];
 
 const IncomeForm = ({ onBack }) => {
+  const currentYear = String(new Date().getFullYear());
+
+  const incomeItems = useMemo(() => {
+    const sourceIncomeItems = createBudgetItems(currentYear).income;
+
+    return Object.fromEntries(
+      Object.entries(sourceIncomeItems)
+        .map(([category, items]) => [
+          category,
+          items.filter((item) => !EXCLUDED_INCOME_CODES.includes(item.value)),
+        ])
+        .filter(([, items]) => items.length > 0)
+    );
+  }, [currentYear]);
+
   const [formData, setFormData] = useState({
     date: new Date().toISOString().split("T")[0],
+    itemCategory: "",
+    incomeType: "",
     amount: "",
-    description: "",
-    approvedBy: "",
+    approvedBy: "Finance Committee",
   });
   const [isLoading, setIsLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
+  const incomeCategories = Object.keys(incomeItems || {});
+
+  const incomeTypes = useMemo(() => {
+    if (!formData.itemCategory) return [];
+    return incomeItems[formData.itemCategory] || [];
+  }, [formData.itemCategory, incomeItems]);
+
+  const selectedIncomeType = useMemo(() => {
+    return incomeTypes.find((item) => item.value === formData.incomeType);
+  }, [incomeTypes, formData.incomeType]);
+
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+
+    if (name === "itemCategory") {
+      setFormData((prev) => ({
+        ...prev,
+        itemCategory: value,
+        incomeType: "",
+      }));
+    } else {
+      setFormData((prev) => ({ ...prev, [name]: value }));
+    }
+
     if (errorMsg) setErrorMsg("");
   };
 
   const validateForm = () => {
+    if (!formData.date) {
+      setErrorMsg("Please select a date");
+      return false;
+    }
+    if (!formData.itemCategory) {
+      setErrorMsg("Please select an income category");
+      return false;
+    }
+    if (!formData.incomeType) {
+      setErrorMsg("Please select an income type");
+      return false;
+    }
     if (!formData.amount || parseFloat(formData.amount) <= 0) {
       setErrorMsg("Please enter a valid amount");
       return false;
     }
-    if (!formData.description.trim()) {
-      setErrorMsg("Please enter a description");
-      return false;
-    }
     if (!formData.approvedBy.trim()) {
       setErrorMsg("Please enter approver name");
-      return false;
-    }
-    if (!formData.date) {
-      setErrorMsg("Please select a date");
       return false;
     }
     return true;
@@ -52,8 +101,10 @@ const IncomeForm = ({ onBack }) => {
     try {
       const dataToSubmit = {
         date: formData.date,
+        itemCategory: formData.itemCategory,
+        incomeType: selectedIncomeType?.label || "",
+        incomeCode: selectedIncomeType?.value || "",
         amount: parseFloat(formData.amount),
-        description: formData.description.trim(),
         approvedBy: formData.approvedBy.trim(),
         timestamp: serverTimestamp(),
       };
@@ -63,9 +114,10 @@ const IncomeForm = ({ onBack }) => {
       setSuccessMsg("Income recorded successfully!");
       setFormData({
         date: new Date().toISOString().split("T")[0],
+        itemCategory: "",
+        incomeType: "",
         amount: "",
-        description: "",
-        approvedBy: "",
+        approvedBy: "Finance Committee",
       });
 
       setTimeout(() => {
@@ -93,7 +145,7 @@ const IncomeForm = ({ onBack }) => {
             Record Income Entry
           </h2>
           <p className="text-muted-foreground mt-2">
-            Record donations, gifts, and other income sources for the church
+            Record church income by category and type
           </p>
         </div>
 
@@ -125,6 +177,51 @@ const IncomeForm = ({ onBack }) => {
               required
               disabled={isLoading}
             />
+
+            <div className="space-y-2">
+              <label className="block text-sm font-semibold text-foreground">
+                Income Category
+              </label>
+              <select
+                name="itemCategory"
+                value={formData.itemCategory}
+                onChange={handleInputChange}
+                disabled={isLoading}
+                className="w-full h-11 px-4 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent transition-all text-sm"
+                required
+              >
+                <option value="">Select income category</option>
+                {incomeCategories.map((category) => (
+                  <option key={category} value={category}>
+                    {category}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="space-y-2">
+              <label className="block text-sm font-semibold text-foreground">
+                Income Type
+              </label>
+              <select
+                name="incomeType"
+                value={formData.incomeType}
+                onChange={handleInputChange}
+                disabled={isLoading || !formData.itemCategory}
+                className="w-full h-11 px-4 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent transition-all text-sm"
+                required
+              >
+                <option value="">Select income type</option>
+                {incomeTypes.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <FormField
               label="Amount"
               type="number"
@@ -133,21 +230,6 @@ const IncomeForm = ({ onBack }) => {
               onChange={handleInputChange}
               placeholder="Enter amount"
               step="0.01"
-              required
-              disabled={isLoading}
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-semibold text-foreground mb-3">
-              Description
-            </label>
-            <textarea
-              name="description"
-              value={formData.description}
-              onChange={handleInputChange}
-              placeholder="e.g., Member donation, Gift, Fundraising proceeds"
-              className="w-full h-32 resize-none px-4 py-3 border border-border rounded-lg bg-background text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent transition-all text-sm"
               required
               disabled={isLoading}
             />
@@ -171,12 +253,10 @@ const IncomeForm = ({ onBack }) => {
               className="flex-1 px-6 py-3 text-white rounded-lg font-semibold transition-colors disabled:opacity-50"
               style={{ backgroundColor: "#1C5181" }}
               onMouseEnter={(e) => {
-                if (!isLoading)
-                  e.currentTarget.style.backgroundColor = "#17456d";
+                if (!isLoading) e.currentTarget.style.backgroundColor = "#17456d";
               }}
               onMouseLeave={(e) => {
-                if (!isLoading)
-                  e.currentTarget.style.backgroundColor = "#1C5181";
+                if (!isLoading) e.currentTarget.style.backgroundColor = "#1C5181";
               }}
             >
               {isLoading ? "Recording..." : "Record Income"}
