@@ -1,34 +1,106 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ArrowLeft, CheckCircle } from "lucide-react";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 import { db } from "../../firebase/firebase";
 import FormField from "./FormField";
+import { createBudgetItems } from "../../Lib/budgetItems";
+
+const EXCLUDED_EXPENSE_CODES = [];
 
 const ExpenseForm = ({ onBack }) => {
+  const currentYear = String(new Date().getFullYear());
+
+  const expenseItems = useMemo(() => {
+    const sourceExpenseItems = createBudgetItems(currentYear).expense;
+
+    return Object.fromEntries(
+      Object.entries(sourceExpenseItems)
+        .map(([category, items]) => [
+          category,
+          items.filter((item) => !EXCLUDED_EXPENSE_CODES.includes(item.value)),
+        ])
+        .filter(([, items]) => items.length > 0)
+    );
+  }, [currentYear]);
+
   const [formData, setFormData] = useState({
     date: new Date().toISOString().split("T")[0],
+    itemCategory: "",
+    expenseType: "",
     amount: "",
-    description: "",
-    approvedBy: "",
+    approvedBy: "Finance Committee",
   });
   const [isLoading, setIsLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+
+  const expenseCategories = Object.keys(expenseItems || {});
+
+  const expenseTypes = useMemo(() => {
+    if (!formData.itemCategory) return [];
+    return expenseItems[formData.itemCategory] || [];
+  }, [formData.itemCategory, expenseItems]);
+
+  const selectedExpenseType = useMemo(() => {
+    return expenseTypes.find((item) => item.value === formData.expenseType);
+  }, [expenseTypes, formData.expenseType]);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+
+    if (name === "itemCategory") {
+      setFormData((prev) => ({
+        ...prev,
+        itemCategory: value,
+        expenseType: "",
+      }));
+    } else {
+      setFormData((prev) => ({ ...prev, [name]: value }));
+    }
+
+    if (errorMsg) setErrorMsg("");
+  };
+
+  const validateForm = () => {
+    if (!formData.date) {
+      setErrorMsg("Please select a date");
+      return false;
+    }
+    if (!formData.itemCategory) {
+      setErrorMsg("Please select an expense category");
+      return false;
+    }
+    if (!formData.expenseType) {
+      setErrorMsg("Please select an expense type");
+      return false;
+    }
+    if (!formData.amount || parseFloat(formData.amount) <= 0) {
+      setErrorMsg("Please enter a valid amount");
+      return false;
+    }
+    if (!formData.approvedBy.trim()) {
+      setErrorMsg("Please enter approver name");
+      return false;
+    }
+    return true;
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setIsLoading(true);
     setSuccessMsg("");
+    setErrorMsg("");
+
+    if (!validateForm()) return;
+
+    setIsLoading(true);
 
     try {
       const dataToSubmit = {
         date: formData.date,
+        itemCategory: formData.itemCategory,
+        expenseType: selectedExpenseType?.label || "",
+        expenseCode: selectedExpenseType?.value || "",
         amount: parseFloat(formData.amount),
-        description: formData.description.trim(),
         approvedBy: formData.approvedBy.trim(),
         timestamp: serverTimestamp(),
       };
@@ -38,13 +110,15 @@ const ExpenseForm = ({ onBack }) => {
       setSuccessMsg("Expense recorded successfully!");
       setFormData({
         date: new Date().toISOString().split("T")[0],
+        itemCategory: "",
+        expenseType: "",
         amount: "",
-        description: "",
-        approvedBy: "",
+        approvedBy: "Finance Committee",
       });
 
       setTimeout(() => onBack(), 1500);
     } catch (error) {
+      setErrorMsg("Failed to record expense. Please try again.");
       console.error("Error saving expense:", error);
     } finally {
       setIsLoading(false);
@@ -65,41 +139,88 @@ const ExpenseForm = ({ onBack }) => {
         <div className="bg-card rounded-xl p-8 border border-border shadow-sm">
           <h2 className="text-3xl font-bold text-foreground mb-2">Record Expense</h2>
           <p className="text-muted-foreground text-sm mb-8">
-            Add an expense entry to the church account
+            Add an expense entry by category and type
           </p>
 
+          {successMsg && (
+            <div className="flex items-center gap-3 p-4 mb-6 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 text-sm font-medium">
+              <CheckCircle size={18} className="flex-shrink-0" />
+              {successMsg}
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="p-4 mb-6 bg-red-50 border border-red-200 rounded-lg">
+              <p className="text-red-800 font-semibold text-sm">{errorMsg}</p>
+            </div>
+          )}
+
           <form onSubmit={handleSubmit} className="space-y-8">
-            <FormField
-              label="Date"
-              type="date"
-              name="date"
-              value={formData.date}
-              onChange={handleInputChange}
-              required
-            />
-
-            <FormField
-              label="Amount"
-              type="number"
-              name="amount"
-              value={formData.amount}
-              onChange={handleInputChange}
-              placeholder="0.00"
-              step="0.01"
-              required
-            />
-
-            <div>
-              <label className="block text-sm font-semibold text-foreground mb-3">
-                Description
-              </label>
-              <textarea
-                name="description"
-                value={formData.description}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <FormField
+                label="Date"
+                type="date"
+                name="date"
+                value={formData.date}
                 onChange={handleInputChange}
-                placeholder="e.g. Building maintenance, utilities, supplies, etc."
-                className="w-full h-32 resize-none px-4 py-3 border border-border rounded-lg bg-background text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent transition-all text-sm"
                 required
+                disabled={isLoading}
+              />
+
+              <div className="space-y-2">
+                <label className="block text-sm font-semibold text-foreground">
+                  Expense Category
+                </label>
+                <select
+                  name="itemCategory"
+                  value={formData.itemCategory}
+                  onChange={handleInputChange}
+                  disabled={isLoading}
+                  className="w-full h-11 px-4 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent transition-all text-sm"
+                  required
+                >
+                  <option value="">Select expense category</option>
+                  {expenseCategories.map((category) => (
+                    <option key={category} value={category}>
+                      {category}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="space-y-2">
+                <label className="block text-sm font-semibold text-foreground">
+                  Expense Type
+                </label>
+                <select
+                  name="expenseType"
+                  value={formData.expenseType}
+                  onChange={handleInputChange}
+                  disabled={isLoading || !formData.itemCategory}
+                  className="w-full h-11 px-4 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent transition-all text-sm"
+                  required
+                >
+                  <option value="">Select expense type</option>
+                  {expenseTypes.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <FormField
+                label="Amount"
+                type="number"
+                name="amount"
+                value={formData.amount}
+                onChange={handleInputChange}
+                placeholder="0.00"
+                step="0.01"
+                required
+                disabled={isLoading}
               />
             </div>
 
@@ -111,14 +232,8 @@ const ExpenseForm = ({ onBack }) => {
               onChange={handleInputChange}
               placeholder="Name of approver"
               required
+              disabled={isLoading}
             />
-
-            {successMsg && (
-              <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 text-sm font-medium">
-                <CheckCircle size={18} className="flex-shrink-0" />
-                {successMsg}
-              </div>
-            )}
 
             <div className="flex gap-3 pt-4">
               <button
