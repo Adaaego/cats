@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   collection,
   deleteDoc,
@@ -283,37 +284,54 @@ const FragmentSection = ({ categoryLabel, colSpan, rows }) => {
 };
 
 const DeleteConfirmModal = ({ item, isDeleting, onCancel, onConfirm }) => {
-  if (!item) return null;
+  if (!item || typeof document === 'undefined') return null;
 
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 px-4">
-      <div className="w-full max-w-md rounded-xl bg-white border border-slate-200 shadow-2xl p-6">
-        <h3 className="text-lg font-bold text-slate-900">Delete budget item?</h3>
-        <p className="mt-2 text-sm text-slate-600">
-          Are you sure you want to delete <span className="font-semibold text-slate-900">{item.type}</span>?
-          This action will remove it from both the frontend and Firestore.
-        </p>
+  return createPortal(
+    <div className="fixed inset-0 z-[200]">
+      <div
+        className="absolute inset-0 bg-black/50"
+        onClick={isDeleting ? undefined : onCancel}
+      />
+      <div className="relative min-h-screen flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl ring-1 ring-black/5 p-6">
+          <h3 className="text-lg font-bold text-slate-900">Delete budget item?</h3>
+          <p className="mt-2 text-sm text-slate-600">
+            Are you sure you want to delete <span className="font-semibold text-slate-900">{item.type}</span>?
+            This action will remove it from both the frontend and Firestore.
+          </p>
 
-        <div className="mt-6 flex items-center justify-end gap-3">
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={isDeleting}
-            className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={isDeleting}
-            className="px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700 disabled:opacity-50"
-          >
-            {isDeleting ? 'Deleting...' : 'Delete'}
-          </button>
+          <div className="mt-6 flex items-center justify-end gap-3">
+            <button
+              type="button"
+              onClick={onCancel}
+              disabled={isDeleting}
+              className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={onConfirm}
+              disabled={isDeleting}
+              className="px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700 disabled:opacity-50"
+            >
+              {isDeleting ? 'Deleting...' : 'Delete'}
+            </button>
+          </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
+  );
+};
+
+const EmptyTableRow = ({ colSpan, text }) => {
+  return (
+    <tr className="bg-white">
+      <td colSpan={colSpan} className="px-4 py-10 text-center text-sm text-slate-400">
+        {text}
+      </td>
+    </tr>
   );
 };
 
@@ -323,7 +341,7 @@ const BudgetManagementTab = () => {
   const [viewType, setViewType] = useState('yearly');
   const [budgetList, setBudgetList] = useState([]);
   const [ledgerEntries, setLedgerEntries] = useState([]);
-  const [isInitialLoading, setIsInitialLoading] = useState(true);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [displayMotionKey, setDisplayMotionKey] = useState(0);
   const [pendingDeleteItem, setPendingDeleteItem] = useState(null);
@@ -364,13 +382,7 @@ const BudgetManagementTab = () => {
   };
 
   const loadBudgetData = async () => {
-    const shouldRefreshInPlace = budgetList.length > 0 || ledgerEntries.length > 0;
-
-    if (shouldRefreshInPlace) {
-      setIsRefreshing(true);
-    } else {
-      setIsInitialLoading(true);
-    }
+    setIsRefreshing(true);
 
     try {
       const targetYear = String(viewType === 'yearly' ? selectedYear : selectedMonthYear);
@@ -400,12 +412,11 @@ const BudgetManagementTab = () => {
 
       setBudgetList(normalizedBudgetItems);
       setLedgerEntries(normalizedLedgerEntries);
+      setHasLoadedOnce(true);
     } catch (error) {
       console.error('Error loading budget data:', error);
-      setBudgetList([]);
-      setLedgerEntries([]);
+      setHasLoadedOnce(true);
     } finally {
-      setIsInitialLoading(false);
       setIsRefreshing(false);
     }
   };
@@ -555,7 +566,7 @@ const BudgetManagementTab = () => {
   const thCls = 'px-4 py-2.5 font-semibold border-r border-slate-200 last:border-r-0 bg-slate-50 text-slate-500 text-[11px] uppercase tracking-wider';
   const tdCls = 'px-4 py-3 border-r border-slate-100 last:border-r-0 align-top text-sm';
 
-  const YearlyTable = ({ items, title, accent }) => {
+  const YearlyTable = ({ items, title, accent, isLoading }) => {
     const isIncome = accent === 'income';
     const headerBg = isIncome ? 'bg-[#1C5181]' : 'bg-[#7f1d1d]';
     const amountCls = isIncome ? 'text-[#166534]' : 'text-[#991b1b]';
@@ -597,35 +608,42 @@ const BudgetManagementTab = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {Object.entries(groupedItems).map(([parentCategory, categoryItems]) => (
-                <FragmentSection
-                  key={parentCategory}
-                  categoryLabel={parentCategory}
+              {items.length === 0 ? (
+                <EmptyTableRow
                   colSpan={8}
-                  rows={categoryItems.map((item, idx) => (
-                    <tr key={item.id} className={`budget-row transition-colors hover:bg-blue-50/30 ${idx % 2 === 1 ? 'bg-slate-50/40' : 'bg-white'}`}>
-                      <td className={`${tdCls} font-medium text-slate-800`}>{item.type}</td>
-                      <td className={`${tdCls} text-center text-slate-500 tabular-nums`}>{formatCurrency(item.previousYearActual)}</td>
-                      <td className={`${tdCls} text-center font-semibold tabular-nums ${amountCls}`}>{formatCurrency(item.proposedAmount)}</td>
-                      <td className={`${tdCls} text-slate-500 text-xs leading-relaxed`}>{getReasonLabel(item)}</td>
-                      <td className={`${tdCls} text-slate-500 text-xs`}>{item.budgetType ? toTitleCase(item.budgetType) : '—'}</td>
-                      <td className={`${tdCls} text-slate-500 text-xs`}>{item.approvedBy || '—'}</td>
-                      <td className={`${tdCls} text-slate-500 text-xs`}>{getOccursInLabel(item)}</td>
-                      <td className={`${tdCls} no-print`}>
-                        <div className="flex items-center justify-center">
-                          <button
-                            onClick={() => handleDeleteItem(item)}
-                            className="p-1 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded transition-colors"
-                            title="Delete"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                  text={isLoading && !hasLoadedOnce ? 'Loading budget items...' : 'No budget items found for this period.'}
                 />
-              ))}
+              ) : (
+                Object.entries(groupedItems).map(([parentCategory, categoryItems]) => (
+                  <FragmentSection
+                    key={parentCategory}
+                    categoryLabel={parentCategory}
+                    colSpan={8}
+                    rows={categoryItems.map((item, idx) => (
+                      <tr key={item.id} className={`budget-row transition-colors hover:bg-blue-50/30 ${idx % 2 === 1 ? 'bg-slate-50/40' : 'bg-white'}`}>
+                        <td className={`${tdCls} font-medium text-slate-800`}>{item.type}</td>
+                        <td className={`${tdCls} text-center text-slate-500 tabular-nums`}>{formatCurrency(item.previousYearActual)}</td>
+                        <td className={`${tdCls} text-center font-semibold tabular-nums ${amountCls}`}>{formatCurrency(item.proposedAmount)}</td>
+                        <td className={`${tdCls} text-slate-500 text-xs leading-relaxed`}>{getReasonLabel(item)}</td>
+                        <td className={`${tdCls} text-slate-500 text-xs`}>{item.budgetType ? toTitleCase(item.budgetType) : '—'}</td>
+                        <td className={`${tdCls} text-slate-500 text-xs`}>{item.approvedBy || '—'}</td>
+                        <td className={`${tdCls} text-slate-500 text-xs`}>{getOccursInLabel(item)}</td>
+                        <td className={`${tdCls} no-print`}>
+                          <div className="flex items-center justify-center">
+                            <button
+                              onClick={() => handleDeleteItem(item)}
+                              className="p-1 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded transition-colors"
+                              title="Delete"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  />
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -639,7 +657,7 @@ const BudgetManagementTab = () => {
     );
   };
 
-  const MonthlyTable = ({ rows, title, actualLabel, accent }) => {
+  const MonthlyTable = ({ rows, title, actualLabel, accent, isLoading }) => {
     const isIncome = accent === 'income';
     const headerBg = isIncome ? 'bg-[#1C5181]' : 'bg-[#7f1d1d]';
     const footerBg = isIncome ? 'bg-[#f0f4f9] border-[#c8d9ec]' : 'bg-rose-50 border-rose-200';
@@ -676,41 +694,48 @@ const BudgetManagementTab = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {Object.entries(groupedRows).map(([parentCategory, categoryItems]) => (
-                <FragmentSection
-                  key={parentCategory}
-                  categoryLabel={parentCategory}
+              {rows.length === 0 ? (
+                <EmptyTableRow
                   colSpan={5}
-                  rows={categoryItems.map((item, idx) => {
-                    const surplus = item.variance >= 0;
-                    return (
-                      <tr key={item.id} className={`budget-row transition-colors hover:bg-blue-50/30 ${idx % 2 === 1 ? 'bg-slate-50/40' : 'bg-white'}`}>
-                        <td className={`${tdCls} font-medium text-slate-800`}>{item.type}</td>
-                        <td className={`${tdCls} text-center text-slate-500 tabular-nums`}>{formatCurrency(item.projection)}</td>
-                        <td className={`${tdCls} text-center text-slate-500 tabular-nums`}>{formatCurrency(item.actual)}</td>
-                        <td className={`${tdCls} text-center`}>
-                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold tabular-nums ${
-                            surplus ? 'bg-green-50 text-[#166534]' : 'bg-red-50 text-[#991b1b]'
-                          }`}>
-                            {surplus ? '▲' : '▼'} {formatCurrency(Math.abs(item.variance))}
-                          </span>
-                        </td>
-                        <td className={`${tdCls} no-print`}>
-                          <div className="flex items-center justify-center">
-                            <button
-                              onClick={() => handleDeleteItem(item)}
-                              className="p-1 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded transition-colors"
-                              title="Delete"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  text={isLoading && !hasLoadedOnce ? 'Loading budget items...' : 'No budget items found for this period.'}
                 />
-              ))}
+              ) : (
+                Object.entries(groupedRows).map(([parentCategory, categoryItems]) => (
+                  <FragmentSection
+                    key={parentCategory}
+                    categoryLabel={parentCategory}
+                    colSpan={5}
+                    rows={categoryItems.map((item, idx) => {
+                      const surplus = item.variance >= 0;
+                      return (
+                        <tr key={item.id} className={`budget-row transition-colors hover:bg-blue-50/30 ${idx % 2 === 1 ? 'bg-slate-50/40' : 'bg-white'}`}>
+                          <td className={`${tdCls} font-medium text-slate-800`}>{item.type}</td>
+                          <td className={`${tdCls} text-center text-slate-500 tabular-nums`}>{formatCurrency(item.projection)}</td>
+                          <td className={`${tdCls} text-center text-slate-500 tabular-nums`}>{formatCurrency(item.actual)}</td>
+                          <td className={`${tdCls} text-center`}>
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold tabular-nums ${
+                              surplus ? 'bg-green-50 text-[#166534]' : 'bg-red-50 text-[#991b1b]'
+                            }`}>
+                              {surplus ? '+' : '-'} {formatCurrency(Math.abs(item.variance))}
+                            </span>
+                          </td>
+                          <td className={`${tdCls} no-print`}>
+                            <div className="flex items-center justify-center">
+                              <button
+                                onClick={() => handleDeleteItem(item)}
+                                className="p-1 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded transition-colors"
+                                title="Delete"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  />
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -721,7 +746,7 @@ const BudgetManagementTab = () => {
               <span className={`${footerText} tabular-nums`}>Proj: {formatCurrency(projTotal)}</span>
               <span className={`${footerText} tabular-nums`}>Actual: {formatCurrency(actualTotal)}</span>
               <span className={`font-bold tabular-nums ${varTotal >= 0 ? 'text-[#166534]' : 'text-[#991b1b]'}`}>
-                {varTotal >= 0 ? '▲' : '▼'} {formatCurrency(Math.abs(varTotal))}
+                {varTotal >= 0 ? '+' : '-'} {formatCurrency(Math.abs(varTotal))}
               </span>
             </div>
           </div>
@@ -747,7 +772,7 @@ const BudgetManagementTab = () => {
     },
     {
       label: 'Projected Surplus',
-      value: `${projectedSurplus >= 0 ? '+' : ''}${formatCurrency(Math.abs(projectedSurplus))}`,
+      value: `${projectedSurplus >= 0 ? '+' : '-'}${formatCurrency(Math.abs(projectedSurplus))}`,
       icon: <Scale size={15} />,
       cls: projectedSurplus >= 0 ? 'text-[#166534]' : 'text-[#991b1b]',
       note: 'Income minus Expenses',
@@ -780,14 +805,6 @@ const BudgetManagementTab = () => {
 
   const statCards = viewType === 'yearly' ? yearlyStatCards : monthlyStatCards;
   const displayLabel = viewType === 'yearly' ? selectedYear : monthLabel;
-
-  if (isInitialLoading) {
-    return (
-      <div className="flex items-center justify-center py-24 text-slate-400 text-sm">
-        Loading budget…
-      </div>
-    );
-  }
 
   return (
     <>
@@ -945,7 +962,7 @@ const BudgetManagementTab = () => {
           )}
         </div>
 
-        <div className={`transition-opacity duration-200 ${isRefreshing ? 'opacity-70' : 'opacity-100'}`}>
+        <div className={`transition-opacity duration-200 ${isRefreshing ? 'opacity-80' : 'opacity-100'}`}>
           <div className="budget-stat-grid budget-keep grid grid-cols-1 sm:grid-cols-3 gap-4">
             {statCards.map(({ label, value, icon, cls, note }) => (
               <div key={label} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
@@ -959,45 +976,41 @@ const BudgetManagementTab = () => {
             ))}
           </div>
 
-          {budgetList.length === 0 ? (
-            <div className="text-center py-16 bg-white rounded-xl border-2 border-dashed border-slate-200 mt-6">
-              <p className="text-slate-400 text-sm">
-                No budget items found. Go to New Entries to create budget items.
-              </p>
-            </div>
-          ) : (
-            <div className="budget-tables-col space-y-5 mt-6">
-              {viewType === 'yearly' ? (
-                <>
-                  {incomeItems.length > 0 && (
-                    <YearlyTable items={incomeItems} title="Income Budget" accent="income" />
-                  )}
-                  {expenseItems.length > 0 && (
-                    <YearlyTable items={expenseItems} title="Expense Budget" accent="expense" />
-                  )}
-                </>
-              ) : (
-                <>
-                  {monthlyIncomeRows.length > 0 && (
-                    <MonthlyTable
-                      rows={monthlyIncomeRows}
-                      title="Monthly Income Performance"
-                      actualLabel="Actual"
-                      accent="income"
-                    />
-                  )}
-                  {monthlyExpenseRows.length > 0 && (
-                    <MonthlyTable
-                      rows={monthlyExpenseRows}
-                      title="Monthly Expense Performance"
-                      actualLabel="Actual"
-                      accent="expense"
-                    />
-                  )}
-                </>
-              )}
-            </div>
-          )}
+          <div className="budget-tables-col space-y-5 mt-6">
+            {viewType === 'yearly' ? (
+              <>
+                <YearlyTable
+                  items={incomeItems}
+                  title="Income Budget"
+                  accent="income"
+                  isLoading={isRefreshing}
+                />
+                <YearlyTable
+                  items={expenseItems}
+                  title="Expense Budget"
+                  accent="expense"
+                  isLoading={isRefreshing}
+                />
+              </>
+            ) : (
+              <>
+                <MonthlyTable
+                  rows={monthlyIncomeRows}
+                  title="Monthly Income Performance"
+                  actualLabel="Actual"
+                  accent="income"
+                  isLoading={isRefreshing}
+                />
+                <MonthlyTable
+                  rows={monthlyExpenseRows}
+                  title="Monthly Expense Performance"
+                  actualLabel="Actual"
+                  accent="expense"
+                  isLoading={isRefreshing}
+                />
+              </>
+            )}
+          </div>
         </div>
       </div>
 
