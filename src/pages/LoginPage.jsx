@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Church, Mail, Lock, CheckCircle, AlertCircle } from "lucide-react";
 import { sendEmailVerification } from "firebase/auth";
@@ -12,6 +12,9 @@ import {
   doResetPassword,
 } from "../firebase/authMethods";
 
+const REMEMBER_ME_KEY = "st_monica_remember_me";
+const REMEMBERED_EMAIL_KEY = "st_monica_remembered_email";
+
 const LoginPage = () => {
   const navigate = useNavigate();
 
@@ -19,6 +22,7 @@ const LoginPage = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -26,6 +30,16 @@ const LoginPage = () => {
   const dashboardPath = "/dashboard";
   const attendancePath = "/attendance";
   const accessPendingPath = "/access-pending";
+
+  useEffect(() => {
+    const savedRememberMe = localStorage.getItem(REMEMBER_ME_KEY) === "true";
+    const savedEmail = localStorage.getItem(REMEMBERED_EMAIL_KEY) || "";
+
+    if (savedRememberMe && savedEmail) {
+      setRememberMe(true);
+      setEmail(savedEmail);
+    }
+  }, []);
 
   const getAuthErrorMessage = (error) => {
     switch (error?.code) {
@@ -79,6 +93,16 @@ const LoginPage = () => {
     };
   };
 
+  const persistRememberedEmail = (normalizedEmail) => {
+    if (rememberMe) {
+      localStorage.setItem(REMEMBER_ME_KEY, "true");
+      localStorage.setItem(REMEMBERED_EMAIL_KEY, normalizedEmail);
+    } else {
+      localStorage.removeItem(REMEMBER_ME_KEY);
+      localStorage.removeItem(REMEMBERED_EMAIL_KEY);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
 
@@ -121,6 +145,8 @@ const LoginPage = () => {
         await sendEmailVerification(user);
         await doSignOut();
 
+        persistRememberedEmail(normalizedEmail);
+
         setMessage(
           `Account created successfully. A verification email has been sent to ${normalizedEmail}. Please verify your email before signing in.`
         );
@@ -146,6 +172,8 @@ const LoginPage = () => {
           );
           return;
         }
+
+        persistRememberedEmail(normalizedEmail);
 
         const { access, role } = await getUserProfile(user);
 
@@ -228,6 +256,8 @@ const LoginPage = () => {
       await ensureUserDocExists(user);
       await sendEmailVerification(user);
       await doSignOut();
+
+      persistRememberedEmail(normalizedEmail);
 
       setMessage(
         `Verification email sent to ${normalizedEmail}. Please also check spam or promotions folders.`
@@ -349,24 +379,45 @@ const LoginPage = () => {
             )}
 
             {mode === "signin" && (
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3">
-                <button
-                  type="button"
-                  onClick={handleForgotPassword}
-                  disabled={isLoading}
-                  className="text-sm text-primary hover:underline disabled:opacity-60 text-left"
-                >
-                  Forgot password?
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResendVerification}
-                  disabled={isLoading}
-                  className="text-sm text-primary hover:underline disabled:opacity-60 text-left sm:text-right"
-                >
-                  Resend verification email
-                </button>
-              </div>
+              <>
+                <label className="flex items-center gap-3 text-sm text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setRememberMe(checked);
+
+                      if (!checked) {
+                        localStorage.removeItem(REMEMBER_ME_KEY);
+                        localStorage.removeItem(REMEMBERED_EMAIL_KEY);
+                      }
+                    }}
+                    disabled={isLoading}
+                    className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
+                  />
+                  <span>Remember me</span>
+                </label>
+
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3">
+                  <button
+                    type="button"
+                    onClick={handleForgotPassword}
+                    disabled={isLoading}
+                    className="text-sm text-primary hover:underline disabled:opacity-60 text-left"
+                  >
+                    Forgot password?
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResendVerification}
+                    disabled={isLoading}
+                    className="text-sm text-primary hover:underline disabled:opacity-60 text-left sm:text-right"
+                  >
+                    Resend verification email
+                  </button>
+                </div>
+              </>
             )}
 
             {error && (
