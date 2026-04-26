@@ -323,7 +323,8 @@ const BudgetManagementTab = () => {
   const [viewType, setViewType] = useState('yearly');
   const [budgetList, setBudgetList] = useState([]);
   const [ledgerEntries, setLedgerEntries] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [displayMotionKey, setDisplayMotionKey] = useState(0);
   const [pendingDeleteItem, setPendingDeleteItem] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -363,7 +364,14 @@ const BudgetManagementTab = () => {
   };
 
   const loadBudgetData = async () => {
-    setLoading(true);
+    const shouldRefreshInPlace = budgetList.length > 0 || ledgerEntries.length > 0;
+
+    if (shouldRefreshInPlace) {
+      setIsRefreshing(true);
+    } else {
+      setIsInitialLoading(true);
+    }
+
     try {
       const targetYear = String(viewType === 'yearly' ? selectedYear : selectedMonthYear);
 
@@ -397,7 +405,8 @@ const BudgetManagementTab = () => {
       setBudgetList([]);
       setLedgerEntries([]);
     } finally {
-      setLoading(false);
+      setIsInitialLoading(false);
+      setIsRefreshing(false);
     }
   };
 
@@ -721,14 +730,6 @@ const BudgetManagementTab = () => {
     );
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-24 text-slate-400 text-sm">
-        Loading budget…
-      </div>
-    );
-  }
-
   const yearlyStatCards = [
     {
       label: 'Total Income Budget',
@@ -779,6 +780,14 @@ const BudgetManagementTab = () => {
 
   const statCards = viewType === 'yearly' ? yearlyStatCards : monthlyStatCards;
   const displayLabel = viewType === 'yearly' ? selectedYear : monthLabel;
+
+  if (isInitialLoading) {
+    return (
+      <div className="flex items-center justify-center py-24 text-slate-400 text-sm">
+        Loading budget…
+      </div>
+    );
+  }
 
   return (
     <>
@@ -913,7 +922,7 @@ const BudgetManagementTab = () => {
               onClick={navigatePrev}
               className="px-3 py-1.5 rounded-lg border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 active:scale-95 transition-all duration-150"
             >
-              ← Prev
+              Prev
             </button>
             <span
               key={`${viewType}-${displayLabel}-${displayMotionKey}`}
@@ -925,63 +934,71 @@ const BudgetManagementTab = () => {
               onClick={navigateNext}
               className="px-3 py-1.5 rounded-lg border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 active:scale-95 transition-all duration-150"
             >
-              Next →
+              Next
             </button>
           </div>
+
+          {isRefreshing && (
+            <span className="no-print text-xs text-slate-400 font-medium">
+              Updating...
+            </span>
+          )}
         </div>
 
-        <div className="budget-stat-grid budget-keep grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {statCards.map(({ label, value, icon, cls, note }) => (
-            <div key={label} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-              <div className="flex items-center gap-2 text-slate-400 mb-2">
-                {icon}
-                <p className="text-[10px] font-semibold uppercase tracking-wider">{label}</p>
+        <div className={`transition-opacity duration-200 ${isRefreshing ? 'opacity-70' : 'opacity-100'}`}>
+          <div className="budget-stat-grid budget-keep grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {statCards.map(({ label, value, icon, cls, note }) => (
+              <div key={label} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+                <div className="flex items-center gap-2 text-slate-400 mb-2">
+                  {icon}
+                  <p className="text-[10px] font-semibold uppercase tracking-wider">{label}</p>
+                </div>
+                <p className={`text-2xl font-bold ${cls}`}>{value}</p>
+                <p className="text-[10px] text-slate-400 mt-1.5 leading-snug">{note}</p>
               </div>
-              <p className={`text-2xl font-bold ${cls}`}>{value}</p>
-              <p className="text-[10px] text-slate-400 mt-1.5 leading-snug">{note}</p>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
 
-        {budgetList.length === 0 ? (
-          <div className="text-center py-16 bg-white rounded-xl border-2 border-dashed border-slate-200">
-            <p className="text-slate-400 text-sm">
-              No budget items found. Go to New Entries to create budget items.
-            </p>
-          </div>
-        ) : (
-          <div className="budget-tables-col space-y-5">
-            {viewType === 'yearly' ? (
-              <>
-                {incomeItems.length > 0 && (
-                  <YearlyTable items={incomeItems} title="Income Budget" accent="income" />
-                )}
-                {expenseItems.length > 0 && (
-                  <YearlyTable items={expenseItems} title="Expense Budget" accent="expense" />
-                )}
-              </>
-            ) : (
-              <>
-                {monthlyIncomeRows.length > 0 && (
-                  <MonthlyTable
-                    rows={monthlyIncomeRows}
-                    title="Monthly Income Performance"
-                    actualLabel="Actual"
-                    accent="income"
-                  />
-                )}
-                {monthlyExpenseRows.length > 0 && (
-                  <MonthlyTable
-                    rows={monthlyExpenseRows}
-                    title="Monthly Expense Performance"
-                    actualLabel="Actual"
-                    accent="expense"
-                  />
-                )}
-              </>
-            )}
-          </div>
-        )}
+          {budgetList.length === 0 ? (
+            <div className="text-center py-16 bg-white rounded-xl border-2 border-dashed border-slate-200 mt-6">
+              <p className="text-slate-400 text-sm">
+                No budget items found. Go to New Entries to create budget items.
+              </p>
+            </div>
+          ) : (
+            <div className="budget-tables-col space-y-5 mt-6">
+              {viewType === 'yearly' ? (
+                <>
+                  {incomeItems.length > 0 && (
+                    <YearlyTable items={incomeItems} title="Income Budget" accent="income" />
+                  )}
+                  {expenseItems.length > 0 && (
+                    <YearlyTable items={expenseItems} title="Expense Budget" accent="expense" />
+                  )}
+                </>
+              ) : (
+                <>
+                  {monthlyIncomeRows.length > 0 && (
+                    <MonthlyTable
+                      rows={monthlyIncomeRows}
+                      title="Monthly Income Performance"
+                      actualLabel="Actual"
+                      accent="income"
+                    />
+                  )}
+                  {monthlyExpenseRows.length > 0 && (
+                    <MonthlyTable
+                      rows={monthlyExpenseRows}
+                      title="Monthly Expense Performance"
+                      actualLabel="Actual"
+                      accent="expense"
+                    />
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       <DeleteConfirmModal
