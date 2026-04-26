@@ -25,7 +25,7 @@ export default function Sidebar({ activeTab, onTabChange }) {
     { id: "records", label: "Records", Icon: FileText },
     { id: "income-expense", label: "Income & Expense", Icon: Wallet },
     { id: "budget-management", label: "Budget Management", Icon: PiggyBank },
-    { id: "monthly-reports", label: "Monthly Reports", Icon: BarChart3 },
+    { id: "monthly-reports", label: "Financial Reports", Icon: BarChart3 },
     { id: "members", label: "Members", Icon: Users },
     { id: "attendance", label: "Attendance", Icon: CalendarCheck },
   ];

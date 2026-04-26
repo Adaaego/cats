@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  ChevronLeft,
-  ChevronRight,
   Printer,
   TrendingUp,
   TrendingDown,
@@ -14,15 +12,41 @@ import { db } from "../firebase/firebase";
 import { subscribeToServiceRecords } from "../Lib/serviceRecords";
 
 const MONTHS = [
-  "January","February","March","April","May","June",
-  "July","August","September","October","November","December",
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
 ];
+
+const YEAR_OPTIONS = Array.from({ length: 41 }, (_, i) => String(2000 + i));
+
+const getWeeksForMonth = (year, monthIndex) => {
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const weeks = [];
+
+  for (let startDay = 1, weekNumber = 1; startDay <= daysInMonth; startDay += 7, weekNumber += 1) {
+    const endDay = Math.min(startDay + 6, daysInMonth);
+    const start = new Date(year, monthIndex, startDay);
+    const end = new Date(year, monthIndex, endDay);
+
+    weeks.push({
+      value: weekNumber - 1,
+      weekNumber,
+      start,
+      end,
+      shortLabel: `Week ${weekNumber} (${startDay}–${endDay})`,
+      fullLabel: `Week ${weekNumber} of ${MONTHS[monthIndex]} ${year} (${startDay}–${endDay})`,
+    });
+  }
+
+  return weeks;
+};
 
 const MonthlyReportsTab = () => {
   const now = new Date();
+
+  const [reportView, setReportView] = useState("monthly");
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth());
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
-  const [transitioning, setTransitioning] = useState(false);
+  const [selectedWeekIndex, setSelectedWeekIndex] = useState(Math.floor((now.getDate() - 1) / 7));
   const [serviceRecords, setServiceRecords] = useState([]);
   const [incomes, setIncomes] = useState([]);
   const [expenses, setExpenses] = useState([]);
@@ -32,26 +56,45 @@ const MonthlyReportsTab = () => {
 
   useEffect(() => {
     const unsubscribeServices = subscribeToServiceRecords(
-      (data) => { setServiceRecords(data); setLoadingServices(false); },
-      (error) => { console.error("Error loading service records:", error); setLoadingServices(false); }
+      (data) => {
+        setServiceRecords(data);
+        setLoadingServices(false);
+      },
+      (error) => {
+        console.error("Error loading service records:", error);
+        setLoadingServices(false);
+      }
     );
+
     const unsubscribeIncomes = onSnapshot(
       collection(db, "incomes"),
       (snapshot) => {
         setIncomes(snapshot.docs.map((doc) => ({ id: doc.id, type: "income", ...doc.data() })));
         setLoadingIncomes(false);
       },
-      (error) => { console.error("Error loading incomes:", error); setLoadingIncomes(false); }
+      (error) => {
+        console.error("Error loading incomes:", error);
+        setLoadingIncomes(false);
+      }
     );
+
     const unsubscribeExpenses = onSnapshot(
       collection(db, "expenses"),
       (snapshot) => {
         setExpenses(snapshot.docs.map((doc) => ({ id: doc.id, type: "expense", ...doc.data() })));
         setLoadingExpenses(false);
       },
-      (error) => { console.error("Error loading expenses:", error); setLoadingExpenses(false); }
+      (error) => {
+        console.error("Error loading expenses:", error);
+        setLoadingExpenses(false);
+      }
     );
-    return () => { unsubscribeServices(); unsubscribeIncomes(); unsubscribeExpenses(); };
+
+    return () => {
+      unsubscribeServices();
+      unsubscribeIncomes();
+      unsubscribeExpenses();
+    };
   }, []);
 
   const loading = loadingServices || loadingIncomes || loadingExpenses;
@@ -69,9 +112,17 @@ const MonthlyReportsTab = () => {
     return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
   };
 
+  const formatDateObject = (date) => {
+    if (!date || Number.isNaN(date.getTime())) return "-";
+    return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  };
+
   const formatCurrency = (value) => {
     const absoluteAmount = Math.abs(Number(value) || 0);
-    return `GH₵${absoluteAmount.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+    return `GH₵${absoluteAmount.toLocaleString("en-US", {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+    })}`;
   };
 
   const formatSignedCurrency = (value) => {
@@ -82,95 +133,186 @@ const MonthlyReportsTab = () => {
   };
 
   const getServiceIncomeAmount = (service) =>
-    Number(service.offering || 0) + Number(service.childrenOffering || 0) +
-    Number(service.contributions || 0) + Number(service.tithe || 0);
+    Number(service.offering || 0) +
+    Number(service.childrenOffering || 0) +
+    Number(service.contributions || 0) +
+    Number(service.tithe || 0);
 
-  const currentMonthStart = useMemo(() => new Date(selectedYear, selectedMonth, 1), [selectedMonth, selectedYear]);
-  const currentMonthEnd   = useMemo(() => new Date(selectedYear, selectedMonth + 1, 0), [selectedMonth, selectedYear]);
+  const currentMonthStart = useMemo(
+    () => new Date(selectedYear, selectedMonth, 1),
+    [selectedMonth, selectedYear]
+  );
 
-  const serviceIncomeTransactions = useMemo(() =>
-    serviceRecords.filter((s) => parseDate(s.date)).map((service) => {
-      const isSunday = service.type === "sunday-service" || service.serviceType === "sunday";
-      return {
-        id: `service-${service.id}`, source: "service", type: "income",
-        date: service.date, amount: getServiceIncomeAmount(service),
-        description: isSunday ? "Sunday Service Offering" : "Midweek Service Offering",
-        approvedBy: "Service Record", raw: service,
-      };
-    }), [serviceRecords]);
+  const currentMonthEnd = useMemo(
+    () => new Date(selectedYear, selectedMonth + 1, 0),
+    [selectedMonth, selectedYear]
+  );
 
-  const manualIncomeTransactions = useMemo(() =>
-    incomes.filter((i) => parseDate(i.date)).map((income) => ({
-      id: `income-${income.id}`, source: "income", type: "income",
-      date: income.date, amount: Number(income.amount) || 0,
-      description: income.description || "Income", approvedBy: income.approvedBy || "-", raw: income,
-    })), [incomes]);
+  const weekOptions = useMemo(
+    () => getWeeksForMonth(selectedYear, selectedMonth),
+    [selectedMonth, selectedYear]
+  );
 
-  const expenseTransactions = useMemo(() =>
-    expenses.filter((e) => parseDate(e.date)).map((expense) => ({
-      id: `expense-${expense.id}`, source: "expense", type: "expense",
-      date: expense.date, amount: Number(expense.amount) || 0,
-      description: expense.description || "Expense", approvedBy: expense.approvedBy || "-", raw: expense,
-    })), [expenses]);
+  useEffect(() => {
+    if (selectedWeekIndex > weekOptions.length - 1) {
+      setSelectedWeekIndex(Math.max(0, weekOptions.length - 1));
+    }
+  }, [selectedWeekIndex, weekOptions]);
 
-  const allTransactions = useMemo(() =>
-    [...serviceIncomeTransactions, ...manualIncomeTransactions, ...expenseTransactions]
-      .sort((a, b) => (parseDate(a.date)?.getTime() || 0) - (parseDate(b.date)?.getTime() || 0)),
-    [serviceIncomeTransactions, manualIncomeTransactions, expenseTransactions]);
+  const selectedWeek = weekOptions[selectedWeekIndex] || weekOptions[0] || null;
 
-  const monthTransactions = useMemo(() =>
-    allTransactions.filter((t) => { const d = parseDate(t.date); return d && d >= currentMonthStart && d <= currentMonthEnd; }),
-    [allTransactions, currentMonthStart, currentMonthEnd]);
+  const periodStart = useMemo(() => {
+    if (reportView === "weekly" && selectedWeek) {
+      return selectedWeek.start;
+    }
+    return currentMonthStart;
+  }, [reportView, selectedWeek, currentMonthStart]);
 
-  const servicesInMonth = useMemo(() =>
-    serviceRecords.filter((s) => { const d = parseDate(s.date); return d && d >= currentMonthStart && d <= currentMonthEnd; }),
-    [serviceRecords, currentMonthStart, currentMonthEnd]);
+  const periodEnd = useMemo(() => {
+    if (reportView === "weekly" && selectedWeek) {
+      return selectedWeek.end;
+    }
+    return currentMonthEnd;
+  }, [reportView, selectedWeek, currentMonthEnd]);
+
+  const periodLabel = useMemo(() => {
+    if (reportView === "weekly" && selectedWeek) {
+      return selectedWeek.fullLabel;
+    }
+    return `${MONTHS[selectedMonth]} ${selectedYear}`;
+  }, [reportView, selectedMonth, selectedYear, selectedWeek]);
+
+  const periodStartLabel = formatDateObject(periodStart);
+  const periodEndLabel = formatDateObject(periodEnd);
+
+  const isInPeriod = (date) => {
+    if (!date || !periodStart || !periodEnd) return false;
+    return date >= periodStart && date <= periodEnd;
+  };
+
+  const serviceIncomeTransactions = useMemo(
+    () =>
+      serviceRecords
+        .filter((s) => parseDate(s.date))
+        .map((service) => {
+          const isSunday = service.type === "sunday-service" || service.serviceType === "sunday";
+          return {
+            id: `service-${service.id}`,
+            source: "service",
+            type: "income",
+            date: service.date,
+            amount: getServiceIncomeAmount(service),
+            description: isSunday ? "Sunday Service Offering" : "Midweek Service Offering",
+            approvedBy: "Service Record",
+            raw: service,
+          };
+        }),
+    [serviceRecords]
+  );
+
+  const manualIncomeTransactions = useMemo(
+    () =>
+      incomes
+        .filter((i) => parseDate(i.date))
+        .map((income) => ({
+          id: `income-${income.id}`,
+          source: "income",
+          type: "income",
+          date: income.date,
+          amount: Number(income.amount) || 0,
+          description: income.incomeType || income.description || "Income",
+          approvedBy: income.approvedBy || "-",
+          raw: income,
+        })),
+    [incomes]
+  );
+
+  const expenseTransactions = useMemo(
+    () =>
+      expenses
+        .filter((e) => parseDate(e.date))
+        .map((expense) => ({
+          id: `expense-${expense.id}`,
+          source: "expense",
+          type: "expense",
+          date: expense.date,
+          amount: Number(expense.amount) || 0,
+          description: expense.expenseType || expense.description || "Expense",
+          approvedBy: expense.approvedBy || "-",
+          raw: expense,
+        })),
+    [expenses]
+  );
+
+  const allTransactions = useMemo(
+    () =>
+      [...serviceIncomeTransactions, ...manualIncomeTransactions, ...expenseTransactions].sort(
+        (a, b) => (parseDate(a.date)?.getTime() || 0) - (parseDate(b.date)?.getTime() || 0)
+      ),
+    [serviceIncomeTransactions, manualIncomeTransactions, expenseTransactions]
+  );
+
+  const periodTransactions = useMemo(
+    () =>
+      allTransactions.filter((t) => {
+        const d = parseDate(t.date);
+        return d && isInPeriod(d);
+      }),
+    [allTransactions, periodStart, periodEnd]
+  );
+
+  const servicesInPeriod = useMemo(
+    () =>
+      serviceRecords.filter((s) => {
+        const d = parseDate(s.date);
+        return d && isInPeriod(d);
+      }),
+    [serviceRecords, periodStart, periodEnd]
+  );
 
   const sortDesc = (a, b) => (parseDate(b.date)?.getTime() || 0) - (parseDate(a.date)?.getTime() || 0);
 
-  const allIncome   = useMemo(() => monthTransactions.filter((t) => t.type === "income").sort(sortDesc),   [monthTransactions]);
-  const allExpenses = useMemo(() => monthTransactions.filter((t) => t.type === "expense").sort(sortDesc), [monthTransactions]);
+  const allIncome = useMemo(
+    () => periodTransactions.filter((t) => t.type === "income").sort(sortDesc),
+    [periodTransactions]
+  );
 
-  const totalIncome  = useMemo(() => allIncome.reduce((s, i) => s + i.amount, 0),   [allIncome]);
-  const totalExpense = useMemo(() => allExpenses.reduce((s, e) => s + e.amount, 0), [allExpenses]);
+  const allExpenses = useMemo(
+    () => periodTransactions.filter((t) => t.type === "expense").sort(sortDesc),
+    [periodTransactions]
+  );
 
-  const balanceAtStart = useMemo(() =>
-    allTransactions.reduce((sum, t) => {
-      const d = parseDate(t.date);
-      if (!d || d >= currentMonthStart) return sum;
-      return sum + (t.type === "income" ? t.amount : -t.amount);
-    }, 0), [allTransactions, currentMonthStart]);
+  const totalIncome = useMemo(
+    () => allIncome.reduce((s, i) => s + i.amount, 0),
+    [allIncome]
+  );
 
-  const netBalance  = totalIncome - totalExpense;
+  const totalExpense = useMemo(
+    () => allExpenses.reduce((s, e) => s + e.amount, 0),
+    [allExpenses]
+  );
+
+  const balanceAtStart = useMemo(
+    () =>
+      allTransactions.reduce((sum, t) => {
+        const d = parseDate(t.date);
+        if (!d || d >= periodStart) return sum;
+        return sum + (t.type === "income" ? t.amount : -t.amount);
+      }, 0),
+    [allTransactions, periodStart]
+  );
+
+  const netBalance = totalIncome - totalExpense;
   const balanceAtEnd = balanceAtStart + netBalance;
   const balanceRatio = totalIncome > 0 ? (netBalance / totalIncome) * 100 : 0;
 
-  const monthLabel      = `${MONTHS[selectedMonth]} ${selectedYear}`;
-  const monthStartLabel = `${MONTHS[selectedMonth]} 1, ${selectedYear}`;
-
-  const handlePreviousMonth = () => {
-    setTransitioning(true);
-    setTimeout(() => {
-      if (selectedMonth === 0) { setSelectedMonth(11); setSelectedYear((y) => y - 1); }
-      else setSelectedMonth((m) => m - 1);
-      setTransitioning(false);
-    }, 150);
-  };
-
-  const handleNextMonth = () => {
-    setTransitioning(true);
-    setTimeout(() => {
-      if (selectedMonth === 11) { setSelectedMonth(0); setSelectedYear((y) => y + 1); }
-      else setSelectedMonth((m) => m + 1);
-      setTransitioning(false);
-    }, 150);
-  };
-
   const handlePrint = () => {
     const original = document.title;
-    document.title = `St Monica Anglican Church Baatsona - Monthly Financial Report - ${monthLabel}`;
+    document.title = `St Monica Anglican Church Baatsona - ${reportView === "monthly" ? "Monthly" : "Weekly"} Financial Report - ${periodLabel}`;
     window.print();
-    setTimeout(() => { document.title = original; }, 1000);
+    setTimeout(() => {
+      document.title = original;
+    }, 1000);
   };
 
   if (loading) {
@@ -183,35 +325,35 @@ const MonthlyReportsTab = () => {
       value: formatCurrency(balanceAtStart),
       icon: <Landmark size={15} />,
       cls: balanceAtStart >= 0 ? "text-[#166534]" : "text-[#991b1b]",
-      note: `Balance carried forward as at ${monthStartLabel}`,
+      note: `Balance carried forward as at ${periodStartLabel}`,
     },
     {
       label: "Total Income",
       value: formatSignedCurrency(totalIncome),
       icon: <TrendingUp size={15} />,
       cls: "text-[#166534]",
-      note: `Sum of all income entries recorded in ${monthLabel}`,
+      note: `Sum of all income entries recorded in ${periodLabel}`,
     },
     {
       label: "Total Expenses",
       value: formatSignedCurrency(-totalExpense),
       icon: <TrendingDown size={15} />,
       cls: "text-[#991b1b]",
-      note: `Sum of all approved expense entries recorded in ${monthLabel}`,
+      note: `Sum of all approved expense entries recorded in ${periodLabel}`,
     },
     {
       label: "Net Change",
       value: formatSignedCurrency(netBalance),
       icon: <Scale size={15} />,
       cls: netBalance >= 0 ? "text-[#166534]" : "text-[#991b1b]",
-      note: "Total Income minus Total Expenses for the month",
+      note: "Total Income minus Total Expenses for the selected period",
     },
     {
       label: "End Balance",
       value: formatCurrency(balanceAtEnd),
       icon: <Wallet size={15} />,
       cls: balanceAtEnd >= 0 ? "text-[#1C5181]" : "text-[#991b1b]",
-      note: "Start Balance plus Net Change — closing balance for the month",
+      note: `Closing balance as at ${periodEndLabel}`,
     },
     {
       label: "Balance Ratio",
@@ -228,14 +370,6 @@ const MonthlyReportsTab = () => {
       <style>{`
         @page { size: auto; margin: 12mm; }
 
-        .date-label {
-          transition: opacity 150ms ease, transform 150ms ease;
-        }
-        .date-label.transitioning {
-          opacity: 0;
-          transform: translateY(4px);
-        }
-
         @media print {
           html, body {
             height: auto !important;
@@ -247,10 +381,10 @@ const MonthlyReportsTab = () => {
 
           body > * { display: none !important; }
 
-          body > *:has(.monthly-report-print),
-          body > * > *:has(.monthly-report-print),
-          body > * > * > *:has(.monthly-report-print),
-          body > * > * > * > *:has(.monthly-report-print) {
+          body > *:has(.financial-report-print),
+          body > * > *:has(.financial-report-print),
+          body > * > * > *:has(.financial-report-print),
+          body > * > * > * > *:has(.financial-report-print) {
             display: block !important;
             width: 100% !important;
             height: auto !important;
@@ -267,7 +401,7 @@ const MonthlyReportsTab = () => {
             display: none !important;
           }
 
-          .monthly-report-print {
+          .financial-report-print {
             display: block !important;
             width: 100% !important;
             padding: 0 !important;
@@ -275,18 +409,18 @@ const MonthlyReportsTab = () => {
             background: white !important;
           }
 
-          .monthly-report-print .report-keep-together {
+          .financial-report-print .report-keep-together {
             break-inside: avoid !important;
             page-break-inside: avoid !important;
           }
 
-          .monthly-report-print .report-breakdown-grid {
+          .financial-report-print .report-breakdown-grid {
             display: grid !important;
             grid-template-columns: 1fr 1fr !important;
             gap: 16px !important;
           }
 
-          .monthly-report-print .report-table-card {
+          .financial-report-print .report-table-card {
             break-inside: auto !important;
             page-break-inside: auto !important;
             overflow: visible !important;
@@ -294,20 +428,21 @@ const MonthlyReportsTab = () => {
             height: auto !important;
           }
 
-          .monthly-report-print .report-row {
+          .financial-report-print .report-row {
             break-inside: avoid !important;
             page-break-inside: avoid !important;
           }
         }
       `}</style>
 
-      <div className="monthly-report-print space-y-6 p-1">
-
+      <div className="financial-report-print space-y-6 p-1">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">Monthly Financial Report</h2>
+            <h2 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">
+              Financial Report
+            </h2>
             <p className="text-slate-500 mt-1 text-sm">
-              Detailed breakdown of church finances by month
+              Monthly and weekly breakdown of church finances
             </p>
           </div>
           <button
@@ -319,27 +454,85 @@ const MonthlyReportsTab = () => {
           </button>
         </div>
 
-        <div className="no-print flex gap-3 items-center justify-center">
-          <button
-            onClick={handlePreviousMonth}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 active:scale-95 transition-all duration-150 font-medium text-sm"
+        <div className="no-print flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 bg-slate-100 rounded-lg p-1 border border-slate-200">
+            {["monthly", "weekly"].map((view) => (
+              <button
+                key={view}
+                onClick={() => setReportView(view)}
+                className={`px-4 py-1.5 rounded-md text-sm font-semibold transition-all capitalize ${
+                  reportView === view
+                    ? "bg-[#1C5181] text-white shadow-sm"
+                    : "text-slate-500 hover:text-slate-700"
+                }`}
+              >
+                {view}
+              </button>
+            ))}
+          </div>
+
+          <div className="w-px h-6 bg-slate-200 mx-1" />
+
+          <select
+            value={selectedMonth}
+            onChange={(e) => {
+              setSelectedMonth(Number(e.target.value));
+              setSelectedWeekIndex(0);
+            }}
+            className="h-9 px-3 border border-slate-200 rounded-lg bg-white text-sm text-foreground font-medium focus:outline-none focus:ring-2 focus:ring-[#1C5181] transition-colors"
           >
-            <ChevronLeft size={14} /> Previous
-          </button>
-          <h3 className={`date-label text-xl sm:text-2xl font-bold text-foreground min-w-[180px] text-center${transitioning ? ' transitioning' : ''}`}>
-            {monthLabel}
-          </h3>
-          <button
-            onClick={handleNextMonth}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 active:scale-95 transition-all duration-150 font-medium text-sm"
+            {MONTHS.map((month, index) => (
+              <option key={month} value={index}>
+                {month}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedYear}
+            onChange={(e) => {
+              setSelectedYear(Number(e.target.value));
+              setSelectedWeekIndex(0);
+            }}
+            className="h-9 px-3 border border-slate-200 rounded-lg bg-white text-sm text-foreground font-medium focus:outline-none focus:ring-2 focus:ring-[#1C5181] transition-colors"
           >
-            Next <ChevronRight size={14} />
-          </button>
+            {YEAR_OPTIONS.map((year) => (
+              <option key={year} value={Number(year)}>
+                {year}
+              </option>
+            ))}
+          </select>
+
+          {reportView === "weekly" && (
+            <select
+              value={selectedWeekIndex}
+              onChange={(e) => setSelectedWeekIndex(Number(e.target.value))}
+              className="h-9 px-3 border border-slate-200 rounded-lg bg-white text-sm text-foreground font-medium focus:outline-none focus:ring-2 focus:ring-[#1C5181] transition-colors"
+            >
+              {weekOptions.map((week) => (
+                <option key={week.value} value={week.value}>
+                  {week.shortLabel}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
-        <h3 className="hidden print:block text-xl font-bold text-foreground text-center pb-1">
-          {monthLabel}
-        </h3>
+        <div className="text-center">
+          <h3 className="text-xl sm:text-2xl font-bold text-foreground">
+            {periodLabel}
+          </h3>
+          <p className="text-sm text-slate-500 mt-1">
+            {periodStartLabel} – {periodEndLabel}
+          </p>
+        </div>
+
+        <div className="hidden print:block text-center pb-1">
+          <h3 className="text-xl font-bold text-foreground">{periodLabel}</h3>
+          <p className="text-sm text-slate-500 mt-1">
+            {periodStartLabel} – {periodEndLabel}
+          </p>
+        </div>
 
         <div className="report-keep-together grid grid-cols-2 xl:grid-cols-6 gap-3 sm:gap-4 print:grid-cols-6">
           {statCards.map(({ label, value, icon, cls, border = "border border-slate-200", note }) => (
@@ -355,7 +548,6 @@ const MonthlyReportsTab = () => {
         </div>
 
         <div className="report-breakdown-grid grid grid-cols-1 lg:grid-cols-2 gap-5">
-
           <div className="report-table-card rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm flex flex-col">
             <div className="bg-[#1C5181] text-white px-5 py-3.5">
               <h3 className="text-sm font-semibold tracking-wide">Income Breakdown ({allIncome.length})</h3>
@@ -432,11 +624,11 @@ const MonthlyReportsTab = () => {
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div>
                 <p className="text-xs text-slate-400 uppercase tracking-wide">Services Held</p>
-                <p className="text-2xl font-bold text-foreground mt-1">{servicesInMonth.length}</p>
+                <p className="text-2xl font-bold text-foreground mt-1">{servicesInPeriod.length}</p>
               </div>
               <div>
                 <p className="text-xs text-slate-400 uppercase tracking-wide">Transactions</p>
-                <p className="text-2xl font-bold text-foreground mt-1">{monthTransactions.length}</p>
+                <p className="text-2xl font-bold text-foreground mt-1">{periodTransactions.length}</p>
               </div>
               <div>
                 <p className="text-xs text-slate-400 uppercase tracking-wide">Expense Count</p>
@@ -448,14 +640,15 @@ const MonthlyReportsTab = () => {
               </div>
             </div>
             <div className="border-t border-slate-100 pt-4">
-              <p className="text-xs text-slate-400 uppercase tracking-wide">Month-end Balance</p>
+              <p className="text-xs text-slate-400 uppercase tracking-wide">
+                {reportView === "monthly" ? "Month-end Balance" : "Week-end Balance"}
+              </p>
               <p className={`text-3xl font-bold mt-2 ${netBalance >= 0 ? "text-[#166534]" : "text-[#991b1b]"}`}>
                 {formatSignedCurrency(netBalance)}
               </p>
             </div>
           </div>
         </div>
-
       </div>
     </>
   );

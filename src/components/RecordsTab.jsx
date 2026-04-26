@@ -338,15 +338,6 @@ export default function RecordsTab() {
           </span>
         )}
 
-        {filterType === "day" && selectedDay !== "" && (
-          <span className="text-xs sm:text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">
-              {
-                DAYS_OF_WEEK.find((day) => day.value === selectedDay)?.label
-              }
-            </span>
-          </span>
-        )}
       </div>
 
       {filteredRecords.length > 0 && (
