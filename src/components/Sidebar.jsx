@@ -176,35 +176,6 @@ export default function Sidebar({ activeTab, onTabChange }) {
           </span>
         </button>
       </div>
-
-      <div
-        className="px-5 py-4 flex items-center gap-2.5 cursor-pointer"
-        style={{ borderTop: "1px solid rgba(196, 164, 100, 0.08)" }}
-      >
-        <div
-          className="w-[30px] h-[30px] rounded-full flex items-center justify-center text-[11px] font-semibold tracking-wide flex-shrink-0"
-          style={{
-            background: "linear-gradient(135deg, #2a3a4a, #1e2d3d)",
-            border: "1px solid rgba(196,164,100,0.2)",
-            color: "#c4a464",
-          }}
-        >
-          AD
-        </div>
-        <div className="flex-1 min-w-0">
-          <p className="text-[12px] font-medium" style={{ color: "rgba(255,255,255,0.6)" }}>
-            Admin
-          </p>
-          <p className="text-[10px]" style={{ color: "rgba(196,164,100,0.5)" }}>
-            Parish Secretary
-          </p>
-        </div>
-        <ChevronRight
-          size={14}
-          strokeWidth={1.8}
-          style={{ color: "rgba(255,255,255,0.2)", flexShrink: 0 }}
-        />
-      </div>
     </>
   );
 
