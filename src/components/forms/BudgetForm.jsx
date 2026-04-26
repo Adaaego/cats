@@ -13,6 +13,63 @@ const MONTHS = [
 const YEAR_OPTIONS = Array.from({ length: 41 }, (_, i) => String(2000 + i));
 const ADD_NEW_ITEM_VALUE = '__add_new_item__';
 
+const getMonthNameFromDate = (dateString) => {
+  if (!dateString) return '';
+  const parsed = new Date(dateString);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return MONTHS[parsed.getMonth()] || '';
+};
+
+const getOccurrenceMonths = (itemSetup) => {
+  if (itemSetup.whenType === 'full-year') {
+    return [...MONTHS];
+  }
+
+  if (itemSetup.whenType === 'single-month') {
+    return itemSetup.singleMonth ? [itemSetup.singleMonth] : [];
+  }
+
+  if (itemSetup.whenType === 'multiple-months') {
+    return [...itemSetup.multipleMonths].sort(
+      (a, b) => MONTHS.indexOf(a) - MONTHS.indexOf(b)
+    );
+  }
+
+  if (itemSetup.whenType === 'specific-date') {
+    const month = getMonthNameFromDate(itemSetup.specificDate);
+    return month ? [month] : [];
+  }
+
+  return [];
+};
+
+const buildEvenSpreadMap = (months, totalAmount) => {
+  if (!months.length) return {};
+
+  const totalCents = Math.round((Number(totalAmount) || 0) * 100);
+  const baseCents = Math.floor(totalCents / months.length);
+  const remainder = totalCents - baseCents * months.length;
+
+  return months.reduce((acc, month, index) => {
+    const cents = index === months.length - 1 ? baseCents + remainder : baseCents;
+    acc[month] = cents / 100;
+    return acc;
+  }, {});
+};
+
+const buildMonthlyProjectionMap = (months, totalAmount, spreadMethod) => {
+  if (!months.length) return {};
+
+  if (spreadMethod === 'custom-values') {
+    return months.reduce((acc, month) => {
+      acc[month] = 0;
+      return acc;
+    }, {});
+  }
+
+  return buildEvenSpreadMap(months, totalAmount);
+};
+
 export default function BudgetForm({ onBack }) {
   const currentYear = String(new Date().getFullYear());
 
@@ -39,6 +96,7 @@ export default function BudgetForm({ onBack }) {
     singleMonth: MONTHS[new Date().getMonth()],
     multipleMonths: [],
     specificDate: '',
+    spreadMethod: 'evenly',
   });
 
   const [formData, setFormData] = useState({
@@ -193,6 +251,7 @@ export default function BudgetForm({ onBack }) {
           const item = snapshot.docs[0].data();
           const previousValue =
             Number(item.annualAmount) ||
+            Number(item.monthlyAmount) ||
             Number(item.budgetAmount) ||
             Number(item.proposedAmount) ||
             Number(item.manualValue) ||
@@ -232,6 +291,8 @@ export default function BudgetForm({ onBack }) {
     }
   }, [hasPreviousPeriodRecord, formData.valueMethod]);
 
+  const amountLabel = periodData.budgetFor === 'year' ? 'Annual Amount' : 'Monthly Amount';
+
   const reason = useMemo(() => {
     const inputValue = sanitizeNumber(formData.budgetInput);
 
@@ -266,7 +327,7 @@ export default function BudgetForm({ onBack }) {
     return '';
   }, [comparisonPeriod.referenceText, formData.budgetInput, formData.reason, formData.valueMethod]);
 
-  const annualAmount = useMemo(() => {
+  const calculatedBudgetAmount = useMemo(() => {
     const inputValue = sanitizeNumber(formData.budgetInput);
 
     if (formData.valueMethod === 'manual') {
@@ -296,7 +357,19 @@ export default function BudgetForm({ onBack }) {
     return 0;
   }, [formData.budgetInput, formData.valueMethod, hasPreviousPeriodRecord, previousPeriodActual]);
 
+  const occurrenceMonths = useMemo(() => {
+    if (periodData.budgetFor === 'month') {
+      return [periodData.month];
+    }
+
+    return getOccurrenceMonths(itemSetup);
+  }, [itemSetup, periodData.budgetFor, periodData.month]);
+
   const occurrenceSummary = useMemo(() => {
+    if (periodData.budgetFor === 'month') {
+      return periodData.month;
+    }
+
     if (itemSetup.whenType === 'full-year') {
       return 'Full year';
     }
@@ -306,7 +379,10 @@ export default function BudgetForm({ onBack }) {
     }
 
     if (itemSetup.whenType === 'multiple-months') {
-      return itemSetup.multipleMonths.join(', ');
+      return itemSetup.multipleMonths
+        .slice()
+        .sort((a, b) => MONTHS.indexOf(a) - MONTHS.indexOf(b))
+        .join(', ');
     }
 
     if (itemSetup.whenType === 'specific-date') {
@@ -314,7 +390,31 @@ export default function BudgetForm({ onBack }) {
     }
 
     return '';
-  }, [itemSetup]);
+  }, [itemSetup, periodData.budgetFor, periodData.month]);
+
+  const monthlyProjectionMap = useMemo(() => {
+    if (periodData.budgetFor !== 'year') {
+      return {};
+    }
+
+    return buildMonthlyProjectionMap(
+      occurrenceMonths,
+      calculatedBudgetAmount,
+      itemSetup.spreadMethod
+    );
+  }, [periodData.budgetFor, occurrenceMonths, calculatedBudgetAmount, itemSetup.spreadMethod]);
+
+  const spreadMethodLabel = useMemo(() => {
+    if (periodData.budgetFor !== 'year') {
+      return 'Monthly override';
+    }
+
+    if (itemSetup.spreadMethod === 'custom-values') {
+      return 'Custom values in monthly budget';
+    }
+
+    return 'Spread evenly across selected months';
+  }, [periodData.budgetFor, itemSetup.spreadMethod]);
 
   const resetForm = () => {
     setSelectedCategory('');
@@ -338,6 +438,7 @@ export default function BudgetForm({ onBack }) {
       singleMonth: MONTHS[new Date().getMonth()],
       multipleMonths: [],
       specificDate: '',
+      spreadMethod: 'evenly',
     });
     setFormData({
       valueMethod: 'manual',
@@ -348,12 +449,16 @@ export default function BudgetForm({ onBack }) {
   };
 
   const toggleMultipleMonth = (month) => {
-    setItemSetup((prev) => ({
-      ...prev,
-      multipleMonths: prev.multipleMonths.includes(month)
+    setItemSetup((prev) => {
+      const nextMonths = prev.multipleMonths.includes(month)
         ? prev.multipleMonths.filter((item) => item !== month)
-        : [...prev.multipleMonths, month],
-    }));
+        : [...prev.multipleMonths, month];
+
+      return {
+        ...prev,
+        multipleMonths: nextMonths.sort((a, b) => MONTHS.indexOf(a) - MONTHS.indexOf(b)),
+      };
+    });
     setErrorMsg('');
   };
 
@@ -392,7 +497,7 @@ export default function BudgetForm({ onBack }) {
 
     if (!rawInput) {
       if (formData.valueMethod === 'manual') {
-        setErrorMsg('Please enter the annual amount.');
+        setErrorMsg(`Please enter the ${amountLabel.toLowerCase()}.`);
       } else if (formData.valueMethod === 'percentage-increase' || formData.valueMethod === 'percentage-decrease') {
         setErrorMsg('Please enter a percentage value.');
       } else {
@@ -404,7 +509,7 @@ export default function BudgetForm({ onBack }) {
 
     if (numericInput <= 0) {
       if (formData.valueMethod === 'manual') {
-        setErrorMsg('Please enter a valid annual amount greater than zero.');
+        setErrorMsg(`Please enter a valid ${amountLabel.toLowerCase()} greater than zero.`);
       } else if (formData.valueMethod === 'percentage-increase' || formData.valueMethod === 'percentage-decrease') {
         setErrorMsg('Please enter a valid percentage greater than zero.');
       } else {
@@ -426,8 +531,14 @@ export default function BudgetForm({ onBack }) {
       return;
     }
 
-    if (annualAmount < 0) {
-      setErrorMsg('The annual amount cannot be less than zero.');
+    if (calculatedBudgetAmount < 0) {
+      setErrorMsg(`${amountLabel} cannot be less than zero.`);
+      setIsLoading(false);
+      return;
+    }
+
+    if (periodData.budgetFor === 'year' && occurrenceMonths.length === 0) {
+      setErrorMsg('Please select when this item happens.');
       setIsLoading(false);
       return;
     }
@@ -462,16 +573,34 @@ export default function BudgetForm({ onBack }) {
         hasPreviousPeriodRecord,
         valueMethod: formData.valueMethod,
         inputValue: numericInput,
-        annualAmount,
-        budgetAmount: annualAmount,
+        annualAmount: periodData.budgetFor === 'year' ? calculatedBudgetAmount : null,
+        monthlyAmount: periodData.budgetFor === 'month' ? calculatedBudgetAmount : null,
+        budgetAmount: calculatedBudgetAmount,
         reason,
         approvedBy: formData.approvedBy.trim(),
         itemNature: itemSetup.itemNature,
-        whenType: itemSetup.whenType,
-        singleMonth: itemSetup.whenType === 'single-month' ? itemSetup.singleMonth : '',
-        multipleMonths: itemSetup.whenType === 'multiple-months' ? itemSetup.multipleMonths : [],
-        specificDate: itemSetup.whenType === 'specific-date' ? itemSetup.specificDate : '',
+        whenType: periodData.budgetFor === 'year' ? itemSetup.whenType : 'single-month',
+        singleMonth:
+          periodData.budgetFor === 'month'
+            ? periodData.month
+            : itemSetup.whenType === 'single-month'
+              ? itemSetup.singleMonth
+              : '',
+        multipleMonths:
+          periodData.budgetFor === 'year' && itemSetup.whenType === 'multiple-months'
+            ? itemSetup.multipleMonths
+            : [],
+        specificDate:
+          periodData.budgetFor === 'year' && itemSetup.whenType === 'specific-date'
+            ? itemSetup.specificDate
+            : '',
+        occurrenceMonths,
         occurrenceSummary,
+        spreadMethod: periodData.budgetFor === 'year' ? itemSetup.spreadMethod : 'monthly-override',
+        monthlyProjectionMap,
+        monthlyOverrideValue: periodData.budgetFor === 'month' ? calculatedBudgetAmount : null,
+        monthlyOverrideMonth: periodData.budgetFor === 'month' ? periodData.month : '',
+        isMonthlyOverride: periodData.budgetFor === 'month',
         timestamp: new Date().toISOString(),
       });
 
@@ -491,14 +620,14 @@ export default function BudgetForm({ onBack }) {
 
   const assignmentOptions = hasPreviousPeriodRecord
     ? [
-        { value: 'manual', label: 'Manual Input', desc: 'Enter the full annual amount directly.' },
+        { value: 'manual', label: 'Manual Input', desc: `Enter the full ${amountLabel.toLowerCase()} directly.` },
         { value: 'percentage-increase', label: 'Percentage Increase', desc: `Increase ${comparisonPeriod.referenceText} by a percentage.` },
         { value: 'percentage-decrease', label: 'Percentage Decrease', desc: `Decrease ${comparisonPeriod.referenceText} by a percentage.` },
         { value: 'fixed-amount-add', label: 'Add Fixed Amount', desc: `Add a fixed amount to ${comparisonPeriod.referenceText}.` },
         { value: 'fixed-amount-subtract', label: 'Subtract Fixed Amount', desc: `Subtract a fixed amount from ${comparisonPeriod.referenceText}.` },
       ]
     : [
-        { value: 'manual', label: 'Manual Input', desc: 'Enter the full annual amount directly.' },
+        { value: 'manual', label: 'Manual Input', desc: `Enter the full ${amountLabel.toLowerCase()} directly.` },
       ];
 
   return (
@@ -735,7 +864,7 @@ export default function BudgetForm({ onBack }) {
           <div className="rounded-2xl border border-border bg-card shadow-sm p-5 sm:p-6 space-y-4">
             <div>
               <h3 className="text-sm font-bold text-foreground">Budget Item Setup</h3>
-              <p className="text-xs text-muted-foreground mt-0.5">Set the type of item and when it happens.</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Set the type of item, when it happens, and how yearly values should flow into monthly projections.</p>
             </div>
 
             <div>
@@ -761,91 +890,138 @@ export default function BudgetForm({ onBack }) {
               </div>
             </div>
 
-            <div>
-              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">When It Happens</label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
-                {[
-                  { value: 'full-year', label: 'Full Year' },
-                  { value: 'single-month', label: 'Single Month' },
-                  { value: 'multiple-months', label: 'Multiple Months' },
-                  { value: 'specific-date', label: 'Particular Date' },
-                ].map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    onClick={() => {
-                      setItemSetup((prev) => ({ ...prev, whenType: option.value }));
-                      setErrorMsg('');
-                    }}
-                    className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
-                      itemSetup.whenType === option.value
-                        ? 'border-primary bg-primary/5 text-primary shadow-sm'
-                        : 'border-border bg-background text-foreground hover:border-primary/40 hover:bg-muted/30'
-                    }`}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {itemSetup.whenType === 'single-month' && (
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Month</label>
-                <div className="relative">
-                  <select
-                    value={itemSetup.singleMonth}
-                    onChange={(e) => {
-                      setItemSetup((prev) => ({ ...prev, singleMonth: e.target.value }));
-                      setErrorMsg('');
-                    }}
-                    className="w-full h-10 pl-3 pr-9 border border-border rounded-xl bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary appearance-none"
-                  >
-                    {MONTHS.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
+            {periodData.budgetFor === 'year' && (
+              <>
+                <div>
+                  <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">When It Happens</label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
+                    {[
+                      { value: 'full-year', label: 'Full Year' },
+                      { value: 'single-month', label: 'Single Month' },
+                      { value: 'multiple-months', label: 'Multiple Months' },
+                      { value: 'specific-date', label: 'Particular Date' },
+                    ].map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        onClick={() => {
+                          setItemSetup((prev) => ({ ...prev, whenType: option.value }));
+                          setErrorMsg('');
+                        }}
+                        className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
+                          itemSetup.whenType === option.value
+                            ? 'border-primary bg-primary/5 text-primary shadow-sm'
+                            : 'border-border bg-background text-foreground hover:border-primary/40 hover:bg-muted/30'
+                        }`}
+                      >
+                        {option.label}
+                      </button>
                     ))}
-                  </select>
-                  <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                  </div>
                 </div>
-              </div>
-            )}
 
-            {itemSetup.whenType === 'multiple-months' && (
-              <div>
-                <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Months</label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-2">
-                  {MONTHS.map((month) => (
+                {itemSetup.whenType === 'single-month' && (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Month</label>
+                    <div className="relative">
+                      <select
+                        value={itemSetup.singleMonth}
+                        onChange={(e) => {
+                          setItemSetup((prev) => ({ ...prev, singleMonth: e.target.value }));
+                          setErrorMsg('');
+                        }}
+                        className="w-full h-10 pl-3 pr-9 border border-border rounded-xl bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary appearance-none"
+                      >
+                        {MONTHS.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                    </div>
+                  </div>
+                )}
+
+                {itemSetup.whenType === 'multiple-months' && (
+                  <div>
+                    <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Months</label>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-2">
+                      {MONTHS.map((month) => (
+                        <button
+                          key={month}
+                          type="button"
+                          onClick={() => toggleMultipleMonth(month)}
+                          className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
+                            itemSetup.multipleMonths.includes(month)
+                              ? 'border-primary bg-primary/5 text-primary shadow-sm'
+                              : 'border-border bg-background text-foreground hover:border-primary/40 hover:bg-muted/30'
+                          }`}
+                        >
+                          {month}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {itemSetup.whenType === 'specific-date' && (
+                  <FormField
+                    label="Date"
+                    type="date"
+                    name="specificDate"
+                    value={itemSetup.specificDate}
+                    onChange={(e) => {
+                      setItemSetup((prev) => ({ ...prev, specificDate: e.target.value }));
+                      setErrorMsg('');
+                    }}
+                    required
+                  />
+                )}
+
+                <div>
+                  <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Spread Method</label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
                     <button
-                      key={month}
                       type="button"
-                      onClick={() => toggleMultipleMonth(month)}
+                      onClick={() => {
+                        setItemSetup((prev) => ({ ...prev, spreadMethod: 'evenly' }));
+                        setErrorMsg('');
+                      }}
                       className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
-                        itemSetup.multipleMonths.includes(month)
+                        itemSetup.spreadMethod === 'evenly'
                           ? 'border-primary bg-primary/5 text-primary shadow-sm'
                           : 'border-border bg-background text-foreground hover:border-primary/40 hover:bg-muted/30'
                       }`}
                     >
-                      {month}
+                      Spread Evenly
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setItemSetup((prev) => ({ ...prev, spreadMethod: 'custom-values' }));
+                        setErrorMsg('');
+                      }}
+                      className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
+                        itemSetup.spreadMethod === 'custom-values'
+                          ? 'border-primary bg-primary/5 text-primary shadow-sm'
+                          : 'border-border bg-background text-foreground hover:border-primary/40 hover:bg-muted/30'
+                      }`}
+                    >
+                      Custom Values Later
+                    </button>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-2">
+                    Spread Evenly divides the yearly amount across the months this item occurs in. Custom Values Later records zero for those months so the monthly budget can be set manually and overwrite later.
+                  </p>
                 </div>
-              </div>
+              </>
             )}
 
-            {itemSetup.whenType === 'specific-date' && (
-              <FormField
-                label="Date"
-                type="date"
-                name="specificDate"
-                value={itemSetup.specificDate}
-                onChange={(e) => {
-                  setItemSetup((prev) => ({ ...prev, specificDate: e.target.value }));
-                  setErrorMsg('');
-                }}
-                required
-              />
+            {periodData.budgetFor === 'month' && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                You are setting a monthly override for {periodData.month}. This monthly value should overwrite the yearly derived value for this month.
+              </div>
             )}
           </div>
 
@@ -873,10 +1049,16 @@ export default function BudgetForm({ onBack }) {
           <div className="rounded-2xl border border-border bg-card shadow-sm p-5 sm:p-6 space-y-4">
             <div>
               <h3 className="text-sm font-bold text-foreground">Budget Assignment Method</h3>
-              <p className="text-xs text-muted-foreground mt-0.5">Choose how the annual amount is calculated.</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Choose how the {amountLabel.toLowerCase()} is calculated.</p>
             </div>
 
-            {!loadingPreviousPeriod && !hasPreviousPeriodRecord && (
+            {!loadingPreviousPeriod && !hasPreviousPeriodRecord && formData.valueMethod !== 'manual' && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                No previous comparison value was found for this item, so only manual input is available.
+              </div>
+            )}
+
+            {!loadingPreviousPeriod && !hasPreviousPeriodRecord && formData.valueMethod === 'manual' && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
                 No previous comparison value was found for this item, so only manual input is available.
               </div>
@@ -912,7 +1094,7 @@ export default function BudgetForm({ onBack }) {
             <FormField
               label={
                 formData.valueMethod === 'manual'
-                  ? 'Annual Amount'
+                  ? amountLabel
                   : formData.valueMethod === 'percentage-increase' || formData.valueMethod === 'percentage-decrease'
                     ? 'Percentage (%)'
                     : 'Amount'
@@ -923,7 +1105,7 @@ export default function BudgetForm({ onBack }) {
               onChange={handleInputChange}
               placeholder={
                 formData.valueMethod === 'manual'
-                  ? 'Enter annual amount'
+                  ? `Enter ${amountLabel.toLowerCase()}`
                   : formData.valueMethod === 'percentage-increase' || formData.valueMethod === 'percentage-decrease'
                     ? 'e.g. 15'
                     : 'Enter amount'
@@ -955,15 +1137,37 @@ export default function BudgetForm({ onBack }) {
                 <p className="text-sm font-semibold text-foreground">{reason || '—'}</p>
               </div>
               <div className="rounded-xl bg-primary/5 border border-primary/20 px-4 py-3">
-                <p className="text-xs text-muted-foreground mb-1">Annual Amount</p>
-                <p className="text-sm font-bold text-primary">GHS {annualAmount.toFixed(2)}</p>
+                <p className="text-xs text-muted-foreground mb-1">{amountLabel}</p>
+                <p className="text-sm font-bold text-primary">GHS {calculatedBudgetAmount.toFixed(2)}</p>
               </div>
             </div>
 
-            <div className="rounded-xl bg-muted/40 border border-border px-4 py-3">
-              <p className="text-xs text-muted-foreground mb-1">When It Happens</p>
-              <p className="text-sm font-semibold text-foreground">{occurrenceSummary || '—'}</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="rounded-xl bg-muted/40 border border-border px-4 py-3">
+                <p className="text-xs text-muted-foreground mb-1">When It Happens</p>
+                <p className="text-sm font-semibold text-foreground">{occurrenceSummary || '—'}</p>
+              </div>
+              <div className="rounded-xl bg-muted/40 border border-border px-4 py-3">
+                <p className="text-xs text-muted-foreground mb-1">Spread Method</p>
+                <p className="text-sm font-semibold text-foreground">{spreadMethodLabel}</p>
+              </div>
             </div>
+
+            {periodData.budgetFor === 'year' && occurrenceMonths.length > 0 && (
+              <div className="rounded-xl bg-muted/40 border border-border px-4 py-3">
+                <p className="text-xs text-muted-foreground mb-3">Monthly Projection Preview</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {occurrenceMonths.map((month) => (
+                    <div key={month} className="flex items-center justify-between rounded-lg bg-background border border-border px-3 py-2">
+                      <span className="text-sm text-foreground">{month}</span>
+                      <span className="text-sm font-semibold text-foreground">
+                        GHS {Number(monthlyProjectionMap[month] || 0).toFixed(2)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <FormField
               label="Approved By"

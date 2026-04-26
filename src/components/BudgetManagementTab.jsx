@@ -1,5 +1,3 @@
-'use client';
-
 import { useEffect, useMemo, useState } from 'react';
 import {
   collection,
@@ -11,6 +9,11 @@ import {
 } from 'firebase/firestore';
 import { Trash2, Printer, TrendingUp, TrendingDown, Scale } from 'lucide-react';
 import { db } from '../firebase/firebase';
+
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
 
 const formatCurrency = (value) => {
   return new Intl.NumberFormat('en-GH', {
@@ -47,12 +50,6 @@ const getRecordDate = (record) =>
   parseDateValue(record.createdAt) ||
   parseDateValue(record.serviceDate);
 
-const isInSelectedMonth = (record, monthIndex, year) => {
-  const date = getRecordDate(record);
-  if (!date) return false;
-  return date.getMonth() === monthIndex && date.getFullYear() === year;
-};
-
 const getFirstNumericValue = (record, keys) => {
   for (const key of keys) {
     const value = Number(record?.[key]);
@@ -61,121 +58,311 @@ const getFirstNumericValue = (record, keys) => {
   return 0;
 };
 
+const getMonthKeyFromParts = (year, monthIndex) =>
+  `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
+
+const getMonthKeyFromDate = (value) => {
+  const date = parseDateValue(value);
+  if (!date) return '';
+  return getMonthKeyFromParts(date.getFullYear(), date.getMonth());
+};
+
+const getLedgerMonthKey = (record) =>
+  record.monthKey ||
+  record.month_key ||
+  getMonthKeyFromDate(record.date) ||
+  getMonthKeyFromDate(record.timestamp) ||
+  getMonthKeyFromDate(record.createdAt);
+
+const isLedgerInSelectedMonth = (record, monthIndex, year) =>
+  getLedgerMonthKey(record) === getMonthKeyFromParts(year, monthIndex);
+
+const toTitleCase = (value) =>
+  String(value || '')
+    .split('-')
+    .join(' ')
+    .split(' ')
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+
+const getOccursInLabel = (item) => {
+  if (item.occursIn) return item.occursIn;
+  if (item.whenType === 'full-year') return 'Full year';
+  if (item.whenType === 'single-month') return item.singleMonth || 'Single month';
+  if (item.whenType === 'multiple-months') {
+    return Array.isArray(item.multipleMonths) && item.multipleMonths.length > 0
+      ? item.multipleMonths.join(', ')
+      : 'Selected months';
+  }
+  if (item.whenType === 'specific-date') return item.specificDate || 'Particular date';
+  return '—';
+};
+
+const getSpreadMethodLabel = (item) => {
+  if (item.spreadMethod === 'evenly') return 'Spread evenly';
+  if (item.spreadMethod === 'custom-values') return 'Custom values';
+  if (item.spreadMethod === 'monthly-override') return 'Monthly override';
+  if (item.spreadMethod) return item.spreadMethod;
+  if (item.whenType === 'full-year') return 'Spread across 12 months';
+  if (item.whenType === 'single-month') return 'Single month';
+  if (item.whenType === 'multiple-months') return 'Selected months';
+  if (item.whenType === 'specific-date') return 'One-time';
+  return '—';
+};
+
+const getReasonLabel = (item) => item.reason || item.driverType || '—';
+
+const normalizeBudgetItem = (docSnap) => {
+  const item = docSnap.data();
+  const rawProjectionMap =
+    item.monthlyProjectionMap && typeof item.monthlyProjectionMap === 'object'
+      ? item.monthlyProjectionMap
+      : {};
+
+  const normalizedProjectionMap = Object.entries(rawProjectionMap).reduce((acc, [month, value]) => {
+    acc[month] = Number(value) || 0;
+    return acc;
+  }, {});
+
+  return {
+    id: docSnap.id,
+    categoryType: item.categoryType || 'expense',
+    itemCategory: item.itemCategory || 'Uncategorized',
+    itemKey: item.itemKey || '',
+    type: item.customItemLabel || item.itemType || item.type || 'Untitled',
+    previousYearActual: Number(item.previousPeriodActual) || Number(item.previousYearActual) || 0,
+    proposedAmount: Number(item.annualAmount) || Number(item.budgetAmount) || Number(item.proposedAmount) || 0,
+    annualAmount: Number(item.annualAmount) || Number(item.budgetAmount) || Number(item.proposedAmount) || 0,
+    monthlyAmount: Number(item.monthlyAmount) || Number(item.budgetAmount) || 0,
+    reason: item.reason || '',
+    driverType: item.driverType || '',
+    budgetType: item.itemNature || item.budgetType || '',
+    approvedBy: item.approvedBy || '',
+    occursIn: item.occurrenceSummary || '',
+    spreadMethod: item.spreadMethod || '',
+    whenType: item.whenType || '',
+    singleMonth: item.singleMonth || '',
+    multipleMonths: Array.isArray(item.multipleMonths) ? item.multipleMonths : [],
+    occurrenceMonths: Array.isArray(item.occurrenceMonths) ? item.occurrenceMonths : [],
+    monthlyProjectionMap: normalizedProjectionMap,
+    specificDate: item.specificDate || '',
+    budgetFor: item.budgetFor || 'year',
+    year: item.year || '',
+    month: item.month || '',
+    isMonthlyOverride: Boolean(item.isMonthlyOverride) || item.budgetFor === 'month',
+    monthlyOverrideMonth: item.monthlyOverrideMonth || item.month || '',
+    monthlyOverrideValue:
+      Number(item.monthlyOverrideValue) ||
+      Number(item.monthlyAmount) ||
+      Number(item.budgetAmount) ||
+      0,
+    timestamp: item.timestamp || '',
+  };
+};
+
+const normalizeLedgerEntry = (docSnap) => {
+  const raw = unwrapRecord(docSnap.data());
+
+  return {
+    id: docSnap.id,
+    budgetCode: raw.budgetCode || raw.budget_code || raw.itemKey || raw.code || '',
+    entryType: normalizeText(raw.entryType || raw.type || raw.categoryType || raw.incomeExpense),
+    amount: getFirstNumericValue(raw, ['amount', 'value', 'total', 'incomeAmount', 'expenseAmount', 'netAmount']),
+    monthKey: raw.monthKey || raw.month_key || getMonthKeyFromDate(raw.date) || getMonthKeyFromDate(raw.timestamp),
+    date: raw.date || raw.timestamp || raw.createdAt || '',
+    raw,
+  };
+};
+
 const matchesBudgetType = (record, budgetType) => {
   const budgetKey = normalizeText(budgetType);
   const candidateValues = [
     record.itemType, record.category, record.categoryType, record.type,
     record.name, record.title, record.source, record.label,
     record.description, record.serviceType, record.recordType,
+    record.incomeType, record.expenseType,
   ].map(normalizeText).filter(Boolean);
+
   return candidateValues.some(
     (c) => c === budgetKey || c.includes(budgetKey) || budgetKey.includes(c)
   );
 };
 
-const getDriverTypeLabel = (item) => {
-  if (item.valueMethod === 'percentage' && item.percentageValue > 0)
-    return `${item.percentageValue}% increase from prior year`;
-  if (item.valueMethod === 'fixed-amount' && item.fixedAmountValue > 0)
-    return `+${formatCurrency(item.fixedAmountValue)} fixed from prior year`;
-  return item.driverType || 'Manual input';
+const matchesLedgerItem = (ledgerEntry, budgetItem) => {
+  const ledgerCode = normalizeText(ledgerEntry.budgetCode);
+  const itemCode = normalizeText(budgetItem.itemKey);
+
+  if (ledgerCode && itemCode) {
+    return ledgerCode === itemCode;
+  }
+
+  return matchesBudgetType(ledgerEntry.raw || {}, budgetItem.type);
 };
 
-const getIncomeActualForItem = (item, monthlySources) => {
-  const typeKey = normalizeText(item.type);
-  if (typeKey === 'sunday offering')
-    return monthlySources.serviceRecords.reduce((s, r) => s + getFirstNumericValue(r, ['offering']), 0);
-  if (typeKey === 'children offering')
-    return monthlySources.serviceRecords.reduce((s, r) => s + getFirstNumericValue(r, ['childrenOffering']), 0);
-  if (typeKey === 'tithes')
-    return monthlySources.serviceRecords.reduce((s, r) => s + getFirstNumericValue(r, ['tithe']), 0);
-  if (typeKey === 'special contributions')
-    return monthlySources.serviceRecords.reduce((s, r) => s + getFirstNumericValue(r, ['contributions']), 0);
-  return monthlySources.incomeRecords.reduce((sum, record) => {
-    if (!matchesBudgetType(record, item.type)) return sum;
-    return sum + getFirstNumericValue(record, ['amount', 'value', 'total', 'incomeAmount', 'earnedAmount', 'netAmount']);
+const occursInMonth = (item, monthName) => {
+  if (item.budgetFor === 'month') {
+    return item.month === monthName;
+  }
+
+  if (Array.isArray(item.occurrenceMonths) && item.occurrenceMonths.length > 0) {
+    return item.occurrenceMonths.includes(monthName);
+  }
+
+  if (item.whenType === 'full-year') return true;
+  if (item.whenType === 'single-month') return item.singleMonth === monthName;
+  if (item.whenType === 'multiple-months') return item.multipleMonths.includes(monthName);
+
+  if (item.whenType === 'specific-date' && item.specificDate) {
+    const date = parseDateValue(item.specificDate);
+    if (!date) return false;
+    return MONTHS[date.getMonth()] === monthName;
+  }
+
+  return false;
+};
+
+const deriveMonthlyProjection = (item, monthName) => {
+  if (item.monthlyProjectionMap && Object.prototype.hasOwnProperty.call(item.monthlyProjectionMap, monthName)) {
+    return Number(item.monthlyProjectionMap[monthName]) || 0;
+  }
+
+  const annualAmount = Number(item.annualAmount) || Number(item.proposedAmount) || 0;
+
+  if (!annualAmount) return 0;
+
+  if (item.whenType === 'full-year') {
+    return annualAmount / 12;
+  }
+
+  if (item.whenType === 'single-month') {
+    return item.singleMonth === monthName ? annualAmount : 0;
+  }
+
+  if (item.whenType === 'specific-date') {
+    const date = parseDateValue(item.specificDate);
+    if (!date) return 0;
+    return MONTHS[date.getMonth()] === monthName ? annualAmount : 0;
+  }
+
+  if (item.whenType === 'multiple-months') {
+    const months = Array.isArray(item.multipleMonths) ? item.multipleMonths : [];
+    if (!months.includes(monthName) || months.length === 0) return 0;
+    return annualAmount / months.length;
+  }
+
+  return 0;
+};
+
+const getLedgerActualForItem = (item, ledgerEntries) => {
+  return ledgerEntries.reduce((sum, entry) => {
+    if (!matchesLedgerItem(entry, item)) return sum;
+    return sum + (Number(entry.amount) || 0);
   }, 0);
 };
 
-const getExpenseActualForItem = (item, monthlySources) =>
-  monthlySources.expenseRecords.reduce((sum, record) => {
-    if (!matchesBudgetType(record, item.type)) return sum;
-    return sum + getFirstNumericValue(record, ['amount', 'value', 'total', 'expenseAmount', 'netAmount']);
-  }, 0);
+const groupByParentCategory = (items) => {
+  return items.reduce((acc, item) => {
+    const key = item.itemCategory || 'Uncategorized';
+    if (!acc[key]) acc[key] = [];
+    acc[key].push(item);
+    return acc;
+  }, {});
+};
 
-/* ─── Main Component ─── */
+const sortItems = (items) =>
+  [...items].sort((a, b) => {
+    const categoryCompare = String(a.itemCategory || '').localeCompare(String(b.itemCategory || ''));
+    if (categoryCompare !== 0) return categoryCompare;
+    return String(a.type || '').localeCompare(String(b.type || ''));
+  });
 
 const BudgetManagementTab = () => {
   const now = new Date();
 
   const [viewType, setViewType] = useState('yearly');
   const [budgetList, setBudgetList] = useState([]);
+  const [ledgerEntries, setLedgerEntries] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [transitioning, setTransitioning] = useState(false);
+  const [openMenuId, setOpenMenuId] = useState(null);
 
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth());
   const [selectedMonthYear, setSelectedMonthYear] = useState(now.getFullYear());
 
-  const [monthlySources, setMonthlySources] = useState({
-    incomeRecords: [], expenseRecords: [], serviceRecords: [],
-  });
+  useEffect(() => {
+    loadBudgetData();
+  }, [selectedYear, selectedMonth, selectedMonthYear, viewType]);
 
-  useEffect(() => { loadBudgetData(); }, [viewType, selectedYear, selectedMonth, selectedMonthYear]);
+  useEffect(() => {
+    const handler = () => setOpenMenuId(null);
+    document.addEventListener('click', handler);
+    return () => document.removeEventListener('click', handler);
+  }, []);
 
-  const normalizeBudgetItem = (docSnap) => {
-    const item = docSnap.data();
-    return {
-      id: docSnap.id,
-      categoryType: item.categoryType || 'expense',
-      type: item.customItemLabel || item.itemType || item.type || 'Untitled',
-      previousYearActual: Number(item.previousYearActual) || 0,
-      proposedAmount: Number(item.budgetAmount) || Number(item.proposedAmount) || 0,
-      driverType: item.driverType || 'Manual input',
-      valueMethod: item.valueMethod || 'manual',
-      percentageValue: Number(item.percentageValue) || 0,
-      fixedAmountValue: Number(item.fixedAmountValue) || 0,
-      budgetFor: item.budgetFor || 'year',
-      year: item.year || '',
-      month: item.month || '',
-      timestamp: item.timestamp || '',
-    };
+  const navigatePrev = () => {
+    setTransitioning(true);
+    setTimeout(() => {
+      if (viewType === 'yearly') {
+        setSelectedYear((y) => y - 1);
+      } else if (selectedMonth === 0) {
+        setSelectedMonth(11);
+        setSelectedMonthYear((y) => y - 1);
+      } else {
+        setSelectedMonth((m) => m - 1);
+      }
+      setTransitioning(false);
+    }, 150);
+  };
+
+  const navigateNext = () => {
+    setTransitioning(true);
+    setTimeout(() => {
+      if (viewType === 'yearly') {
+        setSelectedYear((y) => y + 1);
+      } else if (selectedMonth === 11) {
+        setSelectedMonth(0);
+        setSelectedMonthYear((y) => y + 1);
+      } else {
+        setSelectedMonth((m) => m + 1);
+      }
+      setTransitioning(false);
+    }, 150);
   };
 
   const loadBudgetData = async () => {
     setLoading(true);
     try {
-      const targetYear = viewType === 'yearly' ? String(selectedYear) : String(selectedMonthYear);
-      const [budgetSnapshot, incomeSnapshot, expenseSnapshot, serviceSnapshot] = await Promise.all([
+      const targetYear = String(viewType === 'yearly' ? selectedYear : selectedMonthYear);
+      const [budgetSnapshot, ledgerSnapshot] = await Promise.all([
         getDocs(query(collection(db, 'budget-items'), where('year', '==', targetYear))),
-        getDocs(collection(db, 'incomes')),
-        getDocs(collection(db, 'expenses')),
-        getDocs(collection(db, 'service-records')),
+        getDocs(collection(db, 'unified_ledger')),
       ]);
 
-      const annualBudgetItems = budgetSnapshot.docs
+      const normalizedBudgetItems = budgetSnapshot.docs
         .map(normalizeBudgetItem)
-        .filter((item) => item.budgetFor === 'year')
         .sort((a, b) => {
+          const categoryCompare = String(a.itemCategory || '').localeCompare(String(b.itemCategory || ''));
+          if (categoryCompare !== 0) return categoryCompare;
+
           const aT = a.timestamp ? new Date(a.timestamp).getTime() : 0;
           const bT = b.timestamp ? new Date(b.timestamp).getTime() : 0;
-          return bT - aT;
+          if (aT !== bT) return bT - aT;
+
+          return String(a.type || '').localeCompare(String(b.type || ''));
         });
 
-      const selectedMonthRecords = {
-        incomeRecords: incomeSnapshot.docs.map((d) => unwrapRecord(d.data()))
-          .filter((r) => isInSelectedMonth(r, selectedMonth, selectedMonthYear)),
-        expenseRecords: expenseSnapshot.docs.map((d) => unwrapRecord(d.data()))
-          .filter((r) => isInSelectedMonth(r, selectedMonth, selectedMonthYear)),
-        serviceRecords: serviceSnapshot.docs.map((d) => unwrapRecord(d.data()))
-          .filter((r) => isInSelectedMonth(r, selectedMonth, selectedMonthYear)),
-      };
+      const normalizedLedgerEntries = ledgerSnapshot.docs
+        .map(normalizeLedgerEntry)
+        .filter((entry) => isLedgerInSelectedMonth(entry, selectedMonth, selectedMonthYear));
 
-      setBudgetList(annualBudgetItems);
-      setMonthlySources(selectedMonthRecords);
+      setBudgetList(normalizedBudgetItems);
+      setLedgerEntries(normalizedLedgerEntries);
     } catch (error) {
       console.error('Error loading budget data:', error);
       setBudgetList([]);
-      setMonthlySources({ incomeRecords: [], expenseRecords: [], serviceRecords: [] });
+      setLedgerEntries([]);
     } finally {
       setLoading(false);
     }
@@ -201,127 +388,211 @@ const BudgetManagementTab = () => {
     setTimeout(() => { document.title = original; }, 1000);
   };
 
-  /* ── Derived data ── */
-  const incomeItems  = useMemo(() => budgetList.filter((i) => i.categoryType === 'income'),  [budgetList]);
-  const expenseItems = useMemo(() => budgetList.filter((i) => i.categoryType === 'expense'), [budgetList]);
-  const totalIncome   = useMemo(() => incomeItems.reduce((s, i) => s + (i.proposedAmount || 0), 0),  [incomeItems]);
-  const totalExpense  = useMemo(() => expenseItems.reduce((s, i) => s + (i.proposedAmount || 0), 0), [expenseItems]);
+  const selectedMonthName = MONTHS[selectedMonth];
+
+  const yearlyBudgetItems = useMemo(
+    () => budgetList.filter((item) => item.budgetFor === 'year'),
+    [budgetList]
+  );
+
+  const monthlyOverrideItems = useMemo(
+    () =>
+      budgetList.filter(
+        (item) =>
+          item.budgetFor === 'month' &&
+          item.year === String(selectedMonthYear) &&
+          item.month === selectedMonthName
+      ),
+    [budgetList, selectedMonthName, selectedMonthYear]
+  );
+
+  const incomeItems = useMemo(
+    () => sortItems(yearlyBudgetItems.filter((i) => i.categoryType === 'income')),
+    [yearlyBudgetItems]
+  );
+
+  const expenseItems = useMemo(
+    () => sortItems(yearlyBudgetItems.filter((i) => i.categoryType === 'expense')),
+    [yearlyBudgetItems]
+  );
+
+  const totalIncome = useMemo(
+    () => incomeItems.reduce((s, i) => s + (i.proposedAmount || 0), 0),
+    [incomeItems]
+  );
+
+  const totalExpense = useMemo(
+    () => expenseItems.reduce((s, i) => s + (i.proposedAmount || 0), 0),
+    [expenseItems]
+  );
+
   const projectedSurplus = totalIncome - totalExpense;
 
-  const monthlyIncomeRows = useMemo(() => incomeItems.map((item) => {
-    const projection = item.proposedAmount / 12;
-    const actual = getIncomeActualForItem(item, monthlySources);
-    return { ...item, projection, actual, variance: actual - projection };
-  }), [incomeItems, monthlySources]);
+  const buildMonthlyRows = (categoryType) => {
+    const applicableYearItems = yearlyBudgetItems.filter(
+      (item) =>
+        item.categoryType === categoryType &&
+        occursInMonth(item, selectedMonthName)
+    );
 
-  const monthlyExpenseRows = useMemo(() => expenseItems.map((item) => {
-    const projection = item.proposedAmount / 12;
-    const actual = getExpenseActualForItem(item, monthlySources);
-    return { ...item, projection, actual, variance: projection - actual };
-  }), [expenseItems, monthlySources]);
+    const applicableOverrideItems = monthlyOverrideItems.filter(
+      (item) => item.categoryType === categoryType
+    );
 
-  const monthlyProjectionTotal = useMemo(() => monthlyIncomeRows.reduce((s, i) => s + i.projection, 0), [monthlyIncomeRows]);
-  const monthlyEarningsTotal   = useMemo(() => monthlyIncomeRows.reduce((s, i) => s + i.actual, 0),     [monthlyIncomeRows]);
-  const monthlyVarianceTotal   = monthlyEarningsTotal - monthlyProjectionTotal;
+    const rowsByKey = new Map();
 
-  const actualYear   = selectedYear - 1;
+    applicableYearItems.forEach((item) => {
+      const projection = deriveMonthlyProjection(item, selectedMonthName);
+      const actual = getLedgerActualForItem(item, ledgerEntries);
+      rowsByKey.set(item.itemKey || item.id, {
+        ...item,
+        projection,
+        actual,
+        variance: categoryType === 'income' ? actual - projection : projection - actual,
+      });
+    });
+
+    applicableOverrideItems.forEach((override) => {
+      const key = override.itemKey || override.id;
+      const actual = getLedgerActualForItem(override, ledgerEntries);
+      const projection = Number(override.monthlyOverrideValue) || Number(override.monthlyAmount) || Number(override.budgetAmount) || 0;
+      const existing = rowsByKey.get(key);
+
+      rowsByKey.set(key, {
+        ...(existing || override),
+        ...override,
+        projection,
+        actual,
+        variance: categoryType === 'income' ? actual - projection : projection - actual,
+      });
+    });
+
+    return sortItems(Array.from(rowsByKey.values()));
+  };
+
+  const monthlyIncomeRows = useMemo(
+    () => buildMonthlyRows('income'),
+    [yearlyBudgetItems, monthlyOverrideItems, ledgerEntries, selectedMonthName]
+  );
+
+  const monthlyExpenseRows = useMemo(
+    () => buildMonthlyRows('expense'),
+    [yearlyBudgetItems, monthlyOverrideItems, ledgerEntries, selectedMonthName]
+  );
+
+  const monthlyProjectionTotal = useMemo(
+    () => monthlyIncomeRows.reduce((s, i) => s + i.projection, 0),
+    [monthlyIncomeRows]
+  );
+
+  const monthlyEarningsTotal = useMemo(
+    () => monthlyIncomeRows.reduce((s, i) => s + i.actual, 0),
+    [monthlyIncomeRows]
+  );
+
+  const monthlyVarianceTotal = monthlyEarningsTotal - monthlyProjectionTotal;
+
+  const actualYear = selectedYear - 1;
   const proposedYear = selectedYear;
-
   const monthLabel = new Date(selectedMonthYear, selectedMonth).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
-  const [openMenuId, setOpenMenuId] = useState(null);
-
-  // Close menu on outside click
-  useEffect(() => {
-    const handler = () => setOpenMenuId(null);
-    document.addEventListener('click', handler);
-    return () => document.removeEventListener('click', handler);
-  }, []);
-
-  /* ─── Render helpers ─── */
+  const thCls = 'px-4 py-2.5 font-semibold border-r border-slate-200 last:border-r-0 bg-slate-50 text-slate-500 text-[11px] uppercase tracking-wider';
+  const tdCls = 'px-4 py-3 border-r border-slate-100 last:border-r-0 align-top text-sm';
 
   const YearlyTable = ({ items, title, accent }) => {
     const isIncome = accent === 'income';
-    const headerBg   = isIncome ? 'bg-[#1C5181]' : 'bg-[#7f1d1d]';
-    const amountCls  = isIncome ? 'text-[#166534]' : 'text-[#991b1b]';
-    const footerBg   = isIncome ? 'bg-slate-50 border-slate-200' : 'bg-rose-50 border-rose-200';
+    const headerBg = isIncome ? 'bg-[#1C5181]' : 'bg-[#7f1d1d]';
+    const amountCls = isIncome ? 'text-[#166534]' : 'text-[#991b1b]';
+    const footerBg = isIncome ? 'bg-[#f0f4f9] border-[#c8d9ec]' : 'bg-rose-50 border-rose-200';
     const footerText = isIncome ? 'text-[#1C5181]' : 'text-[#7f1d1d]';
     const total = items.reduce((s, i) => s + (i.proposedAmount || 0), 0);
-
-    const thCls = 'px-4 py-2.5 font-semibold border-r border-border last:border-r-0';
-    const tdCls = 'px-4 py-3 border-r border-border/50 last:border-r-0';
+    const groupedItems = groupByParentCategory(items);
 
     return (
-      <div className="rounded-xl border border-border overflow-hidden bg-card shadow-sm budget-table-card">
+      <div className="rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm budget-table-card">
         <div className={`${headerBg} text-white px-5 py-3.5 flex items-center gap-2`}>
           <h3 className="text-sm font-semibold tracking-wide">{title}</h3>
           <span className="ml-auto text-xs font-normal opacity-70">{items.length} {items.length === 1 ? 'item' : 'items'}</span>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm" style={{ tableLayout: 'fixed' }}>
+          <table className="w-full text-sm min-w-[1100px]" style={{ tableLayout: 'fixed' }}>
             <colgroup>
-              <col style={{ width: '22%' }} />
-              <col style={{ width: '16%' }} />
-              <col style={{ width: '16%' }} />
-              <col style={{ width: '34%' }} />
-              <col style={{ width: '12%' }} />
+              <col style={{ width: '18%' }} />
+              <col style={{ width: '13%' }} />
+              <col style={{ width: '13%' }} />
+              <col style={{ width: '18%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '8%' }} />
             </colgroup>
             <thead>
-              <tr className="bg-slate-50 text-slate-500 text-[11px] uppercase tracking-wider border-b border-border">
-                <th className={`${thCls} text-left`}>Category</th>
+              <tr className="border-b border-slate-200">
+                <th className={`${thCls} text-left`}>Budget Item</th>
                 <th className={`${thCls} text-center`}>{actualYear} Actual</th>
                 <th className={`${thCls} text-center`}>{proposedYear} Proposed</th>
-                <th className={`${thCls} text-left`}>Driver / Basis</th>
-                <th className={`${thCls} text-center no-print`}>Action</th>
+                <th className={`${thCls} text-left`}>Driver / Reason</th>
+                <th className={`${thCls} text-left`}>Budget Type</th>
+                <th className={`${thCls} text-left`}>Approved By</th>
+                <th className={`${thCls} text-left`}>Occurs In</th>
+                <th className={`${thCls} text-left no-print`}>Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border/40">
-              {items.map((item, idx) => (
-                <tr key={item.id} className={`budget-row transition-colors hover:bg-slate-50/80 ${idx % 2 === 1 ? 'bg-slate-50/30' : ''}`}>
-                  <td className={`${tdCls} font-medium text-foreground`}>{item.type}</td>
-                  <td className={`${tdCls} text-center text-slate-500 tabular-nums`}>{formatCurrency(item.previousYearActual)}</td>
-                  <td className={`${tdCls} text-center font-semibold tabular-nums ${amountCls}`}>{formatCurrency(item.proposedAmount)}</td>
-                  <td className={`${tdCls} text-slate-400 text-xs leading-relaxed`}>{getDriverTypeLabel(item)}</td>
-                  <td className={`${tdCls} no-print`}>
-                    <div className="flex items-center justify-center gap-1">
-                      {/* Three-dot menu */}
-                      <div className="relative">
-                        <button
-                          onClick={(e) => { e.stopPropagation(); setOpenMenuId(openMenuId === item.id + '-menu' ? null : item.id + '-menu'); }}
-                          className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded transition-colors"
-                          title="More options"
-                        >
-                          <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
-                            <circle cx="4" cy="10" r="1.5"/><circle cx="10" cy="10" r="1.5"/><circle cx="16" cy="10" r="1.5"/>
-                          </svg>
-                        </button>
-                        {openMenuId === item.id + '-menu' && (
-                          <div className="absolute right-0 top-7 z-50 bg-white border border-border rounded-lg shadow-lg py-1 min-w-[150px]">
+            <tbody className="divide-y divide-slate-100">
+              {Object.entries(groupedItems).map(([parentCategory, categoryItems]) => (
+                <FragmentSection
+                  key={parentCategory}
+                  categoryLabel={parentCategory}
+                  colSpan={8}
+                  rows={categoryItems.map((item, idx) => (
+                    <tr key={item.id} className={`budget-row transition-colors hover:bg-blue-50/30 ${idx % 2 === 1 ? 'bg-slate-50/40' : 'bg-white'}`}>
+                      <td className={`${tdCls} font-medium text-slate-800`}>{item.type}</td>
+                      <td className={`${tdCls} text-center text-slate-500 tabular-nums`}>{formatCurrency(item.previousYearActual)}</td>
+                      <td className={`${tdCls} text-center font-semibold tabular-nums ${amountCls}`}>{formatCurrency(item.proposedAmount)}</td>
+                      <td className={`${tdCls} text-slate-500 text-xs leading-relaxed`}>{getReasonLabel(item)}</td>
+                      <td className={`${tdCls} text-slate-500 text-xs`}>{item.budgetType ? toTitleCase(item.budgetType) : '—'}</td>
+                      <td className={`${tdCls} text-slate-500 text-xs`}>{item.approvedBy || '—'}</td>
+                      <td className={`${tdCls} text-slate-500 text-xs`}>{getOccursInLabel(item)}</td>
+                      <td className={`${tdCls} no-print`}>
+                        <div className="flex items-center justify-center gap-1">
+                          <div className="relative">
                             <button
-                              onClick={() => { setOpenMenuId(null); alert('Add sub-category for: ' + item.type); }}
-                              className="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 transition-colors"
+                              onClick={(e) => { e.stopPropagation(); setOpenMenuId(openMenuId === item.id + '-menu' ? null : item.id + '-menu'); }}
+                              className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded transition-colors"
+                              title="More options"
                             >
-                              + Add Sub-category
+                              <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
+                                <circle cx="4" cy="10" r="1.5"/><circle cx="10" cy="10" r="1.5"/><circle cx="16" cy="10" r="1.5"/>
+                              </svg>
                             </button>
+                            {openMenuId === item.id + '-menu' && (
+                              <div className="absolute right-0 top-7 z-50 bg-white border border-slate-200 rounded-lg shadow-lg py-1 min-w-[150px]">
+                                <button
+                                  onClick={() => { setOpenMenuId(null); alert('Add sub-category for: ' + item.type); }}
+                                  className="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 transition-colors"
+                                >
+                                  + Add Sub-category
+                                </button>
+                              </div>
+                            )}
                           </div>
-                        )}
-                      </div>
-                      {/* Delete */}
-                      <button
-                        onClick={() => handleDeleteItem(item.id)}
-                        className="p-1 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded transition-colors"
-                        title="Delete"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
+                          <button
+                            onClick={() => handleDeleteItem(item.id)}
+                            className="p-1 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded transition-colors"
+                            title="Delete"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                />
               ))}
             </tbody>
           </table>
         </div>
-        <div className={`px-4 py-3 border-t-2 ${footerBg}`}>
+        <div className={`px-5 py-3.5 border-t-2 ${footerBg}`}>
           <div className="flex justify-between items-center">
             <p className={`font-semibold text-sm ${footerText}`}>Total {isIncome ? 'Income' : 'Expenses'}</p>
             <p className={`text-sm font-bold tabular-nums ${footerText}`}>{formatCurrency(total)}</p>
@@ -333,94 +604,99 @@ const BudgetManagementTab = () => {
 
   const MonthlyTable = ({ rows, title, actualLabel, accent }) => {
     const isIncome = accent === 'income';
-    const headerBg   = isIncome ? 'bg-[#1C5181]' : 'bg-[#7f1d1d]';
-    const footerBg   = isIncome ? 'bg-slate-50 border-slate-200' : 'bg-rose-50 border-rose-200';
+    const headerBg = isIncome ? 'bg-[#1C5181]' : 'bg-[#7f1d1d]';
+    const footerBg = isIncome ? 'bg-[#f0f4f9] border-[#c8d9ec]' : 'bg-rose-50 border-rose-200';
     const footerText = isIncome ? 'text-[#1C5181]' : 'text-[#7f1d1d]';
-    const projTotal   = rows.reduce((s, r) => s + r.projection, 0);
+    const projTotal = rows.reduce((s, r) => s + r.projection, 0);
     const actualTotal = rows.reduce((s, r) => s + r.actual, 0);
-    const varTotal    = isIncome ? actualTotal - projTotal : projTotal - actualTotal;
-
-    const thCls = 'px-4 py-2.5 font-semibold border-r border-border last:border-r-0';
-    const tdCls = 'px-4 py-3 border-r border-border/50 last:border-r-0';
+    const varTotal = isIncome ? actualTotal - projTotal : projTotal - actualTotal;
+    const groupedRows = groupByParentCategory(rows);
 
     return (
-      <div className="rounded-xl border border-border overflow-hidden bg-card shadow-sm budget-table-card">
+      <div className="rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm budget-table-card">
         <div className={`${headerBg} text-white px-5 py-3.5 flex items-center gap-2`}>
           <h3 className="text-sm font-semibold tracking-wide">{title}</h3>
           <span className="ml-auto text-xs font-normal opacity-70">{rows.length} {rows.length === 1 ? 'item' : 'items'}</span>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm" style={{ tableLayout: 'fixed' }}>
+          <table className="w-full text-sm min-w-[800px]" style={{ tableLayout: 'fixed' }}>
             <colgroup>
-              <col style={{ width: '22%' }} />
-              <col style={{ width: '18%' }} />
-              <col style={{ width: '18%' }} />
-              <col style={{ width: '30%' }} />
+              <col style={{ width: '28%' }} />
+              <col style={{ width: '20%' }} />
+              <col style={{ width: '20%' }} />
+              <col style={{ width: '20%' }} />
               <col style={{ width: '12%' }} />
             </colgroup>
             <thead>
-              <tr className="bg-slate-50 text-slate-500 text-[11px] uppercase tracking-wider border-b border-border">
-                <th className={`${thCls} text-left`}>Category</th>
+              <tr className="border-b border-slate-200">
+                <th className={`${thCls} text-left`}>Budget Item</th>
                 <th className={`${thCls} text-center`}>Projection</th>
                 <th className={`${thCls} text-center`}>{actualLabel}</th>
                 <th className={`${thCls} text-center`}>Variance</th>
                 <th className={`${thCls} text-center no-print`}>Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border/40">
-              {rows.map((item, idx) => {
-                const surplus = item.variance >= 0;
-                return (
-                  <tr key={item.id} className={`budget-row transition-colors hover:bg-slate-50/80 ${idx % 2 === 1 ? 'bg-slate-50/30' : ''}`}>
-                    <td className={`${tdCls} font-medium text-foreground`}>{item.type}</td>
-                    <td className={`${tdCls} text-center text-slate-500 tabular-nums`}>{formatCurrency(item.projection)}</td>
-                    <td className={`${tdCls} text-center text-slate-500 tabular-nums`}>{formatCurrency(item.actual)}</td>
-                    <td className={`${tdCls} text-center`}>
-                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold tabular-nums ${
-                        surplus ? 'bg-green-50 text-[#166534]' : 'bg-red-50 text-[#991b1b]'
-                      }`}>
-                        {surplus ? '▲' : '▼'} {formatCurrency(Math.abs(item.variance))}
-                      </span>
-                    </td>
-                    <td className={`${tdCls} no-print`}>
-                      <div className="flex items-center justify-center gap-1">
-                        <div className="relative">
-                          <button
-                            onClick={(e) => { e.stopPropagation(); setOpenMenuId(openMenuId === item.id + '-menu' ? null : item.id + '-menu'); }}
-                            className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded transition-colors"
-                            title="More options"
-                          >
-                            <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
-                              <circle cx="4" cy="10" r="1.5"/><circle cx="10" cy="10" r="1.5"/><circle cx="16" cy="10" r="1.5"/>
-                            </svg>
-                          </button>
-                          {openMenuId === item.id + '-menu' && (
-                            <div className="absolute right-0 top-7 z-50 bg-white border border-border rounded-lg shadow-lg py-1 min-w-[150px]">
+            <tbody className="divide-y divide-slate-100">
+              {Object.entries(groupedRows).map(([parentCategory, categoryItems]) => (
+                <FragmentSection
+                  key={parentCategory}
+                  categoryLabel={parentCategory}
+                  colSpan={5}
+                  rows={categoryItems.map((item, idx) => {
+                    const surplus = item.variance >= 0;
+                    return (
+                      <tr key={item.id} className={`budget-row transition-colors hover:bg-blue-50/30 ${idx % 2 === 1 ? 'bg-slate-50/40' : 'bg-white'}`}>
+                        <td className={`${tdCls} font-medium text-slate-800`}>{item.type}</td>
+                        <td className={`${tdCls} text-center text-slate-500 tabular-nums`}>{formatCurrency(item.projection)}</td>
+                        <td className={`${tdCls} text-center text-slate-500 tabular-nums`}>{formatCurrency(item.actual)}</td>
+                        <td className={`${tdCls} text-center`}>
+                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold tabular-nums ${
+                            surplus ? 'bg-green-50 text-[#166534]' : 'bg-red-50 text-[#991b1b]'
+                          }`}>
+                            {surplus ? '▲' : '▼'} {formatCurrency(Math.abs(item.variance))}
+                          </span>
+                        </td>
+                        <td className={`${tdCls} no-print`}>
+                          <div className="flex items-center justify-center gap-1">
+                            <div className="relative">
                               <button
-                                onClick={() => { setOpenMenuId(null); alert('Add sub-category for: ' + item.type); }}
-                                className="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 transition-colors"
+                                onClick={(e) => { e.stopPropagation(); setOpenMenuId(openMenuId === item.id + '-menu' ? null : item.id + '-menu'); }}
+                                className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded transition-colors"
+                                title="More options"
                               >
-                                + Add Sub-category
+                                <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
+                                  <circle cx="4" cy="10" r="1.5"/><circle cx="10" cy="10" r="1.5"/><circle cx="16" cy="10" r="1.5"/>
+                                </svg>
                               </button>
+                              {openMenuId === item.id + '-menu' && (
+                                <div className="absolute right-0 top-7 z-50 bg-white border border-slate-200 rounded-lg shadow-lg py-1 min-w-[150px]">
+                                  <button
+                                    onClick={() => { setOpenMenuId(null); alert('Add sub-category for: ' + item.type); }}
+                                    className="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 transition-colors"
+                                  >
+                                    + Add Sub-category
+                                  </button>
+                                </div>
+                              )}
                             </div>
-                          )}
-                        </div>
-                        <button
-                          onClick={() => handleDeleteItem(item.id)}
-                          className="p-1 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded transition-colors"
-                          title="Delete"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+                            <button
+                              onClick={() => handleDeleteItem(item.id)}
+                              className="p-1 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded transition-colors"
+                              title="Delete"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                />
+              ))}
             </tbody>
           </table>
         </div>
-        <div className={`px-4 py-3 border-t-2 ${footerBg}`}>
+        <div className={`px-5 py-3.5 border-t-2 ${footerBg}`}>
           <div className="flex justify-between items-center flex-wrap gap-2">
             <p className={`font-semibold text-sm ${footerText}`}>Total</p>
             <div className="flex gap-5 text-sm">
@@ -436,16 +712,14 @@ const BudgetManagementTab = () => {
     );
   };
 
-  /* ─── Loading ─── */
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-24 text-muted-foreground text-sm">
+      <div className="flex items-center justify-center py-24 text-slate-400 text-sm">
         Loading budget…
       </div>
     );
   }
 
-  /* ─── Stat cards config ─── */
   const yearlyStatCards = [
     {
       label: 'Total Income Budget',
@@ -496,11 +770,18 @@ const BudgetManagementTab = () => {
 
   const statCards = viewType === 'yearly' ? yearlyStatCards : monthlyStatCards;
 
-  /* ─── JSX ─── */
   return (
     <>
       <style>{`
         @page { size: auto; margin: 12mm; }
+
+        .date-label {
+          transition: opacity 150ms ease, transform 150ms ease;
+        }
+        .date-label.transitioning {
+          opacity: 0;
+          transform: translateY(4px);
+        }
 
         @media print {
           html, body {
@@ -573,14 +854,12 @@ const BudgetManagementTab = () => {
       `}</style>
 
       <div className="budget-print-root space-y-6 p-1">
-
-        {/* ── Page Header ── */}
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
           <div>
             <h2 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">
               Budget Management
             </h2>
-            <p className="text-muted-foreground mt-1 text-sm">
+            <p className="text-slate-500 mt-1 text-sm">
               {viewType === 'yearly'
                 ? `${selectedYear} Annual Budget — income and expense projections`
                 : `${monthLabel} — monthly performance vs projection`}
@@ -595,18 +874,16 @@ const BudgetManagementTab = () => {
           </button>
         </div>
 
-        {/* ── View Toggle + Navigator ── */}
         <div className="no-print flex flex-col sm:flex-row sm:items-center gap-3">
-          {/* Toggle pills */}
-          <div className="inline-flex rounded-lg border border-border bg-muted p-1 gap-1">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-1 gap-1">
             {['yearly', 'monthly'].map((v) => (
               <button
                 key={v}
                 onClick={() => setViewType(v)}
-                className={`px-4 py-1.5 rounded-md text-sm font-semibold transition-colors capitalize ${
+                className={`px-4 py-1.5 rounded-md text-sm font-semibold transition-all duration-200 capitalize ${
                   viewType === v
                     ? 'bg-[#1C5181] text-white shadow-sm'
-                    : 'text-foreground hover:bg-background'
+                    : 'text-slate-600 hover:bg-white'
                 }`}
               >
                 {v === 'yearly' ? 'Yearly View' : 'Monthly View'}
@@ -614,60 +891,41 @@ const BudgetManagementTab = () => {
             ))}
           </div>
 
-          {/* Navigator */}
           <div className="inline-flex items-center gap-2">
             <button
-              onClick={() => {
-                if (viewType === 'yearly') {
-                  setSelectedYear((y) => y - 1);
-                } else if (selectedMonth === 0) {
-                  setSelectedMonth(11); setSelectedMonthYear((y) => y - 1);
-                } else {
-                  setSelectedMonth((m) => m - 1);
-                }
-              }}
-              className="px-3 py-1.5 rounded-lg border border-border text-sm font-medium text-foreground hover:bg-muted transition-colors"
+              onClick={navigatePrev}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 active:scale-95 transition-all duration-150"
             >
               ← Prev
             </button>
-            <span className="text-sm font-bold text-foreground min-w-[120px] text-center">
+            <span className={`date-label text-sm font-bold text-foreground min-w-[130px] text-center${transitioning ? ' transitioning' : ''}`}>
               {viewType === 'yearly' ? selectedYear : monthLabel}
             </span>
             <button
-              onClick={() => {
-                if (viewType === 'yearly') {
-                  setSelectedYear((y) => y + 1);
-                } else if (selectedMonth === 11) {
-                  setSelectedMonth(0); setSelectedMonthYear((y) => y + 1);
-                } else {
-                  setSelectedMonth((m) => m + 1);
-                }
-              }}
-              className="px-3 py-1.5 rounded-lg border border-border text-sm font-medium text-foreground hover:bg-muted transition-colors"
+              onClick={navigateNext}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 active:scale-95 transition-all duration-150"
             >
               Next →
             </button>
           </div>
         </div>
 
-        {/* ── Stat Cards ── */}
         <div className="budget-stat-grid budget-keep grid grid-cols-1 sm:grid-cols-3 gap-4">
           {statCards.map(({ label, value, icon, cls, note }) => (
-            <div key={label} className="bg-card rounded-xl border border-border p-5 shadow-sm">
-              <div className="flex items-center gap-2 text-muted-foreground mb-2">
+            <div key={label} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+              <div className="flex items-center gap-2 text-slate-400 mb-2">
                 {icon}
                 <p className="text-[10px] font-semibold uppercase tracking-wider">{label}</p>
               </div>
               <p className={`text-2xl font-bold ${cls}`}>{value}</p>
-              <p className="text-[10px] text-muted-foreground mt-1.5 leading-snug">{note}</p>
+              <p className="text-[10px] text-slate-400 mt-1.5 leading-snug">{note}</p>
             </div>
           ))}
         </div>
 
-        {/* ── Tables ── */}
         {budgetList.length === 0 ? (
-          <div className="text-center py-16 bg-card rounded-xl border-2 border-dashed border-border">
-            <p className="text-muted-foreground text-sm">
+          <div className="text-center py-16 bg-white rounded-xl border-2 border-dashed border-slate-200">
+            <p className="text-slate-400 text-sm">
               No budget items found. Go to New Entries to create budget items.
             </p>
           </div>
@@ -688,7 +946,7 @@ const BudgetManagementTab = () => {
                   <MonthlyTable
                     rows={monthlyIncomeRows}
                     title="Monthly Income Performance"
-                    actualLabel="Earnings"
+                    actualLabel="Actual"
                     accent="income"
                   />
                 )}
@@ -705,6 +963,19 @@ const BudgetManagementTab = () => {
           </div>
         )}
       </div>
+    </>
+  );
+};
+
+const FragmentSection = ({ categoryLabel, colSpan, rows }) => {
+  return (
+    <>
+      <tr className="bg-slate-100 border-t border-b border-slate-200">
+        <td colSpan={colSpan} className="px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+          {categoryLabel}
+        </td>
+      </tr>
+      {rows}
     </>
   );
 };
