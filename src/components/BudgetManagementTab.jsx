@@ -70,6 +70,17 @@ const getLedgerMonthKey = (record) =>
 const isLedgerInSelectedMonth = (record, monthIndex, year) =>
   getLedgerMonthKey(record) === getMonthKeyFromParts(year, monthIndex);
 
+const isLedgerInSelectedYear = (record, year) => {
+  const monthKey = getLedgerMonthKey(record);
+  if (monthKey) {
+    return String(monthKey).startsWith(`${year}-`);
+  }
+
+  const parsedDate = parseDateValue(record.date);
+  if (!parsedDate) return false;
+  return parsedDate.getFullYear() === Number(year);
+};
+
 const toTitleCase = (value) =>
   String(value || '')
     .split('-')
@@ -89,18 +100,6 @@ const getOccursInLabel = (item) => {
       : 'Selected months';
   }
   if (item.whenType === 'specific-date') return item.specificDate || 'Particular date';
-  return '—';
-};
-
-const getSpreadMethodLabel = (item) => {
-  if (item.spreadMethod === 'evenly') return 'Spread evenly';
-  if (item.spreadMethod === 'custom-values') return 'Custom values';
-  if (item.spreadMethod === 'monthly-override') return 'Monthly override';
-  if (item.spreadMethod) return item.spreadMethod;
-  if (item.whenType === 'full-year') return 'Spread across 12 months';
-  if (item.whenType === 'single-month') return 'Single month';
-  if (item.whenType === 'multiple-months') return 'Selected months';
-  if (item.whenType === 'specific-date') return 'One-time';
   return '—';
 };
 
@@ -340,7 +339,8 @@ const BudgetManagementTab = () => {
 
   const [viewType, setViewType] = useState('yearly');
   const [budgetList, setBudgetList] = useState([]);
-  const [ledgerEntries, setLedgerEntries] = useState([]);
+  const [yearLedgerEntries, setYearLedgerEntries] = useState([]);
+  const [monthLedgerEntries, setMonthLedgerEntries] = useState([]);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [displayMotionKey, setDisplayMotionKey] = useState(0);
@@ -406,12 +406,19 @@ const BudgetManagementTab = () => {
           return String(a.type || '').localeCompare(String(b.type || ''));
         });
 
-      const normalizedLedgerEntries = ledgerSnapshot.docs
-        .map(normalizeLedgerEntry)
-        .filter((entry) => isLedgerInSelectedMonth(entry, selectedMonth, selectedMonthYear));
+      const normalizedAllLedgerEntries = ledgerSnapshot.docs.map(normalizeLedgerEntry);
+
+      const normalizedYearLedgerEntries = normalizedAllLedgerEntries.filter((entry) =>
+        isLedgerInSelectedYear(entry, targetYear)
+      );
+
+      const normalizedMonthLedgerEntries = normalizedAllLedgerEntries.filter((entry) =>
+        isLedgerInSelectedMonth(entry, selectedMonth, selectedMonthYear)
+      );
 
       setBudgetList(normalizedBudgetItems);
-      setLedgerEntries(normalizedLedgerEntries);
+      setYearLedgerEntries(normalizedYearLedgerEntries);
+      setMonthLedgerEntries(normalizedMonthLedgerEntries);
       setHasLoadedOnce(true);
     } catch (error) {
       console.error('Error loading budget data:', error);
@@ -483,14 +490,32 @@ const BudgetManagementTab = () => {
     [yearlyBudgetItems]
   );
 
+  const yearlyIncomeRows = useMemo(
+    () =>
+      incomeItems.map((item) => ({
+        ...item,
+        actualYtd: getLedgerActualForItem(item, yearLedgerEntries),
+      })),
+    [incomeItems, yearLedgerEntries]
+  );
+
+  const yearlyExpenseRows = useMemo(
+    () =>
+      expenseItems.map((item) => ({
+        ...item,
+        actualYtd: getLedgerActualForItem(item, yearLedgerEntries),
+      })),
+    [expenseItems, yearLedgerEntries]
+  );
+
   const totalIncome = useMemo(
-    () => incomeItems.reduce((s, i) => s + (i.proposedAmount || 0), 0),
-    [incomeItems]
+    () => yearlyIncomeRows.reduce((s, i) => s + (i.proposedAmount || 0), 0),
+    [yearlyIncomeRows]
   );
 
   const totalExpense = useMemo(
-    () => expenseItems.reduce((s, i) => s + (i.proposedAmount || 0), 0),
-    [expenseItems]
+    () => yearlyExpenseRows.reduce((s, i) => s + (i.proposedAmount || 0), 0),
+    [yearlyExpenseRows]
   );
 
   const projectedSurplus = totalIncome - totalExpense;
@@ -510,7 +535,7 @@ const BudgetManagementTab = () => {
 
     applicableYearItems.forEach((item) => {
       const projection = deriveMonthlyProjection(item, selectedMonthName);
-      const actual = getLedgerActualForItem(item, ledgerEntries);
+      const actual = getLedgerActualForItem(item, monthLedgerEntries);
       rowsByKey.set(item.itemKey || item.id, {
         ...item,
         projection,
@@ -521,7 +546,7 @@ const BudgetManagementTab = () => {
 
     applicableOverrideItems.forEach((override) => {
       const key = override.itemKey || override.id;
-      const actual = getLedgerActualForItem(override, ledgerEntries);
+      const actual = getLedgerActualForItem(override, monthLedgerEntries);
       const projection = Number(override.monthlyOverrideValue) || Number(override.monthlyAmount) || Number(override.budgetAmount) || 0;
       const existing = rowsByKey.get(key);
 
@@ -539,12 +564,12 @@ const BudgetManagementTab = () => {
 
   const monthlyIncomeRows = useMemo(
     () => buildMonthlyRows('income'),
-    [yearlyBudgetItems, monthlyOverrideItems, ledgerEntries, selectedMonthName]
+    [yearlyBudgetItems, monthlyOverrideItems, monthLedgerEntries, selectedMonthName]
   );
 
   const monthlyExpenseRows = useMemo(
     () => buildMonthlyRows('expense'),
-    [yearlyBudgetItems, monthlyOverrideItems, ledgerEntries, selectedMonthName]
+    [yearlyBudgetItems, monthlyOverrideItems, monthLedgerEntries, selectedMonthName]
   );
 
   const monthlyProjectionTotal = useMemo(
@@ -570,9 +595,11 @@ const BudgetManagementTab = () => {
     const isIncome = accent === 'income';
     const headerBg = isIncome ? 'bg-[#1C5181]' : 'bg-[#7f1d1d]';
     const amountCls = isIncome ? 'text-[#166534]' : 'text-[#991b1b]';
+    const actualCls = isIncome ? 'text-[#1C5181]' : 'text-[#7f1d1d]';
     const footerBg = isIncome ? 'bg-[#f0f4f9] border-[#c8d9ec]' : 'bg-rose-50 border-rose-200';
     const footerText = isIncome ? 'text-[#1C5181]' : 'text-[#7f1d1d]';
-    const total = items.reduce((s, i) => s + (i.proposedAmount || 0), 0);
+    const totalProjected = items.reduce((s, i) => s + (i.proposedAmount || 0), 0);
+    const totalActual = items.reduce((s, i) => s + (i.actualYtd || 0), 0);
     const groupedItems = groupByParentCategory(items);
 
     return (
@@ -584,22 +611,24 @@ const BudgetManagementTab = () => {
           </span>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm min-w-[1100px]" style={{ tableLayout: 'fixed' }}>
+          <table className="w-full text-sm min-w-[1220px]" style={{ tableLayout: 'fixed' }}>
             <colgroup>
-              <col style={{ width: '18%' }} />
-              <col style={{ width: '13%' }} />
-              <col style={{ width: '13%' }} />
-              <col style={{ width: '18%' }} />
-              <col style={{ width: '10%' }} />
+              <col style={{ width: '16%' }} />
+              <col style={{ width: '11%' }} />
+              <col style={{ width: '11%' }} />
+              <col style={{ width: '11%' }} />
+              <col style={{ width: '17%' }} />
               <col style={{ width: '10%' }} />
               <col style={{ width: '10%' }} />
               <col style={{ width: '8%' }} />
+              <col style={{ width: '6%' }} />
             </colgroup>
             <thead>
               <tr className="border-b border-slate-200">
                 <th className={`${thCls} text-left`}>Budget Item</th>
                 <th className={`${thCls} text-center`}>{actualYear} Actual</th>
                 <th className={`${thCls} text-center`}>{proposedYear} Proposed</th>
+                <th className={`${thCls} text-center`}>{proposedYear} Actual</th>
                 <th className={`${thCls} text-left`}>Driver / Reason</th>
                 <th className={`${thCls} text-left`}>Budget Type</th>
                 <th className={`${thCls} text-left`}>Approved By</th>
@@ -610,7 +639,7 @@ const BudgetManagementTab = () => {
             <tbody className="divide-y divide-slate-100">
               {items.length === 0 ? (
                 <EmptyTableRow
-                  colSpan={8}
+                  colSpan={9}
                   text={isLoading && !hasLoadedOnce ? 'Loading budget items...' : 'No budget items found for this period.'}
                 />
               ) : (
@@ -618,12 +647,13 @@ const BudgetManagementTab = () => {
                   <FragmentSection
                     key={parentCategory}
                     categoryLabel={parentCategory}
-                    colSpan={8}
+                    colSpan={9}
                     rows={categoryItems.map((item, idx) => (
                       <tr key={item.id} className={`budget-row transition-colors hover:bg-blue-50/30 ${idx % 2 === 1 ? 'bg-slate-50/40' : 'bg-white'}`}>
                         <td className={`${tdCls} font-medium text-slate-800`}>{item.type}</td>
                         <td className={`${tdCls} text-center text-slate-500 tabular-nums`}>{formatCurrency(item.previousYearActual)}</td>
                         <td className={`${tdCls} text-center font-semibold tabular-nums ${amountCls}`}>{formatCurrency(item.proposedAmount)}</td>
+                        <td className={`${tdCls} text-center font-semibold tabular-nums ${actualCls}`}>{formatCurrency(item.actualYtd)}</td>
                         <td className={`${tdCls} text-slate-500 text-xs leading-relaxed`}>{getReasonLabel(item)}</td>
                         <td className={`${tdCls} text-slate-500 text-xs`}>{item.budgetType ? toTitleCase(item.budgetType) : '—'}</td>
                         <td className={`${tdCls} text-slate-500 text-xs`}>{item.approvedBy || '—'}</td>
@@ -648,9 +678,12 @@ const BudgetManagementTab = () => {
           </table>
         </div>
         <div className={`px-5 py-3.5 border-t-2 ${footerBg}`}>
-          <div className="flex justify-between items-center">
+          <div className="flex justify-between items-center flex-wrap gap-3">
             <p className={`font-semibold text-sm ${footerText}`}>Total {isIncome ? 'Income' : 'Expenses'}</p>
-            <p className={`text-sm font-bold tabular-nums ${footerText}`}>{formatCurrency(total)}</p>
+            <div className="flex gap-5 text-sm">
+              <span className={`${footerText} tabular-nums`}>Projected: {formatCurrency(totalProjected)}</span>
+              <span className={`${footerText} tabular-nums`}>Actual: {formatCurrency(totalActual)}</span>
+            </div>
           </div>
         </div>
       </div>
@@ -980,13 +1013,13 @@ const BudgetManagementTab = () => {
             {viewType === 'yearly' ? (
               <>
                 <YearlyTable
-                  items={incomeItems}
+                  items={yearlyIncomeRows}
                   title="Income Budget"
                   accent="income"
                   isLoading={isRefreshing}
                 />
                 <YearlyTable
-                  items={expenseItems}
+                  items={yearlyExpenseRows}
                   title="Expense Budget"
                   accent="expense"
                   isLoading={isRefreshing}
