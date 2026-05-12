@@ -1,19 +1,68 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, CheckCircle, ChevronDown } from "lucide-react";
+import {
+  collection,
+  doc,
+  onSnapshot,
+  runTransaction,
+  serverTimestamp,
+} from "firebase/firestore";
+import { db } from "../../firebase/firebase";
 import FormField from "./FormField";
-import { submitServiceRecord } from "../../Lib/Upload";
+
+const createMonthKey = (dateString) => {
+  const date = new Date(dateString);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
+};
+
+const normalizeWallet = (id, data) => ({
+  id,
+  name: data?.name || "",
+  currentBalance:
+    Number(data?.currentBalance ?? data?.value ?? data?.balance ?? 0) || 0,
+});
 
 export default function MidweekForm({ onBack }) {
+  const [walletList, setWalletList] = useState([]);
+  const [loadingWallets, setLoadingWallets] = useState(true);
+
   const [formData, setFormData] = useState({
     date: new Date().toISOString().split("T")[0],
     serviceDay: "Wednesday",
     offering: "",
     numberChildren: "",
     numberAdults: "",
+    sourceWalletId: "",
   });
 
   const [isLoading, setIsLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
+
+  useEffect(() => {
+    const unsubscribe = onSnapshot(
+      collection(db, "wallets"),
+      (snapshot) => {
+        const wallets = snapshot.docs
+          .map((docSnap) => normalizeWallet(docSnap.id, docSnap.data()))
+          .sort((a, b) => a.name.localeCompare(b.name));
+
+        setWalletList(wallets);
+        setLoadingWallets(false);
+      },
+      (error) => {
+        console.error("Error loading wallets:", error);
+        setLoadingWallets(false);
+      }
+    );
+
+    return () => unsubscribe();
+  }, []);
+
+  const selectedWallet = useMemo(() => {
+    return walletList.find((wallet) => wallet.id === formData.sourceWalletId);
+  }, [walletList, formData.sourceWalletId]);
 
   const totalAttendance = useMemo(() => {
     const numberChildren = parseInt(formData.numberChildren, 10) || 0;
@@ -34,21 +83,72 @@ export default function MidweekForm({ onBack }) {
     try {
       const numberChildren = parseInt(formData.numberChildren, 10) || 0;
       const numberAdults = parseInt(formData.numberAdults, 10) || 0;
+      const offeringAmount = parseFloat(formData.offering) || 0;
 
-      const dataToSubmit = {
-        date: formData.date,
-        serviceDay: formData.serviceDay,
-        offering: parseFloat(formData.offering) || 0,
-        numberChildren,
-        numberAdults,
-        totalAttendance,
-        serviceType: "midweek",
-        timestamp: new Date().toISOString(),
-      };
+      if (!selectedWallet) {
+        throw new Error("Selected wallet does not exist");
+      }
 
-      await submitServiceRecord({
-        type: "mid-week-service",
-        data: dataToSubmit,
+      const serviceRecordRef = doc(collection(db, "service-records"));
+      const ledgerRef = doc(collection(db, "unified_ledger"));
+      const walletRef = doc(db, "wallets", formData.sourceWalletId);
+      const monthKey = createMonthKey(formData.date);
+
+      await runTransaction(db, async (transaction) => {
+        const walletSnap = await transaction.get(walletRef);
+
+        if (!walletSnap.exists()) {
+          throw new Error("Selected wallet does not exist");
+        }
+
+        const walletData = walletSnap.data();
+        const currentBalance =
+          Number(
+            walletData?.currentBalance ??
+              walletData?.value ??
+              walletData?.balance ??
+              0
+          ) || 0;
+
+        const newBalance = currentBalance + offeringAmount;
+
+        const serviceData = {
+          date: formData.date,
+          serviceDay: formData.serviceDay,
+          offering: offeringAmount,
+          numberChildren,
+          numberAdults,
+          totalAttendance,
+          serviceType: "midweek",
+          type: "mid-week-service",
+          sourceWalletId: selectedWallet.id,
+          sourceWalletName: selectedWallet.name,
+          timestamp: serverTimestamp(),
+        };
+
+        const ledgerData = {
+          budgetCode: "mid-week-service",
+          amount: offeringAmount,
+          entryType: "income",
+          date: formData.date,
+          monthKey,
+          walletId: selectedWallet.id,
+          walletName: selectedWallet.name,
+          sourceCollection: "service-records",
+          sourceRecordId: serviceRecordRef.id,
+          serviceType: "midweek",
+          serviceDay: formData.serviceDay,
+          timestamp: serverTimestamp(),
+        };
+
+        transaction.set(serviceRecordRef, serviceData);
+        transaction.set(ledgerRef, ledgerData);
+        transaction.update(walletRef, {
+          previousBalance: currentBalance,
+          currentBalance: newBalance,
+          value: newBalance,
+          lastUpdated: serverTimestamp(),
+        });
       });
 
       setSuccessMsg("Mid-week entry recorded successfully!");
@@ -58,6 +158,7 @@ export default function MidweekForm({ onBack }) {
         offering: "",
         numberChildren: "",
         numberAdults: "",
+        sourceWalletId: "",
       });
 
       setTimeout(() => onBack(), 1500);
@@ -84,7 +185,7 @@ export default function MidweekForm({ onBack }) {
           Mid-Week Service Entry
         </h2>
         <p className="text-muted-foreground text-sm mb-8">
-          Record offerings and attendance
+          Record offerings, attendance, and source
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-8">
@@ -120,14 +221,47 @@ export default function MidweekForm({ onBack }) {
             <h3 className="text-base font-semibold text-foreground mb-4 pb-2 border-b border-border">
               Financial Information
             </h3>
-            <FormField
-              label="Offering"
-              type="number"
-              name="offering"
-              value={formData.offering}
-              onChange={handleInputChange}
-              placeholder="0.00"
-            />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <FormField
+                label="Offering"
+                type="number"
+                name="offering"
+                value={formData.offering}
+                onChange={handleInputChange}
+                placeholder="0.00"
+              />
+
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium text-foreground">Source</label>
+                <div className="relative">
+                  <select
+                    name="sourceWalletId"
+                    value={formData.sourceWalletId}
+                    onChange={handleInputChange}
+                    disabled={isLoading || loadingWallets || walletList.length === 0}
+                    className="w-full h-11 px-4 pr-10 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary appearance-none"
+                    required
+                  >
+                    <option value="">
+                      {loadingWallets
+                        ? "Loading wallets..."
+                        : walletList.length === 0
+                        ? "No wallets available"
+                        : "Select source"}
+                    </option>
+                    {walletList.map((wallet) => (
+                      <option key={wallet.id} value={wallet.id}>
+                        {wallet.name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    size={16}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
+                  />
+                </div>
+              </div>
+            </div>
           </div>
 
           <div>
@@ -176,7 +310,7 @@ export default function MidweekForm({ onBack }) {
             </button>
             <button
               type="submit"
-              disabled={isLoading}
+              disabled={isLoading || loadingWallets || walletList.length === 0}
               className="flex-1 px-4 py-3 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
             >
               {isLoading ? "Saving..." : "Save Entry"}
