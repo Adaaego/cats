@@ -4,7 +4,6 @@ import {
   Users,
   CalendarCheck,
   Church,
-  ChevronRight,
   LogOut,
   Menu,
   X,
@@ -22,7 +21,7 @@ export default function Sidebar({ activeTab, onTabChange }) {
 
   const tabs = [
     { id: "entries", label: "New Entries", Icon: FilePen, badge: 3 },
-    {id: "balances", label: "Wallets & Balances"},
+    { id: "balances", label: "Wallets & Balances", Icon: Wallet },
     { id: "records", label: "Records", Icon: FileText },
     { id: "income-expense", label: "Income & Expense", Icon: Wallet },
     { id: "budget-management", label: "Budget Management", Icon: PiggyBank },
