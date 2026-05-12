@@ -7,6 +7,7 @@ import RecordsTab from "../components/RecordsTab";
 import IncomeAndExpenseTab from "../components/IncomeAndExpenseTab";
 import MonthlyReportsTab from "../components/MonthlyReportsTab";
 import BudgetManagementTab from "../components/BudgetManagementTab";
+import BalancesTab from "../components/BalancesTab";
 
 export default function Dashboard() {
   const [activeTab, setActiveTab] = useState("entries");
@@ -17,6 +18,7 @@ export default function Dashboard() {
   const tabOrder = useMemo(
     () => [
       "entries",
+      "balances",
       "records",
       "budget-management",
       "income-expense",
@@ -67,6 +69,8 @@ export default function Dashboard() {
     switch (displayTab) {
       case "entries":
         return <NewEntriesTab />;
+        case "balances":
+          return <BalancesTab />;
       case "records":
         return <RecordsTab />;
       case "income-expense":
