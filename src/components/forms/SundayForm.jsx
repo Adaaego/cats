@@ -1,9 +1,33 @@
-import { useMemo, useState } from "react";
-import { ArrowLeft, CheckCircle } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, CheckCircle, ChevronDown } from "lucide-react";
+import {
+  collection,
+  doc,
+  onSnapshot,
+  runTransaction,
+  serverTimestamp,
+} from "firebase/firestore";
+import { db } from "../../firebase/firebase";
 import FormField from "./FormField";
-import { submitServiceRecord } from "../../Lib/Upload";
+
+const createMonthKey = (dateString) => {
+  const date = new Date(dateString);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
+};
+
+const normalizeWallet = (id, data) => ({
+  id,
+  name: data?.name || "",
+  currentBalance:
+    Number(data?.currentBalance ?? data?.value ?? data?.balance ?? 0) || 0,
+});
 
 export default function SundayForm({ onBack }) {
+  const [walletList, setWalletList] = useState([]);
+  const [loadingWallets, setLoadingWallets] = useState(true);
+
   const [formData, setFormData] = useState({
     date: new Date().toISOString().split("T")[0],
     offering: "",
@@ -12,10 +36,36 @@ export default function SundayForm({ onBack }) {
     tithe: "",
     numberChildren: "",
     numberAdults: "",
+    sourceWalletId: "",
   });
 
   const [isLoading, setIsLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+
+  useEffect(() => {
+    const unsubscribe = onSnapshot(
+      collection(db, "wallets"),
+      (snapshot) => {
+        const wallets = snapshot.docs
+          .map((docSnap) => normalizeWallet(docSnap.id, docSnap.data()))
+          .sort((a, b) => a.name.localeCompare(b.name));
+
+        setWalletList(wallets);
+        setLoadingWallets(false);
+      },
+      (error) => {
+        console.error("Error loading wallets:", error);
+        setLoadingWallets(false);
+      }
+    );
+
+    return () => unsubscribe();
+  }, []);
+
+  const selectedWallet = useMemo(() => {
+    return walletList.find((wallet) => wallet.id === formData.sourceWalletId);
+  }, [walletList, formData.sourceWalletId]);
 
   const totalAttendance = useMemo(() => {
     const numberChildren = parseInt(formData.numberChildren, 10) || 0;
@@ -23,36 +73,167 @@ export default function SundayForm({ onBack }) {
     return numberChildren + numberAdults;
   }, [formData.numberChildren, formData.numberAdults]);
 
+  const totalAmount = useMemo(() => {
+    return (
+      (parseFloat(formData.offering) || 0) +
+      (parseFloat(formData.childrenOffering) || 0) +
+      (parseFloat(formData.contributions) || 0) +
+      (parseFloat(formData.tithe) || 0)
+    );
+  }, [
+    formData.offering,
+    formData.childrenOffering,
+    formData.contributions,
+    formData.tithe,
+  ]);
+
   const handleInputChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
+    if (errorMsg) setErrorMsg("");
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setIsLoading(true);
     setSuccessMsg("");
+    setErrorMsg("");
 
     try {
       const numberChildren = parseInt(formData.numberChildren, 10) || 0;
       const numberAdults = parseInt(formData.numberAdults, 10) || 0;
+      const offeringAmount = parseFloat(formData.offering) || 0;
+      const childrenOfferingAmount = parseFloat(formData.childrenOffering) || 0;
+      const contributionsAmount = parseFloat(formData.contributions) || 0;
+      const titheAmount = parseFloat(formData.tithe) || 0;
 
-      const dataToSubmit = {
-        date: formData.date,
-        offering: parseFloat(formData.offering) || 0,
-        childrenOffering: parseFloat(formData.childrenOffering) || 0,
-        contributions: parseFloat(formData.contributions) || 0,
-        tithe: parseFloat(formData.tithe) || 0,
-        numberChildren,
-        numberAdults,
-        totalAttendance,
-        serviceType: "sunday",
-        timestamp: new Date().toISOString(),
-      };
+      if (!selectedWallet) {
+        throw new Error("Selected wallet does not exist");
+      }
 
-      await submitServiceRecord({
-        type: "sunday-service",
-        data: dataToSubmit,
+      if (totalAmount <= 0) {
+        throw new Error("Please enter at least one income amount");
+      }
+
+      const serviceRecordRef = doc(collection(db, "service-records"));
+      const walletRef = doc(db, "wallets", formData.sourceWalletId);
+      const monthKey = createMonthKey(formData.date);
+
+      await runTransaction(db, async (transaction) => {
+        const walletSnap = await transaction.get(walletRef);
+
+        if (!walletSnap.exists()) {
+          throw new Error("Selected wallet does not exist");
+        }
+
+        const walletData = walletSnap.data();
+        const currentBalance =
+          Number(
+            walletData?.currentBalance ??
+              walletData?.value ??
+              walletData?.balance ??
+              0
+          ) || 0;
+
+        const newBalance = currentBalance + totalAmount;
+
+        const serviceData = {
+          date: formData.date,
+          offering: offeringAmount,
+          childrenOffering: childrenOfferingAmount,
+          contributions: contributionsAmount,
+          tithe: titheAmount,
+          numberChildren,
+          numberAdults,
+          totalAttendance,
+          serviceType: "sunday",
+          type: "sunday-service",
+          sourceWalletId: selectedWallet.id,
+          sourceWalletName: selectedWallet.name,
+          totalAmount,
+          timestamp: serverTimestamp(),
+        };
+
+        transaction.set(serviceRecordRef, serviceData);
+
+        if (offeringAmount > 0) {
+          const ledgerRef = doc(collection(db, "unified_ledger"));
+          transaction.set(ledgerRef, {
+            budgetCode: "sunday-service",
+            amount: offeringAmount,
+            entryType: "income",
+            date: formData.date,
+            monthKey,
+            walletId: selectedWallet.id,
+            walletName: selectedWallet.name,
+            sourceCollection: "service-records",
+            sourceRecordId: serviceRecordRef.id,
+            serviceType: "sunday",
+            lineItem: "Offering",
+            timestamp: serverTimestamp(),
+          });
+        }
+
+        if (childrenOfferingAmount > 0) {
+          const ledgerRef = doc(collection(db, "unified_ledger"));
+          transaction.set(ledgerRef, {
+            budgetCode: "children-service",
+            amount: childrenOfferingAmount,
+            entryType: "income",
+            date: formData.date,
+            monthKey,
+            walletId: selectedWallet.id,
+            walletName: selectedWallet.name,
+            sourceCollection: "service-records",
+            sourceRecordId: serviceRecordRef.id,
+            serviceType: "sunday",
+            lineItem: "Children Offering",
+            timestamp: serverTimestamp(),
+          });
+        }
+
+        if (contributionsAmount > 0) {
+          const ledgerRef = doc(collection(db, "unified_ledger"));
+          transaction.set(ledgerRef, {
+            budgetCode: "special-offering",
+            amount: contributionsAmount,
+            entryType: "income",
+            date: formData.date,
+            monthKey,
+            walletId: selectedWallet.id,
+            walletName: selectedWallet.name,
+            sourceCollection: "service-records",
+            sourceRecordId: serviceRecordRef.id,
+            serviceType: "sunday",
+            lineItem: "Contributions",
+            timestamp: serverTimestamp(),
+          });
+        }
+
+        if (titheAmount > 0) {
+          const ledgerRef = doc(collection(db, "unified_ledger"));
+          transaction.set(ledgerRef, {
+            budgetCode: "tithes",
+            amount: titheAmount,
+            entryType: "income",
+            date: formData.date,
+            monthKey,
+            walletId: selectedWallet.id,
+            walletName: selectedWallet.name,
+            sourceCollection: "service-records",
+            sourceRecordId: serviceRecordRef.id,
+            serviceType: "sunday",
+            lineItem: "Tithe",
+            timestamp: serverTimestamp(),
+          });
+        }
+
+        transaction.update(walletRef, {
+          previousBalance: currentBalance,
+          currentBalance: newBalance,
+          value: newBalance,
+          lastUpdated: serverTimestamp(),
+        });
       });
 
       setSuccessMsg("Sunday entry recorded successfully!");
@@ -64,11 +245,13 @@ export default function SundayForm({ onBack }) {
         tithe: "",
         numberChildren: "",
         numberAdults: "",
+        sourceWalletId: "",
       });
 
       setTimeout(() => onBack(), 1500);
     } catch (error) {
       console.error("Error saving data:", error);
+      setErrorMsg(error?.message || "Failed to save entry");
     } finally {
       setIsLoading(false);
     }
@@ -90,7 +273,7 @@ export default function SundayForm({ onBack }) {
           Sunday Service Entry
         </h2>
         <p className="text-muted-foreground text-sm mb-8">
-          Record offerings and attendance
+          Record offerings, attendance, and source
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-8">
@@ -143,6 +326,46 @@ export default function SundayForm({ onBack }) {
                 placeholder="0.00"
               />
             </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium text-foreground">Source</label>
+                <div className="relative">
+                  <select
+                    name="sourceWalletId"
+                    value={formData.sourceWalletId}
+                    onChange={handleInputChange}
+                    disabled={isLoading || loadingWallets || walletList.length === 0}
+                    className="w-full h-11 px-4 pr-10 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary appearance-none"
+                    required
+                  >
+                    <option value="">
+                      {loadingWallets
+                        ? "Loading wallets..."
+                        : walletList.length === 0
+                        ? "No wallets available"
+                        : "Select source"}
+                    </option>
+                    {walletList.map((wallet) => (
+                      <option key={wallet.id} value={wallet.id}>
+                        {wallet.name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    size={16}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
+                  />
+                </div>
+              </div>
+
+              <FormField
+                label="Total Money Recorded"
+                type="number"
+                name="totalAmount"
+                value={totalAmount}
+                readOnly
+              />
+            </div>
           </div>
 
           <div>
@@ -174,6 +397,12 @@ export default function SundayForm({ onBack }) {
             </div>
           </div>
 
+          {errorMsg && (
+            <div className="p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm font-medium">
+              {errorMsg}
+            </div>
+          )}
+
           {successMsg && (
             <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 text-sm font-medium">
               <CheckCircle size={18} className="flex-shrink-0" />
@@ -191,7 +420,7 @@ export default function SundayForm({ onBack }) {
             </button>
             <button
               type="submit"
-              disabled={isLoading}
+              disabled={isLoading || loadingWallets || walletList.length === 0}
               className="flex-1 px-4 py-3 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
             >
               {isLoading ? "Saving..." : "Save Entry"}
