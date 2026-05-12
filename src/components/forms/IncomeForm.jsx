@@ -1,5 +1,11 @@
-import { useMemo, useState } from "react";
-import { addDoc, collection, serverTimestamp } from "firebase/firestore";
+import { useEffect, useMemo, useState } from "react";
+import {
+  collection,
+  doc,
+  onSnapshot,
+  runTransaction,
+  serverTimestamp,
+} from "firebase/firestore";
 import { db } from "../../firebase/firebase";
 import FormField from "./FormField";
 import { createBudgetItems } from "../../Lib/budgetItems";
@@ -10,6 +16,20 @@ const EXCLUDED_INCOME_CODES = [
   "tithes",
   "monthly-offering",
 ];
+
+const createMonthKey = (dateString) => {
+  const date = new Date(dateString);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
+};
+
+const normalizeWallet = (id, data) => ({
+  id,
+  name: data?.name || "",
+  currentBalance:
+    Number(data?.currentBalance ?? data?.value ?? data?.balance ?? 0) || 0,
+});
 
 const IncomeForm = ({ onBack }) => {
   const currentYear = String(new Date().getFullYear());
@@ -27,16 +47,40 @@ const IncomeForm = ({ onBack }) => {
     );
   }, [currentYear]);
 
+  const [walletList, setWalletList] = useState([]);
+  const [loadingWallets, setLoadingWallets] = useState(true);
+
   const [formData, setFormData] = useState({
     date: new Date().toISOString().split("T")[0],
     itemCategory: "",
     incomeType: "",
     amount: "",
+    sourceWalletId: "",
     approvedBy: "Finance Committee",
   });
   const [isLoading, setIsLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+
+  useEffect(() => {
+    const unsubscribe = onSnapshot(
+      collection(db, "wallets"),
+      (snapshot) => {
+        const wallets = snapshot.docs
+          .map((docSnap) => normalizeWallet(docSnap.id, docSnap.data()))
+          .sort((a, b) => a.name.localeCompare(b.name));
+
+        setWalletList(wallets);
+        setLoadingWallets(false);
+      },
+      (error) => {
+        console.error("Error loading wallets:", error);
+        setLoadingWallets(false);
+      }
+    );
+
+    return () => unsubscribe();
+  }, []);
 
   const incomeCategories = Object.keys(incomeItems || {});
 
@@ -48,6 +92,10 @@ const IncomeForm = ({ onBack }) => {
   const selectedIncomeType = useMemo(() => {
     return incomeTypes.find((item) => item.value === formData.incomeType);
   }, [incomeTypes, formData.incomeType]);
+
+  const selectedWallet = useMemo(() => {
+    return walletList.find((wallet) => wallet.id === formData.sourceWalletId);
+  }, [walletList, formData.sourceWalletId]);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -82,6 +130,10 @@ const IncomeForm = ({ onBack }) => {
       setErrorMsg("Please enter a valid amount");
       return false;
     }
+    if (!formData.sourceWalletId) {
+      setErrorMsg("Please select a source");
+      return false;
+    }
     if (!formData.approvedBy.trim()) {
       setErrorMsg("Please enter approver name");
       return false;
@@ -96,20 +148,75 @@ const IncomeForm = ({ onBack }) => {
 
     if (!validateForm()) return;
 
+    if (!selectedWallet) {
+      setErrorMsg("Selected wallet was not found");
+      return;
+    }
+
     setIsLoading(true);
 
     try {
-      const dataToSubmit = {
-        date: formData.date,
-        itemCategory: formData.itemCategory,
-        incomeType: selectedIncomeType?.label || "",
-        incomeCode: selectedIncomeType?.value || "",
-        amount: parseFloat(formData.amount),
-        approvedBy: formData.approvedBy.trim(),
-        timestamp: serverTimestamp(),
-      };
+      const amount = parseFloat(formData.amount);
+      const incomeRef = doc(collection(db, "incomes"));
+      const ledgerRef = doc(collection(db, "unified_ledger"));
+      const walletRef = doc(db, "wallets", formData.sourceWalletId);
+      const monthKey = createMonthKey(formData.date);
 
-      await addDoc(collection(db, "incomes"), dataToSubmit);
+      await runTransaction(db, async (transaction) => {
+        const walletSnap = await transaction.get(walletRef);
+
+        if (!walletSnap.exists()) {
+          throw new Error("Selected wallet does not exist");
+        }
+
+        const walletData = walletSnap.data();
+        const currentBalance =
+          Number(
+            walletData?.currentBalance ??
+              walletData?.value ??
+              walletData?.balance ??
+              0
+          ) || 0;
+
+        const newBalance = currentBalance + amount;
+
+        const incomeData = {
+          date: formData.date,
+          itemCategory: formData.itemCategory,
+          incomeType: selectedIncomeType?.label || "",
+          incomeCode: selectedIncomeType?.value || "",
+          amount,
+          sourceWalletId: selectedWallet.id,
+          sourceWalletName: selectedWallet.name,
+          approvedBy: formData.approvedBy.trim(),
+          timestamp: serverTimestamp(),
+        };
+
+        const ledgerData = {
+          budgetCode: selectedIncomeType?.value || "",
+          amount,
+          entryType: "income",
+          date: formData.date,
+          monthKey,
+          walletId: selectedWallet.id,
+          walletName: selectedWallet.name,
+          sourceCollection: "incomes",
+          sourceRecordId: incomeRef.id,
+          itemCategory: formData.itemCategory,
+          incomeType: selectedIncomeType?.label || "",
+          approvedBy: formData.approvedBy.trim(),
+          timestamp: serverTimestamp(),
+        };
+
+        transaction.set(incomeRef, incomeData);
+        transaction.set(ledgerRef, ledgerData);
+        transaction.update(walletRef, {
+          previousBalance: currentBalance,
+          currentBalance: newBalance,
+          value: newBalance,
+          lastUpdated: serverTimestamp(),
+        });
+      });
 
       setSuccessMsg("Income recorded successfully!");
       setFormData({
@@ -117,6 +224,7 @@ const IncomeForm = ({ onBack }) => {
         itemCategory: "",
         incomeType: "",
         amount: "",
+        sourceWalletId: "",
         approvedBy: "Finance Committee",
       });
 
@@ -145,7 +253,7 @@ const IncomeForm = ({ onBack }) => {
             Record Income Entry
           </h2>
           <p className="text-muted-foreground mt-2">
-            Record church income by category and type
+            Record church income by category, type, and source
           </p>
         </div>
 
@@ -235,21 +343,50 @@ const IncomeForm = ({ onBack }) => {
             />
           </div>
 
-          <FormField
-            label="Approved By"
-            type="text"
-            name="approvedBy"
-            value={formData.approvedBy}
-            onChange={handleInputChange}
-            placeholder="Enter approver name or committee"
-            required
-            disabled={isLoading}
-          />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="space-y-2">
+              <label className="block text-sm font-semibold text-foreground">
+                Source
+              </label>
+              <select
+                name="sourceWalletId"
+                value={formData.sourceWalletId}
+                onChange={handleInputChange}
+                disabled={isLoading || loadingWallets || walletList.length === 0}
+                className="w-full h-11 px-4 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent transition-all text-sm"
+                required
+              >
+                <option value="">
+                  {loadingWallets
+                    ? "Loading wallets..."
+                    : walletList.length === 0
+                    ? "No wallets available"
+                    : "Select source"}
+                </option>
+                {walletList.map((wallet) => (
+                  <option key={wallet.id} value={wallet.id}>
+                    {wallet.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <FormField
+              label="Approved By"
+              type="text"
+              name="approvedBy"
+              value={formData.approvedBy}
+              onChange={handleInputChange}
+              placeholder="Enter approver name or committee"
+              required
+              disabled={isLoading}
+            />
+          </div>
 
           <div className="flex gap-4 pt-6">
             <button
               type="submit"
-              disabled={isLoading}
+              disabled={isLoading || loadingWallets || walletList.length === 0}
               className="flex-1 px-6 py-3 text-white rounded-lg font-semibold transition-colors disabled:opacity-50"
               style={{ backgroundColor: "#1C5181" }}
               onMouseEnter={(e) => {
