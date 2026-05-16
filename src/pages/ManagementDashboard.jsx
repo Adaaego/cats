@@ -8,6 +8,7 @@ import IncomeAndExpenseTab from "../components/IncomeAndExpenseTab";
 import MonthlyReportsTab from "../components/MonthlyReportsTab";
 import BudgetManagementTab from "../components/BudgetManagementTab";
 import BalancesTab from "../components/BalancesTab";
+import YouthChurchTab from "../components/YouthChurchTab";
 
 export default function Dashboard() {
   const [activeTab, setActiveTab] = useState("entries");
@@ -25,6 +26,7 @@ export default function Dashboard() {
       "monthly-reports",
       "members",
       "attendance",
+      "youth-church",
     ],
     []
   );
@@ -69,8 +71,8 @@ export default function Dashboard() {
     switch (displayTab) {
       case "entries":
         return <NewEntriesTab />;
-        case "balances":
-          return <BalancesTab />;
+      case "balances":
+        return <BalancesTab />;
       case "records":
         return <RecordsTab />;
       case "income-expense":
@@ -81,8 +83,10 @@ export default function Dashboard() {
         return <MembersTab />;
       case "attendance":
         return <AttendanceTab />;
-        case "budget-management":
+      case "budget-management":
         return <BudgetManagementTab />;
+      case "youth-church":
+        return <YouthChurchTab />;
       default:
         return <NewEntriesTab />;
     }

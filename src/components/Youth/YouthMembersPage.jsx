@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   collection,
   deleteDoc,
@@ -9,14 +10,74 @@ import {
 import { db } from "../../firebase/firebase";
 
 const formatMemberName = (member) => {
+  const fullName = String(member.fullName || "").trim();
+  if (fullName) return fullName;
+
   const firstName = String(member.firstName || "").trim();
   const lastName = String(member.lastName || "").trim();
-  const fullName = `${firstName} ${lastName}`.trim();
-  return fullName || member.name || "Unnamed Member";
+  const fallbackName = `${firstName} ${lastName}`.trim();
+
+  return fallbackName || member.name || "Unnamed Member";
 };
 
 const normalizePhone = (member) =>
   member.phoneNumber || member.phone || member.mobile || "";
+
+const AddMemberModal = ({
+  open,
+  loadingChurchMembers,
+  availableMembers,
+  isAddingMember,
+  onClose,
+  onAddMember,
+}) => {
+  if (!open || typeof document === "undefined") return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[200] flex items-start justify-center px-4 pt-24">
+      <div className="w-full max-w-md rounded-lg bg-card p-6 shadow-xl border border-border">
+        <h2 className="text-xl font-bold text-foreground mb-4">
+          Add Member from Church List
+        </h2>
+
+        {loadingChurchMembers ? (
+          <p className="text-muted-foreground mb-6">Loading members...</p>
+        ) : availableMembers.length === 0 ? (
+          <p className="text-muted-foreground mb-6">
+            All church members are already in the youth group
+          </p>
+        ) : (
+          <div className="space-y-2 max-h-96 overflow-y-auto mb-6">
+            {availableMembers.map((member) => (
+              <button
+                key={member.id}
+                onClick={() => onAddMember(member)}
+                disabled={isAddingMember}
+                className="w-full text-left px-4 py-3 rounded-lg border border-border hover:bg-muted transition-colors disabled:opacity-50"
+              >
+                <p className="font-semibold text-foreground">
+                  {formatMemberName(member)}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {normalizePhone(member) || "-"}
+                </p>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <button
+          onClick={onClose}
+          className="w-full px-4 py-2 bg-muted hover:bg-muted/80 text-foreground rounded-lg font-semibold transition-colors"
+          disabled={isAddingMember}
+        >
+          Close
+        </button>
+      </div>
+    </div>,
+    document.body
+  );
+};
 
 const YouthMembersPage = () => {
   const [youthMembers, setYouthMembers] = useState([]);
@@ -84,9 +145,12 @@ const YouthMembersPage = () => {
       setIsAddingMember(true);
       setErrorMsg("");
 
+      const memberName = formatMemberName(member);
+
       await setDoc(doc(db, "youth-members", member.id), {
         memberId: member.id,
-        name: formatMemberName(member),
+        fullName: member.fullName || memberName,
+        name: memberName,
         phone: normalizePhone(member),
         joinedDate: new Date().toISOString().split("T")[0],
         addedDate: new Date().toISOString(),
@@ -189,7 +253,7 @@ const YouthMembersPage = () => {
                     className="border-b border-border hover:bg-muted/50 transition-colors"
                   >
                     <td className="px-6 py-4 text-foreground font-medium">
-                      {member.name}
+                      {member.fullName || member.name}
                     </td>
                     <td className="px-6 py-4 text-muted-foreground">
                       {member.phone || "-"}
@@ -222,49 +286,14 @@ const YouthMembersPage = () => {
         </div>
       </div>
 
-      {showAddModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4">
-          <div className="bg-card rounded-lg p-6 max-w-md w-full mx-4 shadow-lg border border-border">
-            <h2 className="text-xl font-bold text-foreground mb-4">
-              Add Member from Church List
-            </h2>
-
-            {loadingChurchMembers ? (
-              <p className="text-muted-foreground mb-6">Loading members...</p>
-            ) : availableMembers.length === 0 ? (
-              <p className="text-muted-foreground mb-6">
-                All church members are already in the youth group
-              </p>
-            ) : (
-              <div className="space-y-2 max-h-96 overflow-y-auto mb-6">
-                {availableMembers.map((member) => (
-                  <button
-                    key={member.id}
-                    onClick={() => handleAddMember(member)}
-                    disabled={isAddingMember}
-                    className="w-full text-left px-4 py-3 rounded-lg border border-border hover:bg-muted transition-colors disabled:opacity-50"
-                  >
-                    <p className="font-semibold text-foreground">
-                      {formatMemberName(member)}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {normalizePhone(member) || "-"}
-                    </p>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <button
-              onClick={() => setShowAddModal(false)}
-              className="w-full px-4 py-2 bg-muted hover:bg-muted/80 text-foreground rounded-lg font-semibold transition-colors"
-              disabled={isAddingMember}
-            >
-              Close
-            </button>
-          </div>
-        </div>
-      )}
+      <AddMemberModal
+        open={showAddModal}
+        loadingChurchMembers={loadingChurchMembers}
+        availableMembers={availableMembers}
+        isAddingMember={isAddingMember}
+        onClose={() => setShowAddModal(false)}
+        onAddMember={handleAddMember}
+      />
     </div>
   );
 };
