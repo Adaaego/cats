@@ -1,12 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  addDoc,
   collection,
   deleteDoc,
   doc,
   onSnapshot,
-  query,
-  where,
+  setDoc,
 } from "firebase/firestore";
 import { db } from "../../firebase/firebase";
 
@@ -86,13 +84,15 @@ const YouthMembersPage = () => {
       setIsAddingMember(true);
       setErrorMsg("");
 
-      await addDoc(collection(db, "youth-members"), {
+      await setDoc(doc(db, "youth-members", member.id), {
         memberId: member.id,
         name: formatMemberName(member),
         phone: normalizePhone(member),
         joinedDate: new Date().toISOString().split("T")[0],
         addedDate: new Date().toISOString(),
         createdAt: new Date().toISOString(),
+        totalScheduled: 0,
+        totalPresent: 0,
       });
 
       setShowAddModal(false);
