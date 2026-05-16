@@ -1,18 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   collection,
-  deleteDoc,
   doc,
   onSnapshot,
+  runTransaction,
   serverTimestamp,
-  setDoc,
 } from "firebase/firestore";
-import { db } from "../firebase/firebase";
+import { db } from "../../firebase/firebase";
 
-const STATUS_OPTIONS = [
+const SCHEDULE_STATUS_OPTIONS = [
   { value: "not-set", label: "Not Set" },
   { value: "scheduled", label: "Scheduled" },
   { value: "not-scheduled", label: "Not Scheduled" },
+];
+
+const ATTENDANCE_STATUS_OPTIONS = [
+  { value: "not-marked", label: "Not Marked" },
+  { value: "present", label: "Present" },
+  { value: "absent", label: "Absent" },
 ];
 
 const formatDateKey = (date) => {
@@ -48,6 +53,30 @@ const getSaturdaysInMonth = (date) => {
 const formatSaturdayHeader = (date) =>
   date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
+const normalizeYouthMember = (docSnap) => {
+  const data = docSnap.data();
+
+  return {
+    id: docSnap.id,
+    memberId: data?.memberId || docSnap.id,
+    name: data?.name || "Unnamed Member",
+    phone: data?.phone || data?.phoneNumber || "",
+    totalScheduled: Number(data?.totalScheduled ?? data?.totalSchedules ?? 0) || 0,
+    totalPresent: Number(data?.totalPresent ?? 0) || 0,
+  };
+};
+
+const normalizeSchedule = (docSnap) => {
+  const data = docSnap.data();
+
+  return {
+    id: docSnap.id,
+    date: data?.date || docSnap.id,
+    members: data?.members || {},
+    attendance: data?.attendance || {},
+  };
+};
+
 const getCellStatus = (schedules, memberId, saturdayDate) => {
   const schedule = schedules.get(saturdayDate);
   return schedule?.members?.[memberId] || "not-set";
@@ -75,22 +104,12 @@ const getCellText = (status) => {
   }
 };
 
-const normalizeYouthMember = (docSnap) => {
-  const data = docSnap.data();
-  return {
-    id: docSnap.id,
-    name: data?.name || "Unnamed Member",
-    phone: data?.phone || data?.phoneNumber || "",
-  };
-};
+const getScheduledMemberIds = (schedule) => {
+  if (!schedule?.members) return [];
 
-const normalizeSchedule = (docSnap) => {
-  const data = docSnap.data();
-  return {
-    id: docSnap.id,
-    date: data?.date || docSnap.id,
-    members: data?.members || {},
-  };
+  return Object.entries(schedule.members)
+    .filter(([, status]) => status === "scheduled")
+    .map(([memberId]) => memberId);
 };
 
 const buildPrintHtml = ({ title, subtitle, dates, youthMembers, schedules }) => {
@@ -224,7 +243,6 @@ const SetScheduleModal = ({
   onClose,
   youthMembers,
   saturdays,
-  schedules,
   selectedDate,
   setSelectedDate,
   modalStatuses,
@@ -320,7 +338,144 @@ const SetScheduleModal = ({
                         }
                         className="w-full h-10 px-3 border border-border rounded-lg bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                       >
-                        {STATUS_OPTIONS.map((option) => (
+                        {SCHEDULE_STATUS_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="pt-4 flex justify-end gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSaving}
+            className="px-4 py-2 bg-muted hover:bg-muted/80 text-foreground rounded-lg font-semibold transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onSave}
+            disabled={isSaving || !selectedDate}
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold transition-colors disabled:opacity-50"
+          >
+            {isSaving ? "Updating..." : "Update Schedule"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const MarkAttendanceModal = ({
+  open,
+  onClose,
+  availableDates,
+  selectedDate,
+  setSelectedDate,
+  scheduledMembers,
+  modalAttendanceStatuses,
+  setModalAttendanceStatuses,
+  onSave,
+  isSaving,
+}) => {
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4">
+      <div className="bg-card rounded-lg p-6 max-w-3xl w-full mx-4 shadow-lg border border-border max-h-[90vh] overflow-hidden flex flex-col">
+        <div className="flex items-start justify-between gap-4 mb-4">
+          <div>
+            <h2 className="text-xl font-bold text-foreground">Mark Attendance</h2>
+            <p className="text-sm text-muted-foreground mt-1">
+              Select a scheduled Saturday and mark who was present
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="px-3 py-2 bg-muted hover:bg-muted/80 text-foreground rounded-lg font-semibold transition-colors"
+            disabled={isSaving}
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="mb-4">
+          <label className="block text-sm font-semibold text-foreground mb-2">
+            Scheduled Saturday
+          </label>
+          <select
+            value={selectedDate}
+            onChange={(e) => setSelectedDate(e.target.value)}
+            className="w-full h-11 px-4 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+          >
+            {availableDates.map((date) => {
+              const dateKey = formatDateKey(date);
+              return (
+                <option key={dateKey} value={dateKey}>
+                  {date.toLocaleDateString("en-US", {
+                    weekday: "long",
+                    month: "long",
+                    day: "numeric",
+                    year: "numeric",
+                  })}
+                </option>
+              );
+            })}
+          </select>
+        </div>
+
+        <div className="border border-border rounded-lg overflow-hidden flex-1 overflow-y-auto">
+          <table className="w-full">
+            <thead>
+              <tr className="bg-muted border-b border-border">
+                <th className="px-4 py-3 text-left text-sm font-semibold text-foreground">
+                  Member Name
+                </th>
+                <th className="px-4 py-3 text-left text-sm font-semibold text-foreground">
+                  Phone
+                </th>
+                <th className="px-4 py-3 text-left text-sm font-semibold text-foreground">
+                  Attendance
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {scheduledMembers.length === 0 ? (
+                <tr>
+                  <td colSpan={3} className="px-4 py-8 text-center text-muted-foreground">
+                    No scheduled members for this date
+                  </td>
+                </tr>
+              ) : (
+                scheduledMembers.map((member) => (
+                  <tr key={member.id} className="border-b border-border hover:bg-muted/30">
+                    <td className="px-4 py-3 text-sm font-medium text-foreground">
+                      {member.name}
+                    </td>
+                    <td className="px-4 py-3 text-sm text-muted-foreground">
+                      {member.phone || "-"}
+                    </td>
+                    <td className="px-4 py-3">
+                      <select
+                        value={modalAttendanceStatuses[member.id] || "not-marked"}
+                        onChange={(e) =>
+                          setModalAttendanceStatuses((prev) => ({
+                            ...prev,
+                            [member.id]: e.target.value,
+                          }))
+                        }
+                        className="w-full h-10 px-3 border border-border rounded-lg bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                      >
+                        {ATTENDANCE_STATUS_OPTIONS.map((option) => (
                           <option key={option.value} value={option.value}>
                             {option.label}
                           </option>
@@ -349,7 +504,7 @@ const SetScheduleModal = ({
             disabled={isSaving || !selectedDate}
             className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold transition-colors disabled:opacity-50"
           >
-            {isSaving ? "Updating..." : "Update Schedule"}
+            {isSaving ? "Saving..." : "Save Attendance"}
           </button>
         </div>
       </div>
@@ -362,10 +517,17 @@ const YouthRosterPage = () => {
   const [schedules, setSchedules] = useState(new Map());
   const [loading, setLoading] = useState(true);
   const [currentMonth, setCurrentMonth] = useState(new Date());
+
   const [showSetScheduleModal, setShowSetScheduleModal] = useState(false);
   const [selectedScheduleDate, setSelectedScheduleDate] = useState("");
   const [modalStatuses, setModalStatuses] = useState({});
   const [isSavingSchedule, setIsSavingSchedule] = useState(false);
+
+  const [showAttendanceModal, setShowAttendanceModal] = useState(false);
+  const [selectedAttendanceDate, setSelectedAttendanceDate] = useState("");
+  const [modalAttendanceStatuses, setModalAttendanceStatuses] = useState({});
+  const [isSavingAttendance, setIsSavingAttendance] = useState(false);
+
   const [printScope, setPrintScope] = useState("month");
   const [selectedPrintWeek, setSelectedPrintWeek] = useState("");
 
@@ -419,6 +581,20 @@ const YouthRosterPage = () => {
     year: "numeric",
   });
 
+  const setScheduleDates = useMemo(() => {
+    return saturdays.filter((date) => {
+      const schedule = schedules.get(formatDateKey(date));
+      return getScheduledMemberIds(schedule).length > 0;
+    });
+  }, [saturdays, schedules]);
+
+  const scheduledMembersForAttendance = useMemo(() => {
+    const schedule = schedules.get(selectedAttendanceDate);
+    const scheduledIds = new Set(getScheduledMemberIds(schedule));
+
+    return youthMembers.filter((member) => scheduledIds.has(member.id));
+  }, [schedules, selectedAttendanceDate, youthMembers]);
+
   useEffect(() => {
     if (saturdays.length === 0) {
       setSelectedScheduleDate("");
@@ -442,6 +618,21 @@ const YouthRosterPage = () => {
   }, [saturdays]);
 
   useEffect(() => {
+    if (setScheduleDates.length === 0) {
+      setSelectedAttendanceDate("");
+      return;
+    }
+
+    const firstScheduledDate = formatDateKey(setScheduleDates[0]);
+
+    setSelectedAttendanceDate((prev) =>
+      prev && setScheduleDates.some((date) => formatDateKey(date) === prev)
+        ? prev
+        : firstScheduledDate
+    );
+  }, [setScheduleDates]);
+
+  useEffect(() => {
     if (!showSetScheduleModal || !selectedScheduleDate) return;
 
     const existingSchedule = schedules.get(selectedScheduleDate);
@@ -455,14 +646,35 @@ const YouthRosterPage = () => {
     setModalStatuses(nextStatuses);
   }, [showSetScheduleModal, selectedScheduleDate, schedules, youthMembers]);
 
-  const openSetScheduleModal = () => {
-    setShowSetScheduleModal(true);
-  };
+  useEffect(() => {
+    if (!showAttendanceModal || !selectedAttendanceDate) return;
+
+    const existingSchedule = schedules.get(selectedAttendanceDate);
+    const nextStatuses = {};
+
+    scheduledMembersForAttendance.forEach((member) => {
+      nextStatuses[member.id] =
+        existingSchedule?.attendance?.[member.id] || "not-marked";
+    });
+
+    setModalAttendanceStatuses(nextStatuses);
+  }, [
+    showAttendanceModal,
+    selectedAttendanceDate,
+    schedules,
+    scheduledMembersForAttendance,
+  ]);
 
   const closeSetScheduleModal = () => {
     if (isSavingSchedule) return;
     setShowSetScheduleModal(false);
     setModalStatuses({});
+  };
+
+  const closeAttendanceModal = () => {
+    if (isSavingAttendance) return;
+    setShowAttendanceModal(false);
+    setModalAttendanceStatuses({});
   };
 
   const handleSaveSchedule = async () => {
@@ -471,24 +683,82 @@ const YouthRosterPage = () => {
     try {
       setIsSavingSchedule(true);
 
-      const cleanedStatuses = Object.entries(modalStatuses).reduce((acc, [memberId, status]) => {
-        if (status !== "not-set") {
-          acc[memberId] = status;
-        }
-        return acc;
-      }, {});
-
       const rosterRef = doc(db, "youth-rosters", selectedScheduleDate);
 
-      if (Object.keys(cleanedStatuses).length === 0) {
-        await deleteDoc(rosterRef);
-      } else {
-        await setDoc(rosterRef, {
-          date: selectedScheduleDate,
-          members: cleanedStatuses,
-          updatedAt: serverTimestamp(),
-        });
-      }
+      await runTransaction(db, async (transaction) => {
+        const rosterSnap = await transaction.get(rosterRef);
+        const existingData = rosterSnap.exists() ? rosterSnap.data() : {};
+        const existingMembers = existingData?.members || {};
+        const existingAttendance = existingData?.attendance || {};
+
+        const nextMembers = Object.entries(modalStatuses).reduce((acc, [memberId, status]) => {
+          if (status !== "not-set") {
+            acc[memberId] = status;
+          }
+          return acc;
+        }, {});
+
+        const nextAttendance = Object.entries(existingAttendance).reduce(
+          (acc, [memberId, status]) => {
+            if (nextMembers[memberId] === "scheduled") {
+              acc[memberId] = status;
+            }
+            return acc;
+          },
+          {}
+        );
+
+        const affectedMemberIds = new Set([
+          ...Object.keys(existingMembers),
+          ...Object.keys(nextMembers),
+          ...Object.keys(existingAttendance),
+        ]);
+
+        for (const memberId of affectedMemberIds) {
+          const oldScheduled = existingMembers[memberId] === "scheduled";
+          const newScheduled = nextMembers[memberId] === "scheduled";
+          const oldPresent = existingAttendance[memberId] === "present";
+          const newPresent = nextAttendance[memberId] === "present";
+
+          const scheduledDelta =
+            (newScheduled ? 1 : 0) - (oldScheduled ? 1 : 0);
+          const presentDelta =
+            (newPresent ? 1 : 0) - (oldPresent ? 1 : 0);
+
+          if (scheduledDelta !== 0 || presentDelta !== 0) {
+            const memberRef = doc(db, "youth-members", memberId);
+            const memberSnap = await transaction.get(memberRef);
+
+            if (memberSnap.exists()) {
+              const memberData = memberSnap.data();
+              const currentTotalScheduled =
+                Number(memberData?.totalScheduled ?? memberData?.totalSchedules ?? 0) || 0;
+              const currentTotalPresent =
+                Number(memberData?.totalPresent ?? 0) || 0;
+
+              transaction.update(memberRef, {
+                totalScheduled: Math.max(0, currentTotalScheduled + scheduledDelta),
+                totalPresent: Math.max(0, currentTotalPresent + presentDelta),
+                updatedAt: serverTimestamp(),
+              });
+            }
+          }
+        }
+
+        if (
+          Object.keys(nextMembers).length === 0 &&
+          Object.keys(nextAttendance).length === 0
+        ) {
+          transaction.delete(rosterRef);
+        } else {
+          transaction.set(rosterRef, {
+            date: selectedScheduleDate,
+            members: nextMembers,
+            attendance: nextAttendance,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
 
       setShowSetScheduleModal(false);
       setModalStatuses({});
@@ -496,6 +766,76 @@ const YouthRosterPage = () => {
       console.error("Error saving youth schedule:", error);
     } finally {
       setIsSavingSchedule(false);
+    }
+  };
+
+  const handleSaveAttendance = async () => {
+    if (!selectedAttendanceDate) return;
+
+    try {
+      setIsSavingAttendance(true);
+
+      const rosterRef = doc(db, "youth-rosters", selectedAttendanceDate);
+
+      await runTransaction(db, async (transaction) => {
+        const rosterSnap = await transaction.get(rosterRef);
+
+        if (!rosterSnap.exists()) {
+          throw new Error("Roster does not exist for the selected date");
+        }
+
+        const existingData = rosterSnap.data();
+        const existingMembers = existingData?.members || {};
+        const existingAttendance = existingData?.attendance || {};
+        const scheduledMemberIds = getScheduledMemberIds({
+          members: existingMembers,
+        });
+
+        const nextAttendance = scheduledMemberIds.reduce((acc, memberId) => {
+          const nextStatus = modalAttendanceStatuses[memberId] || "not-marked";
+          if (nextStatus !== "not-marked") {
+            acc[memberId] = nextStatus;
+          }
+          return acc;
+        }, {});
+
+        for (const memberId of scheduledMemberIds) {
+          const oldPresent = existingAttendance[memberId] === "present";
+          const newPresent = nextAttendance[memberId] === "present";
+          const presentDelta =
+            (newPresent ? 1 : 0) - (oldPresent ? 1 : 0);
+
+          if (presentDelta !== 0) {
+            const memberRef = doc(db, "youth-members", memberId);
+            const memberSnap = await transaction.get(memberRef);
+
+            if (memberSnap.exists()) {
+              const memberData = memberSnap.data();
+              const currentTotalPresent =
+                Number(memberData?.totalPresent ?? 0) || 0;
+
+              transaction.update(memberRef, {
+                totalPresent: Math.max(0, currentTotalPresent + presentDelta),
+                updatedAt: serverTimestamp(),
+              });
+            }
+          }
+        }
+
+        transaction.set(rosterRef, {
+          date: selectedAttendanceDate,
+          members: existingMembers,
+          attendance: nextAttendance,
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      setShowAttendanceModal(false);
+      setModalAttendanceStatuses({});
+    } catch (error) {
+      console.error("Error saving attendance:", error);
+    } finally {
+      setIsSavingAttendance(false);
     }
   };
 
@@ -535,7 +875,7 @@ const YouthRosterPage = () => {
       datesToPrint = saturdays.filter((date) => {
         const dateKey = formatDateKey(date);
         const schedule = schedules.get(dateKey);
-        return schedule && Object.keys(schedule.members || {}).length > 0;
+        return getScheduledMemberIds(schedule).length > 0;
       });
 
       if (datesToPrint.length === 0) {
@@ -573,16 +913,24 @@ const YouthRosterPage = () => {
             {monthName} Cleaning Schedule
           </h2>
           <p className="text-muted-foreground mt-1">
-            Set youth cleaning schedules using the schedule form
+            Set schedules and mark attendance for scheduled Saturdays
           </p>
         </div>
 
         <div className="flex flex-col sm:flex-row gap-3">
           <button
-            onClick={openSetScheduleModal}
+            onClick={() => setShowSetScheduleModal(true)}
             className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold text-sm transition-colors"
           >
             Set Schedule
+          </button>
+
+          <button
+            onClick={() => setShowAttendanceModal(true)}
+            disabled={setScheduleDates.length === 0}
+            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold text-sm transition-colors disabled:opacity-50"
+          >
+            Mark Attendance
           </button>
 
           <div className="flex gap-2">
@@ -619,7 +967,7 @@ const YouthRosterPage = () => {
 
             <button
               onClick={handlePrint}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold text-sm transition-colors"
+              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold text-sm transition-colors"
             >
               Print
             </button>
@@ -718,13 +1066,25 @@ const YouthRosterPage = () => {
         onClose={closeSetScheduleModal}
         youthMembers={youthMembers}
         saturdays={saturdays}
-        schedules={schedules}
         selectedDate={selectedScheduleDate}
         setSelectedDate={setSelectedScheduleDate}
         modalStatuses={modalStatuses}
         setModalStatuses={setModalStatuses}
         onSave={handleSaveSchedule}
         isSaving={isSavingSchedule}
+      />
+
+      <MarkAttendanceModal
+        open={showAttendanceModal}
+        onClose={closeAttendanceModal}
+        availableDates={setScheduleDates}
+        selectedDate={selectedAttendanceDate}
+        setSelectedDate={setSelectedAttendanceDate}
+        scheduledMembers={scheduledMembersForAttendance}
+        modalAttendanceStatuses={modalAttendanceStatuses}
+        setModalAttendanceStatuses={setModalAttendanceStatuses}
+        onSave={handleSaveAttendance}
+        isSaving={isSavingAttendance}
       />
     </div>
   );

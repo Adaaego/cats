@@ -1,8 +1,8 @@
-'use client';
+
 
 import { useEffect, useMemo, useState } from 'react';
 import { collection, onSnapshot } from 'firebase/firestore';
-import { db } from '../firebase/firebase';
+import { db } from "../../firebase/firebase";
 
 const normalizeYouthMember = (docSnap) => {
   const data = docSnap.data();

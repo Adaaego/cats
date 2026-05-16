@@ -8,7 +8,7 @@ import {
   query,
   where,
 } from "firebase/firestore";
-import { db } from "../firebase/firebase";
+import { db } from "../../firebase/firebase";
 
 const formatMemberName = (member) => {
   const firstName = String(member.firstName || "").trim();
