@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   collection,
   doc,
@@ -59,7 +60,7 @@ const normalizeYouthMember = (docSnap) => {
   return {
     id: docSnap.id,
     memberId: data?.memberId || docSnap.id,
-    name: data?.name || "Unnamed Member",
+    name: data?.fullName || data?.name || "Unnamed Member",
     phone: data?.phone || data?.phoneNumber || "",
     totalScheduled: Number(data?.totalScheduled ?? data?.totalSchedules ?? 0) || 0,
     totalPresent: Number(data?.totalPresent ?? 0) || 0,
@@ -250,11 +251,11 @@ const SetScheduleModal = ({
   onSave,
   isSaving,
 }) => {
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
-  return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4">
-      <div className="bg-card rounded-lg p-6 max-w-3xl w-full mx-4 shadow-lg border border-border max-h-[90vh] overflow-hidden flex flex-col">
+  return createPortal(
+    <div className="fixed inset-0 z-[200] flex items-start justify-center px-4 pt-24 pointer-events-none">
+      <div className="bg-card rounded-lg p-6 max-w-3xl w-full shadow-xl border border-border max-h-[90vh] overflow-hidden flex flex-col pointer-events-auto">
         <div className="flex items-start justify-between gap-4 mb-4">
           <div>
             <h2 className="text-xl font-bold text-foreground">Set Schedule</h2>
@@ -371,7 +372,8 @@ const SetScheduleModal = ({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
@@ -387,11 +389,11 @@ const MarkAttendanceModal = ({
   onSave,
   isSaving,
 }) => {
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
-  return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4">
-      <div className="bg-card rounded-lg p-6 max-w-3xl w-full mx-4 shadow-lg border border-border max-h-[90vh] overflow-hidden flex flex-col">
+  return createPortal(
+    <div className="fixed inset-0 z-[200] flex items-start justify-center px-4 pt-24 pointer-events-none">
+      <div className="bg-card rounded-lg p-6 max-w-3xl w-full shadow-xl border border-border max-h-[90vh] overflow-hidden flex flex-col pointer-events-auto">
         <div className="flex items-start justify-between gap-4 mb-4">
           <div>
             <h2 className="text-xl font-bold text-foreground">Mark Attendance</h2>
@@ -508,7 +510,8 @@ const MarkAttendanceModal = ({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
