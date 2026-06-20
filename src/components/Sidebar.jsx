@@ -28,7 +28,7 @@ export default function Sidebar({ activeTab, onTabChange }) {
     { id: "monthly-reports", label: "Financial Reports", Icon: BarChart3 },
     { id: "members", label: "Members", Icon: Users },
     { id: "attendance", label: "Attendance", Icon: CalendarCheck },
-    { id: "youth-church", label: "Youth Church", Icon: Church },
+    // { id: "youth-church", label: "Youth Church", Icon: Church },
   ];
 
   const handleSignOut = async () => {

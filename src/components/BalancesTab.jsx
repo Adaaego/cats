@@ -8,6 +8,7 @@ import {
   setDoc,
 } from "firebase/firestore";
 import { db } from "../firebase/firebase";
+import { X, Plus } from "lucide-react";
 
 const createWalletId = (name) =>
   String(name || "")
@@ -62,7 +63,7 @@ const normalizeTransaction = (id, data) => {
   };
 };
 
-const CreateWalletForm = ({ onSuccess, onCancel }) => {
+const CreateWalletForm = ({ showForm, onSuccess, onCancel }) => {
   const [walletName, setWalletName] = useState("");
   const [walletValue, setWalletValue] = useState("");
   const [error, setError] = useState("");
@@ -116,6 +117,8 @@ const CreateWalletForm = ({ onSuccess, onCancel }) => {
         createdAt: serverTimestamp(),
       });
 
+      setWalletName("");
+      setWalletValue("");
       onSuccess();
     } catch (err) {
       console.error("Error creating wallet:", err);
@@ -125,67 +128,83 @@ const CreateWalletForm = ({ onSuccess, onCancel }) => {
     }
   };
 
+  const handleCancel = () => {
+    setWalletName("");
+    setWalletValue("");
+    setError("");
+    onCancel();
+  };
+
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 px-4">
-      <div className="w-full max-w-md rounded-xl bg-card border border-border shadow-xl p-6">
-        <h3 className="text-xl font-bold text-foreground">Create Wallet</h3>
-        <p className="text-sm text-muted-foreground mt-1">
-          Add a new wallet and opening balance
-        </p>
+    <div
+      className={`grid transition-all duration-300 ease-out ${
+        showForm ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+      }`}
+    >
+      <div className="overflow-hidden">
+        <div
+          className={`w-full sm:max-w-md bg-card rounded-xl p-5 sm:p-6 border-2 border-secondary shadow-sm transition-all duration-300 ease-out ${
+            showForm
+              ? "translate-y-0 scale-100"
+              : "-translate-y-2 scale-[0.98] pointer-events-none"
+          }`}
+        >
+          <h3 className="text-lg font-semibold text-foreground mb-5">Create Wallet</h3>
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <div>
-            <label className="block text-sm font-semibold text-foreground mb-2">
-              Wallet Name
-            </label>
-            <input
-              type="text"
-              value={walletName}
-              onChange={(e) => setWalletName(e.target.value)}
-              placeholder="Bank Account"
-              disabled={isSaving}
-              className="w-full px-4 py-3 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-semibold text-foreground mb-2">
-              Opening Balance
-            </label>
-            <input
-              type="number"
-              value={walletValue}
-              onChange={(e) => setWalletValue(e.target.value)}
-              placeholder="530000"
-              disabled={isSaving}
-              className="w-full px-4 py-3 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-            />
-          </div>
-
-          {error && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-              {error}
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-sm font-semibold text-foreground mb-2">
+                Wallet Name
+              </label>
+              <input
+                type="text"
+                value={walletName}
+                onChange={(e) => setWalletName(e.target.value)}
+                placeholder="Bank Account"
+                disabled={isSaving}
+                className="w-full px-4 py-3 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+              />
             </div>
-          )}
 
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onCancel}
-              disabled={isSaving}
-              className="px-4 py-2 rounded-lg border border-border text-sm font-semibold text-foreground hover:bg-muted"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isSaving}
-              className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90"
-            >
-              {isSaving ? "Saving..." : "Create Wallet"}
-            </button>
-          </div>
-        </form>
+            <div>
+              <label className="block text-sm font-semibold text-foreground mb-2">
+                Opening Balance
+              </label>
+              <input
+                type="number"
+                value={walletValue}
+                onChange={(e) => setWalletValue(e.target.value)}
+                placeholder="530000"
+                disabled={isSaving}
+                className="w-full px-4 py-3 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+            </div>
+
+            {error && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                {error}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={handleCancel}
+                disabled={isSaving}
+                className="px-4 py-2 rounded-lg border border-border text-sm font-semibold text-foreground hover:bg-muted"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSaving}
+                className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90"
+              >
+                {isSaving ? "Saving..." : "Create Wallet"}
+              </button>
+            </div>
+          </form>
+        </div>
       </div>
     </div>
   );
@@ -282,7 +301,7 @@ const BalancesTab = () => {
         </p>
       </div>
 
-      <div className="bg-gradient-to-r from-primary to-primary/80 rounded-xl p-6 text-primary-foreground shadow-lg">
+      <div className="bg-linear-to-r from-primary to-primary/80 rounded-xl p-6 text-primary-foreground shadow-lg">
         <p className="text-sm font-semibold opacity-90 uppercase">
           Total Balance Across All Wallets
         </p>
@@ -293,11 +312,27 @@ const BalancesTab = () => {
         <div className="flex justify-between items-center mb-4">
           <h2 className="text-xl font-bold text-foreground">Wallets</h2>
           <button
-            onClick={() => setShowCreateWallet(true)}
-            className="px-4 py-2 bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg font-semibold text-sm transition-colors"
+            onClick={() => setShowCreateWallet((prev) => !prev)}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg font-semibold text-sm transition-colors"
           >
-            Create Wallet
+            {showCreateWallet ? (
+              <>
+                <X size={15} /> Cancel
+              </>
+            ) : (
+              <>
+                <Plus size={15} /> Create Wallet
+              </>
+            )}
           </button>
+        </div>
+
+        <div className="mb-4">
+          <CreateWalletForm
+            showForm={showCreateWallet}
+            onSuccess={() => setShowCreateWallet(false)}
+            onCancel={() => setShowCreateWallet(false)}
+          />
         </div>
 
         {loadingWallets ? (
@@ -318,15 +353,7 @@ const BalancesTab = () => {
                 >
                   <div className="flex justify-between items-start mb-4 gap-3">
                     <h3 className="font-bold text-foreground text-lg">{wallet.name}</h3>
-                    <div
-                      className={`flex items-center gap-1 px-2 py-1 rounded text-sm font-semibold ${
-                        change.isPositive
-                          ? "bg-emerald-100 text-emerald-700"
-                          : "bg-red-100 text-red-700"
-                      }`}
-                    >
-                      {change.isPositive ? "+" : "-"} {change.percentage}%
-                    </div>
+                   
                   </div>
 
                   <p className="text-3xl font-bold text-foreground mb-4">
@@ -445,13 +472,6 @@ const BalancesTab = () => {
           </div>
         </div>
       </div>
-
-      {showCreateWallet && (
-        <CreateWalletForm
-          onSuccess={() => setShowCreateWallet(false)}
-          onCancel={() => setShowCreateWallet(false)}
-        />
-      )}
     </div>
   );
 };
