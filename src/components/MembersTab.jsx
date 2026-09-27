@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+
 import {
   Download,
   UserPlus,
@@ -8,20 +9,39 @@ import {
   UserCheck,
   UserX,
 } from "lucide-react";
+
 import { members as memberService } from "../Lib/memberService";
 import { exportMembersToCSV } from "../Lib/csvExports";
 
 export default function MembersTab() {
-  const [members, setMembers] = useState(() => memberService.getCached());
-  const [loading, setLoading] = useState(() => !memberService.hasLoaded());
+  /*
+   * Member data is initially populated from the service cache so the
+   * page can display previously loaded data immediately while the
+   * realtime subscription refreshes in the background.
+   */
+  const [members, setMembers] = useState(() =>
+    memberService.getCached()
+  );
+
+  const [loading, setLoading] = useState(
+    () => !memberService.hasLoaded()
+  );
+
   const [showForm, setShowForm] = useState(false);
+
   const [formData, setFormData] = useState({
     fullName: "",
     phoneNumber: "",
     status: "active",
   });
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const [isSubmitting, setIsSubmitting] =
+    useState(false);
+
+  /*
+   * Subscribe to the member directory so additions, deletions and
+   * status changes are reflected without requiring a page refresh.
+   */
   useEffect(() => {
     const unsubscribe = memberService.subscribe(
       (list) => {
@@ -29,7 +49,11 @@ export default function MembersTab() {
         setLoading(false);
       },
       (error) => {
-        console.error("Error loading members:", error);
+        console.error(
+          "Error loading members:",
+          error
+        );
+
         setLoading(false);
       }
     );
@@ -37,32 +61,65 @@ export default function MembersTab() {
     return () => unsubscribe();
   }, []);
 
+  /*
+   * Add a member through the member service.
+   *
+   * The form is reset only after the save succeeds so user input is
+   * preserved if an error occurs.
+   */
   const handleAddMember = async (e) => {
     e.preventDefault();
 
-    if (!formData.fullName.trim() || !formData.phoneNumber.trim()) return;
+    if (
+      !formData.fullName.trim() ||
+      !formData.phoneNumber.trim()
+    ) {
+      return;
+    }
 
     setIsSubmitting(true);
 
     try {
       await memberService.add(formData);
-      setFormData({ fullName: "", phoneNumber: "", status: "active" });
+
+      setFormData({
+        fullName: "",
+        phoneNumber: "",
+        status: "active",
+      });
+
       setShowForm(false);
-    } catch (err) {
-      console.error("Error adding member:", err);
+    } catch (error) {
+      console.error(
+        "Error adding member:",
+        error
+      );
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleToggleStatus = async (id, current) => {
+  /*
+   * Status is intentionally toggled from the directory itself so
+   * administrators can quickly activate or deactivate members without
+   * needing a separate edit screen.
+   */
+  const handleToggleStatus = async (
+    id,
+    currentStatus
+  ) => {
     try {
       await memberService.updateStatus(
         id,
-        current === "active" ? "inactive" : "active"
+        currentStatus === "active"
+          ? "inactive"
+          : "active"
       );
-    } catch (e) {
-      console.error("Error updating status:", e);
+    } catch (error) {
+      console.error(
+        "Error updating status:",
+        error
+      );
     }
   };
 
@@ -71,64 +128,158 @@ export default function MembersTab() {
   };
 
   const handleDeleteMember = async (id) => {
-    if (!window.confirm("Are you sure you want to delete this member?")) return;
+    const confirmed = window.confirm(
+      "Are you sure you want to delete this member?"
+    );
+
+    if (!confirmed) return;
 
     try {
       await memberService.delete(id);
-    } catch (e) {
-      console.error("Error deleting member:", e);
+    } catch (error) {
+      console.error(
+        "Error deleting member:",
+        error
+      );
     }
   };
 
+  /*
+   * Active and inactive totals are derived from the member list
+   * instead of being stored independently, preventing count mismatch.
+   */
   const activeCount = useMemo(
-    () => members.filter((m) => m.status !== "inactive").length,
+    () =>
+      members.filter(
+        (member) =>
+          member.status !== "inactive"
+      ).length,
     [members]
   );
 
-  const inactiveCount = members.length - activeCount;
+  const inactiveCount =
+    members.length - activeCount;
 
   return (
-    <div className="space-y-6 p-1">
-
-      {/* Header */}
+    <div className="space-y-7">
+      {/* Page heading and actions */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-2xl sm:text-3xl font-bold text-foreground">Church Members</h2>
-          <p className="text-muted-foreground mt-1 text-sm sm:text-base">
+          <h2 className="text-[26px] sm:text-[30px] font-semibold tracking-[-0.02em] text-[#1F1F1F]">
+            Church Members
+          </h2>
+
+          <p className="mt-2 text-[15px] sm:text-base text-[#6F6F6F] leading-relaxed">
             Manage your congregation directory
           </p>
-          <div className="flex items-center gap-3 mt-2 text-xs sm:text-sm flex-wrap">
-            <span className="text-muted-foreground">
-              {members.length} member{members.length !== 1 ? "s" : ""} total
+
+          {/*
+           * Counts are kept visually quiet because they are supporting
+           * information rather than the primary purpose of the page.
+           *
+           * Green remains on "active" because it communicates status.
+           */}
+          <div className="flex items-center gap-3 mt-2.5 text-[13px] flex-wrap">
+            <span className="text-[#777777]">
+              {members.length}{" "}
+              {members.length === 1
+                ? "member"
+                : "members"}{" "}
+              total
             </span>
-            <span className="text-emerald-600 font-medium">{activeCount} active</span>
+
+            <span className="text-[#367A52] font-medium">
+              {activeCount} active
+            </span>
+
             {inactiveCount > 0 && (
-              <span className="text-muted-foreground">{inactiveCount} inactive</span>
+              <span className="text-[#888888]">
+                {inactiveCount} inactive
+              </span>
             )}
           </div>
         </div>
 
         <div className="flex gap-2 flex-wrap">
+          {/*
+           * Export is a secondary action, so it uses a white button.
+           * Add Member remains the primary dark action.
+           */}
           <button
-            onClick={() => exportMembersToCSV(members)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold text-sm transition-colors shadow-sm"
+            onClick={() =>
+              exportMembersToCSV(members)
+            }
+            className="
+              inline-flex
+              items-center
+              justify-center
+              gap-2
+              px-4
+              py-2.5
+              bg-white
+              border
+              border-[#DADADA]
+              text-[#333333]
+              rounded-xl
+              font-medium
+              text-[14px]
+              hover:bg-[#F6F6F6]
+              transition-colors
+            "
           >
-            <Download size={15} />
-            <span className="hidden sm:inline">Export CSV</span>
-            <span className="sm:hidden">Export</span>
+            <Download
+              size={15}
+              strokeWidth={1.8}
+            />
+
+            <span className="hidden sm:inline">
+              Export CSV
+            </span>
+
+            <span className="sm:hidden">
+              Export
+            </span>
           </button>
 
           <button
-            onClick={() => setShowForm((prev) => !prev)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg font-semibold text-sm transition-colors shadow-sm"
+            onClick={() =>
+              setShowForm(
+                (previous) => !previous
+              )
+            }
+            className="
+              inline-flex
+              items-center
+              justify-center
+              gap-2
+              px-4
+              py-2.5
+              bg-[#1F1F1F]
+              text-white
+              rounded-xl
+              font-medium
+              text-[14px]
+              hover:bg-black
+              transition-colors
+            "
           >
             {showForm ? (
               <>
-                <X size={15} /> Cancel
+                <X
+                  size={15}
+                  strokeWidth={1.8}
+                />
+
+                Cancel
               </>
             ) : (
               <>
-                <UserPlus size={15} /> Add Member
+                <UserPlus
+                  size={15}
+                  strokeWidth={1.8}
+                />
+
+                Add Member
               </>
             )}
           </button>
@@ -138,165 +289,389 @@ export default function MembersTab() {
       {/* Add member form */}
       <div
         className={`grid transition-all duration-300 ease-out ${
-          showForm ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+          showForm
+            ? "grid-rows-[1fr] opacity-100"
+            : "grid-rows-[0fr] opacity-0"
         }`}
       >
         <div className="overflow-hidden">
           <div
-            className={`w-full sm:max-w-md bg-card rounded-xl p-5 sm:p-6 border-2 border-secondary shadow-sm transition-all duration-300 ease-out ${
+            className={`w-full sm:max-w-lg bg-white rounded-2xl p-5 sm:p-6 border border-[#E5E5E5] transition-all duration-300 ease-out ${
               showForm
-                ? "translate-y-0 scale-100"
-                : "-translate-y-2 scale-[0.98] pointer-events-none"
+                ? "translate-y-0 opacity-100"
+                : "-translate-y-2 opacity-0 pointer-events-none"
             }`}
           >
-            <h3 className="text-lg font-semibold text-foreground mb-5">Add Member</h3>
+            <div className="mb-6">
+              <h3 className="text-[18px] font-semibold text-[#1F1F1F]">
+                Add Member
+              </h3>
 
-            <form onSubmit={handleAddMember} className="space-y-4">
+              <p className="text-[14px] text-[#777777] mt-1">
+                Add a person to the church member directory.
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleAddMember}
+              className="space-y-5"
+            >
               <div>
-                <label className="block text-sm font-semibold text-foreground mb-2">
+                <label className="block text-[14px] font-medium text-[#2A2A2A] mb-2">
                   Full Name
                 </label>
+
                 <input
                   type="text"
                   value={formData.fullName}
                   onChange={(e) =>
-                    setFormData((p) => ({ ...p, fullName: e.target.value }))
+                    setFormData(
+                      (previous) => ({
+                        ...previous,
+                        fullName:
+                          e.target.value,
+                      })
+                    )
                   }
                   placeholder="Enter full name"
-                  className="w-full px-4 py-3 border border-border rounded-lg bg-background text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent transition-all text-base"
                   required
                   disabled={isSubmitting}
+                  className="
+                    w-full
+                    px-4
+                    py-3
+                    rounded-xl
+                    border
+                    border-[#DEDEDE]
+                    bg-[#F6F6F6]
+                    text-[15px]
+                    text-[#1F1F1F]
+                    placeholder:text-[#A0A0A0]
+                    outline-none
+                    transition
+                    focus:bg-white
+                    focus:border-[#AFAFAF]
+                    focus:ring-2
+                    focus:ring-black/5
+                    disabled:opacity-60
+                  "
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-semibold text-foreground mb-2">
+                <label className="block text-[14px] font-medium text-[#2A2A2A] mb-2">
                   Phone Number
                 </label>
+
                 <input
                   type="tel"
-                  value={formData.phoneNumber}
+                  value={
+                    formData.phoneNumber
+                  }
                   onChange={(e) =>
-                    setFormData((p) => ({ ...p, phoneNumber: e.target.value }))
+                    setFormData(
+                      (previous) => ({
+                        ...previous,
+                        phoneNumber:
+                          e.target.value,
+                      })
+                    )
                   }
                   placeholder="Enter phone number"
-                  className="w-full px-4 py-3 border border-border rounded-lg bg-background text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent transition-all text-base"
                   required
                   disabled={isSubmitting}
+                  className="
+                    w-full
+                    px-4
+                    py-3
+                    rounded-xl
+                    border
+                    border-[#DEDEDE]
+                    bg-[#F6F6F6]
+                    text-[15px]
+                    text-[#1F1F1F]
+                    placeholder:text-[#A0A0A0]
+                    outline-none
+                    transition
+                    focus:bg-white
+                    focus:border-[#AFAFAF]
+                    focus:ring-2
+                    focus:ring-black/5
+                    disabled:opacity-60
+                  "
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-semibold text-foreground mb-2">
+                <label className="block text-[14px] font-medium text-[#2A2A2A] mb-2">
                   Status
                 </label>
+
                 <select
                   value={formData.status}
                   onChange={(e) =>
-                    setFormData((p) => ({ ...p, status: e.target.value }))
+                    setFormData(
+                      (previous) => ({
+                        ...previous,
+                        status:
+                          e.target.value,
+                      })
+                    )
                   }
-                  className="w-full px-4 py-3 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent transition-all text-base"
                   disabled={isSubmitting}
+                  className="
+                    w-full
+                    px-4
+                    py-3
+                    rounded-xl
+                    border
+                    border-[#DEDEDE]
+                    bg-[#F6F6F6]
+                    text-[15px]
+                    text-[#1F1F1F]
+                    outline-none
+                    transition
+                    focus:bg-white
+                    focus:border-[#AFAFAF]
+                    focus:ring-2
+                    focus:ring-black/5
+                    disabled:opacity-60
+                  "
                 >
-                  <option value="active">Active</option>
-                  <option value="inactive">Inactive</option>
+                  <option value="active">
+                    Active
+                  </option>
+
+                  <option value="inactive">
+                    Inactive
+                  </option>
                 </select>
               </div>
 
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full px-4 py-3 bg-secondary hover:bg-secondary/90 text-secondary-foreground rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {isSubmitting ? "Saving Member..." : "Save Member"}
-              </button>
+              <div className="flex justify-end pt-1">
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="
+                    w-full
+                    sm:w-auto
+                    px-5
+                    py-2.5
+                    bg-[#1F1F1F]
+                    text-white
+                    rounded-xl
+                    font-medium
+                    text-[14px]
+                    hover:bg-black
+                    transition-colors
+                    disabled:opacity-50
+                    disabled:cursor-not-allowed
+                  "
+                >
+                  {isSubmitting
+                    ? "Saving Member..."
+                    : "Save Member"}
+                </button>
+              </div>
             </form>
           </div>
         </div>
       </div>
 
       {/* Members table — desktop */}
-      <div className="hidden sm:block rounded-xl border border-border overflow-hidden shadow-sm">
+      <div className="hidden sm:block bg-white rounded-2xl border border-[#DDDDDD] overflow-hidden">
         <table className="w-full">
+          {/*
+           * The header follows the same treatment used elsewhere in the
+           * dashboard: light gray background, visible border and dark text.
+           *
+           * This is easier to scan than the previous dark filled header
+           * and keeps the overall interface calm.
+           */}
           <thead>
-            <tr className="bg-primary text-primary-foreground">
-              <th className="px-6 py-4 text-left font-semibold text-sm">Full Name</th>
-              <th className="px-6 py-4 text-left font-semibold text-sm">Phone Number</th>
-              <th className="px-6 py-4 text-center font-semibold text-sm">Status</th>
-              <th className="px-6 py-4 text-center font-semibold text-sm">Actions</th>
+            <tr className="bg-[#EFEFEF] border-y border-[#DEDEDE]">
+              <th className="px-6 py-4 text-left text-[13px] font-semibold text-[#444444]">
+                Full Name
+              </th>
+
+              <th className="px-6 py-4 text-left text-[13px] font-semibold text-[#444444]">
+                Phone Number
+              </th>
+
+              <th className="px-6 py-4 text-center text-[13px] font-semibold text-[#444444]">
+                Status
+              </th>
+
+              <th className="px-6 py-4 text-center text-[13px] font-semibold text-[#444444]">
+                Actions
+              </th>
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-border">
+          <tbody>
             {loading ? (
-              [...Array(4)].map((_, idx) => (
-                <tr key={idx} className={idx % 2 !== 0 ? "bg-muted/20" : ""}>
-                  <td className="px-6 py-4">
-                    <div className="h-4 w-40 animate-pulse rounded bg-muted" />
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="h-4 w-32 animate-pulse rounded bg-muted" />
-                  </td>
-                  <td className="px-6 py-4 text-center">
-                    <div className="mx-auto h-7 w-20 animate-pulse rounded-full bg-muted" />
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="mx-auto flex w-fit gap-2">
-                      <div className="h-9 w-20 animate-pulse rounded-lg bg-muted" />
-                      <div className="h-9 w-24 animate-pulse rounded-lg bg-muted" />
-                    </div>
-                  </td>
-                </tr>
-              ))
+              [...Array(4)].map(
+                (_, index) => (
+                  <tr
+                    key={index}
+                    className="border-b last:border-b-0 border-[#EEEEEE]"
+                  >
+                    <td className="px-6 py-4">
+                      <div className="h-4 w-40 animate-pulse rounded bg-[#EEEEEE]" />
+                    </td>
+
+                    <td className="px-6 py-4">
+                      <div className="h-4 w-32 animate-pulse rounded bg-[#EEEEEE]" />
+                    </td>
+
+                    <td className="px-6 py-4 text-center">
+                      <div className="mx-auto h-7 w-20 animate-pulse rounded-full bg-[#EEEEEE]" />
+                    </td>
+
+                    <td className="px-6 py-4">
+                      <div className="mx-auto flex w-fit gap-2">
+                        <div className="h-9 w-20 animate-pulse rounded-lg bg-[#EEEEEE]" />
+
+                        <div className="h-9 w-24 animate-pulse rounded-lg bg-[#EEEEEE]" />
+                      </div>
+                    </td>
+                  </tr>
+                )
+              )
             ) : members.length === 0 ? (
               <tr>
-                <td colSpan={4} className="px-6 py-16 text-center text-muted-foreground text-sm">
-                  No members added yet. Click "Add Member" to register someone.
+                <td
+                  colSpan={4}
+                  className="px-6 py-16 text-center text-[14px] text-[#777777]"
+                >
+                  No members added yet.
+                  Click "Add Member" to
+                  register someone.
                 </td>
               </tr>
             ) : (
-              members.map((member, idx) => (
+              members.map((member) => (
                 <tr
                   key={member.id}
-                  className={`transition-colors hover:bg-muted/40 ${
-                    idx % 2 !== 0 ? "bg-muted/20" : ""
-                  }`}
+                  className="border-b last:border-b-0 border-[#EEEEEE] hover:bg-[#FAFAFA] transition-colors"
                 >
-                  <td className="px-6 py-4 text-foreground font-medium text-sm">
+                  <td className="px-6 py-4 text-[#2A2A2A] font-medium text-[14px]">
                     {member.fullName}
                   </td>
-                  <td className="px-6 py-4 text-foreground text-sm">
+
+                  <td className="px-6 py-4 text-[#555555] text-[14px]">
                     {member.phoneNumber}
                   </td>
+
                   <td className="px-6 py-4 text-center">
+                    {/*
+                     * Green is retained only for active status because it
+                     * communicates a meaningful state. Inactive stays neutral.
+                     */}
                     <button
-                      onClick={() => handleToggleStatus(member.id, member.status || "active")}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-full transition-colors ${
-                        member.status === "inactive"
-                          ? "bg-gray-100 text-gray-700 hover:bg-gray-200"
-                          : "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
+                      onClick={() =>
+                        handleToggleStatus(
+                          member.id,
+                          member.status ||
+                            "active"
+                        )
+                      }
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium rounded-full transition-colors ${
+                        member.status ===
+                        "inactive"
+                          ? "bg-[#F1F1F1] text-[#666666] hover:bg-[#E8E8E8]"
+                          : "bg-[#EEF7F1] text-[#367A52] hover:bg-[#E3F1E7]"
                       }`}
                     >
-                      {member.status === "inactive" ? (
-                        <><UserX size={11} /> Inactive</>
+                      {member.status ===
+                      "inactive" ? (
+                        <>
+                          <UserX
+                            size={11}
+                            strokeWidth={1.8}
+                          />
+
+                          Inactive
+                        </>
                       ) : (
-                        <><UserCheck size={11} /> Active</>
+                        <>
+                          <UserCheck
+                            size={11}
+                            strokeWidth={1.8}
+                          />
+
+                          Active
+                        </>
                       )}
                     </button>
                   </td>
+
                   <td className="px-6 py-4 text-center">
                     <div className="flex gap-2 justify-center">
+                      {/*
+                       * Call is kept neutral rather than blue.
+                       * Remove uses muted red because it is destructive.
+                       */}
                       <button
-                        onClick={() => handleCallMember(member.phoneNumber)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-blue-700 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
+                        onClick={() =>
+                          handleCallMember(
+                            member.phoneNumber
+                          )
+                        }
+                        className="
+                          inline-flex
+                          items-center
+                          gap-1.5
+                          px-3
+                          py-2
+                          text-[13px]
+                          font-medium
+                          text-[#444444]
+                          bg-white
+                          border
+                          border-[#DADADA]
+                          rounded-lg
+                          hover:bg-[#F6F6F6]
+                          transition-colors
+                        "
                       >
-                        <Phone size={13} /> Call
+                        <Phone
+                          size={13}
+                          strokeWidth={1.8}
+                        />
+
+                        Call
                       </button>
+
                       <button
-                        onClick={() => handleDeleteMember(member.id)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-red-700 bg-red-50 rounded-lg hover:bg-red-100 transition-colors"
+                        onClick={() =>
+                          handleDeleteMember(
+                            member.id
+                          )
+                        }
+                        className="
+                          inline-flex
+                          items-center
+                          gap-1.5
+                          px-3
+                          py-2
+                          text-[13px]
+                          font-medium
+                          text-[#A34444]
+                          bg-white
+                          border
+                          border-[#E5D4D4]
+                          rounded-lg
+                          hover:bg-[#FBEEEE]
+                          transition-colors
+                        "
                       >
-                        <Trash2 size={13} /> Remove
+                        <Trash2
+                          size={13}
+                          strokeWidth={1.8}
+                        />
+
+                        Remove
                       </button>
                     </div>
                   </td>
@@ -307,59 +682,147 @@ export default function MembersTab() {
         </table>
       </div>
 
-      {/* Members list — mobile cards */}
+      {/* Members list — mobile */}
       <div className="sm:hidden space-y-3">
         {loading ? (
-          [...Array(4)].map((_, i) => (
-            <div key={i} className="rounded-xl border border-border bg-card p-4 space-y-2">
-              <div className="h-4 w-40 animate-pulse rounded bg-muted" />
-              <div className="h-3.5 w-28 animate-pulse rounded bg-muted" />
-            </div>
-          ))
+          [...Array(4)].map(
+            (_, index) => (
+              <div
+                key={index}
+                className="rounded-2xl border border-[#E5E5E5] bg-white p-5 space-y-3"
+              >
+                <div className="h-4 w-40 animate-pulse rounded bg-[#EEEEEE]" />
+
+                <div className="h-3.5 w-28 animate-pulse rounded bg-[#EEEEEE]" />
+              </div>
+            )
+          )
         ) : members.length === 0 ? (
-          <div className="rounded-xl border border-border bg-card px-5 py-12 text-center text-muted-foreground text-sm">
-            No members added yet. Click "Add Member" to register someone.
+          <div className="rounded-2xl border border-[#E5E5E5] bg-white px-5 py-12 text-center text-[14px] text-[#777777]">
+            No members added yet.
+            Click "Add Member" to
+            register someone.
           </div>
         ) : (
           members.map((member) => (
             <div
               key={member.id}
-              className="rounded-xl border border-border bg-card p-4 flex flex-col gap-3"
+              className="rounded-2xl border border-[#E5E5E5] bg-white p-5 flex flex-col gap-4"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="font-semibold text-foreground text-sm">{member.fullName}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">{member.phoneNumber}</p>
+                  <p className="font-semibold text-[#1F1F1F] text-[15px]">
+                    {member.fullName}
+                  </p>
+
+                  <p className="text-[13px] text-[#777777] mt-1">
+                    {member.phoneNumber}
+                  </p>
                 </div>
 
                 <button
-                  onClick={() => handleToggleStatus(member.id, member.status || "active")}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-full transition-colors shrink-0 ${
-                    member.status === "inactive"
-                      ? "bg-gray-100 text-gray-700"
-                      : "bg-emerald-100 text-emerald-700"
+                  onClick={() =>
+                    handleToggleStatus(
+                      member.id,
+                      member.status ||
+                        "active"
+                    )
+                  }
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-full transition-colors shrink-0 ${
+                    member.status ===
+                    "inactive"
+                      ? "bg-[#F1F1F1] text-[#666666]"
+                      : "bg-[#EEF7F1] text-[#367A52]"
                   }`}
                 >
-                  {member.status === "inactive" ? (
-                    <><UserX size={10} /> Inactive</>
+                  {member.status ===
+                  "inactive" ? (
+                    <>
+                      <UserX
+                        size={10}
+                        strokeWidth={1.8}
+                      />
+
+                      Inactive
+                    </>
                   ) : (
-                    <><UserCheck size={10} /> Active</>
+                    <>
+                      <UserCheck
+                        size={10}
+                        strokeWidth={1.8}
+                      />
+
+                      Active
+                    </>
                   )}
                 </button>
               </div>
 
-              <div className="flex gap-2">
+              <div className="flex gap-2 pt-3 border-t border-[#EEEEEE]">
                 <button
-                  onClick={() => handleCallMember(member.phoneNumber)}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium text-blue-700 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
+                  onClick={() =>
+                    handleCallMember(
+                      member.phoneNumber
+                    )
+                  }
+                  className="
+                    flex-1
+                    inline-flex
+                    items-center
+                    justify-center
+                    gap-1.5
+                    px-3
+                    py-2.5
+                    text-[13px]
+                    font-medium
+                    text-[#444444]
+                    bg-white
+                    border
+                    border-[#DADADA]
+                    rounded-xl
+                    hover:bg-[#F6F6F6]
+                    transition-colors
+                  "
                 >
-                  <Phone size={13} /> Call
+                  <Phone
+                    size={13}
+                    strokeWidth={1.8}
+                  />
+
+                  Call
                 </button>
+
                 <button
-                  onClick={() => handleDeleteMember(member.id)}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium text-red-700 bg-red-50 rounded-lg hover:bg-red-100 transition-colors"
+                  onClick={() =>
+                    handleDeleteMember(
+                      member.id
+                    )
+                  }
+                  className="
+                    flex-1
+                    inline-flex
+                    items-center
+                    justify-center
+                    gap-1.5
+                    px-3
+                    py-2.5
+                    text-[13px]
+                    font-medium
+                    text-[#A34444]
+                    bg-white
+                    border
+                    border-[#E5D4D4]
+                    rounded-xl
+                    hover:bg-[#FBEEEE]
+                    transition-colors
+                  "
                 >
-                  <Trash2 size={13} /> Remove
+                  <Trash2
+                    size={13}
+                    strokeWidth={1.8}
+                  />
+
+                  Remove
                 </button>
               </div>
             </div>
