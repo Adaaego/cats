@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+
 import {
   Download,
   Wallet,
@@ -12,6 +13,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
+
 import { subscribeToServiceRecords } from "../Lib/serviceRecords";
 import { exportRecordsToCSV } from "../Lib/csvExports";
 
@@ -39,11 +41,20 @@ const QUARTERS = [
 
 const ITEMS_PER_PAGE = 20;
 
-const getQuarter = (monthIndex) => Math.floor(monthIndex / 3) + 1;
+const getQuarter = (monthIndex) =>
+  Math.floor(monthIndex / 3) + 1;
 
 export default function RecordsTab() {
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  /*
+   * `filterType` determines which date filter currently controls
+   * the records shown on screen.
+   *
+   * Supported values:
+   * all, today, month, quarter, custom
+   */
   const [filterType, setFilterType] = useState("all");
   const [customDate, setCustomDate] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
@@ -54,10 +65,19 @@ export default function RecordsTab() {
   const currentQuarter = getQuarter(currentMonthIndex);
 
   const [monthYear, setMonthYear] = useState(currentYear);
-  const [monthIndex, setMonthIndex] = useState(currentMonthIndex);
-  const [quarterYear, setQuarterYear] = useState(currentYear);
-  const [quarterValue, setQuarterValue] = useState(currentQuarter);
+  const [monthIndex, setMonthIndex] =
+    useState(currentMonthIndex);
 
+  const [quarterYear, setQuarterYear] =
+    useState(currentYear);
+
+  const [quarterValue, setQuarterValue] =
+    useState(currentQuarter);
+
+  /*
+   * Service records are subscribed to in real time so the page
+   * updates automatically when new service records are created.
+   */
   useEffect(() => {
     const unsubscribe = subscribeToServiceRecords(
       (data) => {
@@ -73,14 +93,32 @@ export default function RecordsTab() {
     return () => unsubscribe();
   }, []);
 
+  /*
+   * Changing a filter should always return the user to page one.
+   * This avoids situations where the previous page number does not
+   * exist in the newly filtered result set.
+   */
   useEffect(() => {
     setCurrentPage(1);
-  }, [filterType, customDate, monthYear, monthIndex, quarterYear, quarterValue, records]);
+  }, [
+    filterType,
+    customDate,
+    monthYear,
+    monthIndex,
+    quarterYear,
+    quarterValue,
+    records,
+  ]);
 
   const formatDate = (dateStr) => {
     if (!dateStr) return "-";
+
     const date = new Date(dateStr);
-    if (Number.isNaN(date.getTime())) return dateStr;
+
+    if (Number.isNaN(date.getTime())) {
+      return dateStr;
+    }
+
     return date.toLocaleDateString("en-US", {
       weekday: "short",
       month: "short",
@@ -91,8 +129,13 @@ export default function RecordsTab() {
 
   const formatDateShort = (dateStr) => {
     if (!dateStr) return "-";
+
     const date = new Date(dateStr);
-    if (Number.isNaN(date.getTime())) return dateStr;
+
+    if (Number.isNaN(date.getTime())) {
+      return dateStr;
+    }
+
     return date.toLocaleDateString("en-US", {
       month: "short",
       day: "numeric",
@@ -100,48 +143,86 @@ export default function RecordsTab() {
     });
   };
 
+  /*
+   * Calculates all money received during a service.
+   *
+   * Keep this calculation centralised so the desktop table,
+   * mobile cards and summary figures use the same definition.
+   */
   const calculateTotalMoneyReceived = (record) =>
     (record.offering || 0) +
     (record.childrenOffering || 0) +
     (record.contributions || 0) +
     (record.tithe || 0);
 
-  // years that actually have records, plus the current year so the picker
-  // always has something to show even before any service has been logged
+  /*
+   * Only show years that actually contain records, while also
+   * including the current year so the picker works before the
+   * first service record of a new year has been created.
+   */
   const yearsWithData = useMemo(() => {
     const years = new Set([currentYear]);
+
     records.forEach((record) => {
       if (!record.date) return;
-      const d = new Date(record.date);
-      if (!Number.isNaN(d.getTime())) years.add(d.getFullYear());
+
+      const date = new Date(record.date);
+
+      if (!Number.isNaN(date.getTime())) {
+        years.add(date.getFullYear());
+      }
     });
+
     return Array.from(years)
       .filter((year) => year <= currentYear)
       .sort((a, b) => b - a);
   }, [records, currentYear]);
 
-  const maxMonthForYear = (year) => (year === currentYear ? currentMonthIndex : 11);
-  const maxQuarterForYear = (year) => (year === currentYear ? currentQuarter : 4);
+  /*
+   * Prevent filters from pointing to a month or quarter
+   * that has not happened yet in the current year.
+   */
+  const maxMonthForYear = (year) =>
+    year === currentYear ? currentMonthIndex : 11;
 
-  // keep the month/quarter selection from pointing at a period that hasn't
-  // happened yet if the user picks an earlier year then switches back
+  const maxQuarterForYear = (year) =>
+    year === currentYear ? currentQuarter : 4;
+
   useEffect(() => {
     const max = maxMonthForYear(monthYear);
-    if (monthIndex > max) setMonthIndex(max);
+
+    if (monthIndex > max) {
+      setMonthIndex(max);
+    }
   }, [monthYear]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const max = maxQuarterForYear(quarterYear);
-    if (quarterValue > max) setQuarterValue(max);
+
+    if (quarterValue > max) {
+      setQuarterValue(max);
+    }
   }, [quarterYear]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /*
+   * Apply the active date filter before calculating summary values
+   * and pagination. Everything on the page therefore reflects the
+   * same filtered data set.
+   */
   const filteredRecords = useMemo(() => {
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const today = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate()
+    );
 
     return records.filter((record) => {
-      if (!record.date) return filterType === "all";
+      if (!record.date) {
+        return filterType === "all";
+      }
 
       const recordDate = new Date(record.date);
+
       if (Number.isNaN(recordDate.getTime())) {
         return filterType === "all";
       }
@@ -151,45 +232,101 @@ export default function RecordsTab() {
 
       switch (filterType) {
         case "today": {
-          const normalizedRecordDate = new Date(recordYear, recordMonth, recordDate.getDate());
-          return normalizedRecordDate.getTime() === today.getTime();
+          const normalizedRecordDate = new Date(
+            recordYear,
+            recordMonth,
+            recordDate.getDate()
+          );
+
+          return (
+            normalizedRecordDate.getTime() ===
+            today.getTime()
+          );
         }
 
         case "month":
-          return recordYear === monthYear && recordMonth === monthIndex;
+          return (
+            recordYear === monthYear &&
+            recordMonth === monthIndex
+          );
 
         case "quarter":
-          return recordYear === quarterYear && getQuarter(recordMonth) === quarterValue;
+          return (
+            recordYear === quarterYear &&
+            getQuarter(recordMonth) === quarterValue
+          );
 
         case "custom": {
           if (!customDate) return true;
+
           const selectedDate = new Date(customDate);
-          const normalizedRecordDate = new Date(recordYear, recordMonth, recordDate.getDate());
+
+          const normalizedRecordDate = new Date(
+            recordYear,
+            recordMonth,
+            recordDate.getDate()
+          );
+
           const normalizedSelectedDate = new Date(
             selectedDate.getFullYear(),
             selectedDate.getMonth(),
             selectedDate.getDate()
           );
-          return normalizedRecordDate.getTime() === normalizedSelectedDate.getTime();
+
+          return (
+            normalizedRecordDate.getTime() ===
+            normalizedSelectedDate.getTime()
+          );
         }
 
         default:
           return true;
       }
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records, filterType, customDate, monthYear, monthIndex, quarterYear, quarterValue]);
 
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    records,
+    filterType,
+    customDate,
+    monthYear,
+    monthIndex,
+    quarterYear,
+    quarterValue,
+  ]);
+
+  /*
+   * Summary values are calculated from filtered records rather
+   * than all records so they always match what the user is viewing.
+   */
   const totals = useMemo(() => {
     return filteredRecords.reduce(
       (acc, record) => ({
-        offering: acc.offering + (record.offering || 0),
-        childrenOffering: acc.childrenOffering + (record.childrenOffering || 0),
-        contributions: acc.contributions + (record.contributions || 0),
-        tithe: acc.tithe + (record.tithe || 0),
-        children: acc.children + (record.numberChildren || 0),
-        adults: acc.adults + (record.numberAdults || 0),
-        attendance: acc.attendance + (record.totalAttendance || 0),
+        offering:
+          acc.offering + (record.offering || 0),
+
+        childrenOffering:
+          acc.childrenOffering +
+          (record.childrenOffering || 0),
+
+        contributions:
+          acc.contributions +
+          (record.contributions || 0),
+
+        tithe:
+          acc.tithe + (record.tithe || 0),
+
+        children:
+          acc.children +
+          (record.numberChildren || 0),
+
+        adults:
+          acc.adults +
+          (record.numberAdults || 0),
+
+        attendance:
+          acc.attendance +
+          (record.totalAttendance || 0),
       }),
       {
         offering: 0,
@@ -204,23 +341,48 @@ export default function RecordsTab() {
   }, [filteredRecords]);
 
   const totalMoney =
-    totals.offering + totals.childrenOffering + totals.contributions + totals.tithe;
+    totals.offering +
+    totals.childrenOffering +
+    totals.contributions +
+    totals.tithe;
 
   const avgPerService =
-    filteredRecords.length > 0 ? totalMoney / filteredRecords.length : 0;
+    filteredRecords.length > 0
+      ? totalMoney / filteredRecords.length
+      : 0;
 
-  const totalPages = Math.max(1, Math.ceil(filteredRecords.length / ITEMS_PER_PAGE));
+  const totalPages = Math.max(
+    1,
+    Math.ceil(
+      filteredRecords.length / ITEMS_PER_PAGE
+    )
+  );
 
   const paginatedRecords = useMemo(() => {
-    const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
-    const endIndex = startIndex + ITEMS_PER_PAGE;
-    return filteredRecords.slice(startIndex, endIndex);
+    const startIndex =
+      (currentPage - 1) * ITEMS_PER_PAGE;
+
+    const endIndex =
+      startIndex + ITEMS_PER_PAGE;
+
+    return filteredRecords.slice(
+      startIndex,
+      endIndex
+    );
   }, [filteredRecords, currentPage]);
 
   const handleMonthYearChange = (e) => {
     const year = Number(e.target.value);
+
     setMonthYear(year);
-    setMonthIndex((prev) => Math.min(prev, maxMonthForYear(year)));
+
+    setMonthIndex((previous) =>
+      Math.min(
+        previous,
+        maxMonthForYear(year)
+      )
+    );
+
     setFilterType("month");
   };
 
@@ -231,8 +393,16 @@ export default function RecordsTab() {
 
   const handleQuarterYearChange = (e) => {
     const year = Number(e.target.value);
+
     setQuarterYear(year);
-    setQuarterValue((prev) => Math.min(prev, maxQuarterForYear(year)));
+
+    setQuarterValue((previous) =>
+      Math.min(
+        previous,
+        maxQuarterForYear(year)
+      )
+    );
+
     setFilterType("quarter");
   };
 
@@ -243,6 +413,7 @@ export default function RecordsTab() {
 
   const handleCustomDateChange = (e) => {
     const value = e.target.value;
+
     setCustomDate(value);
     setFilterType(value ? "custom" : "all");
   };
@@ -252,8 +423,16 @@ export default function RecordsTab() {
     setFilterType("all");
   };
 
-  const monthOptions = MONTH_NAMES.filter((_, idx) => idx <= maxMonthForYear(monthYear));
-  const quarterOptions = QUARTERS.filter((q) => q.value <= maxQuarterForYear(quarterYear));
+  const monthOptions = MONTH_NAMES.filter(
+    (_, index) =>
+      index <= maxMonthForYear(monthYear)
+  );
+
+  const quarterOptions = QUARTERS.filter(
+    (quarter) =>
+      quarter.value <=
+      maxQuarterForYear(quarterYear)
+  );
 
   const emptyMessage =
     records.length === 0
@@ -262,41 +441,76 @@ export default function RecordsTab() {
 
   if (loading) {
     return (
-      <div className="text-center py-12 text-muted-foreground text-sm">
+      <div className="bg-white border border-[#E5E5E5] rounded-2xl py-12 text-center text-[15px] text-[#777777]">
         Loading records...
       </div>
     );
   }
 
   return (
-    <div className="space-y-6 p-1">
+    <div className="space-y-7">
+      {/* Page heading and primary action */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-2xl sm:text-3xl font-bold text-foreground">
+          <h2 className="text-[26px] sm:text-[30px] font-semibold tracking-[-0.02em] text-[#1F1F1F]">
             Service Records
           </h2>
-          <p className="text-muted-foreground mt-1 text-sm sm:text-base">
-            Complete history of all Sunday and mid-week services
+
+          <p className="mt-2 text-[15px] sm:text-base text-[#6F6F6F] leading-relaxed">
+            Complete history of all Sunday and
+            mid-week services
           </p>
         </div>
 
+        {/*
+         * Primary actions across the dashboard use a dark button
+         * treatment. This provides strong contrast without introducing
+         * unnecessary decorative colours.
+         */}
         <button
-          onClick={() => exportRecordsToCSV(filteredRecords)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold text-sm transition-colors shadow-sm self-start"
+          onClick={() =>
+            exportRecordsToCSV(filteredRecords)
+          }
+          className="
+            inline-flex
+            items-center
+            justify-center
+            gap-2
+            px-4
+            py-2.5
+            rounded-xl
+            bg-[#1F1F1F]
+            text-white
+            text-[14px]
+            font-medium
+            hover:bg-black
+            transition-colors
+            self-start
+          "
         >
-          <Download size={15} />
-          <span className="hidden sm:inline">Export to CSV</span>
-          <span className="sm:hidden">Export</span>
+          <Download
+            size={16}
+            strokeWidth={1.8}
+          />
+
+          <span className="hidden sm:inline">
+            Export to CSV
+          </span>
+
+          <span className="sm:hidden">
+            Export
+          </span>
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      {/* Date filters */}
+      <div className="flex flex-wrap items-center gap-2.5">
         <button
           onClick={() => setFilterType("all")}
-          className={`h-9 sm:h-10 px-3 sm:px-4 rounded-lg font-medium text-xs sm:text-sm transition-all ${
+          className={`h-10 px-4 rounded-xl font-medium text-[14px] transition-colors ${
             filterType === "all"
-              ? "bg-primary text-primary-foreground shadow-sm"
-              : "bg-muted text-foreground hover:bg-muted/80"
+              ? "bg-[#1F1F1F] text-white"
+              : "bg-white border border-[#DDDDDD] text-[#444444] hover:bg-[#F1F1F1]"
           }`}
         >
           All Time
@@ -304,10 +518,10 @@ export default function RecordsTab() {
 
         <button
           onClick={() => setFilterType("today")}
-          className={`h-9 sm:h-10 px-3 sm:px-4 rounded-lg font-medium text-xs sm:text-sm transition-all ${
+          className={`h-10 px-4 rounded-xl font-medium text-[14px] transition-colors ${
             filterType === "today"
-              ? "bg-primary text-primary-foreground shadow-sm"
-              : "bg-muted text-foreground hover:bg-muted/80"
+              ? "bg-[#1F1F1F] text-white"
+              : "bg-white border border-[#DDDDDD] text-[#444444] hover:bg-[#F1F1F1]"
           }`}
         >
           Today
@@ -315,24 +529,33 @@ export default function RecordsTab() {
 
         {/* Month filter */}
         <div
-          className={`flex items-center h-9 sm:h-10 rounded-lg border shadow-sm transition-all overflow-hidden ${
+          className={`flex items-center h-10 rounded-xl border transition-all overflow-hidden ${
             filterType === "month"
-              ? "border-primary ring-2 ring-primary/15 bg-card"
-              : "border-border bg-card hover:border-primary/40"
+              ? "border-[#1F1F1F] bg-white ring-2 ring-black/5"
+              : "border-[#DDDDDD] bg-white hover:border-[#BDBDBD]"
           }`}
         >
-          <div className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 text-xs sm:text-sm text-muted-foreground border-r border-border h-full bg-muted/30">
-            <CalendarDays size={14} />
-            <span className="font-medium whitespace-nowrap hidden sm:inline">Month</span>
+          <div className="flex items-center gap-2 px-3 text-[13px] text-[#666666] border-r border-[#E5E5E5] h-full bg-[#F6F6F6]">
+            <CalendarDays
+              size={15}
+              strokeWidth={1.8}
+            />
+
+            <span className="font-medium whitespace-nowrap hidden sm:inline">
+              Month
+            </span>
           </div>
 
           <select
             value={monthYear}
             onChange={handleMonthYearChange}
-            className="h-full px-2 sm:px-2.5 text-xs sm:text-sm bg-transparent text-foreground outline-none border-r border-border"
+            className="h-full px-2.5 text-[13px] bg-white text-[#333333] outline-none border-r border-[#E5E5E5]"
           >
             {yearsWithData.map((year) => (
-              <option key={year} value={year}>
+              <option
+                key={year}
+                value={year}
+              >
                 {year}
               </option>
             ))}
@@ -341,36 +564,52 @@ export default function RecordsTab() {
           <select
             value={monthIndex}
             onChange={handleMonthChange}
-            className="h-full px-2 sm:px-2.5 text-xs sm:text-sm bg-transparent text-foreground outline-none"
+            className="h-full px-2.5 text-[13px] bg-white text-[#333333] outline-none"
           >
-            {monthOptions.map((name, idx) => (
-              <option key={name} value={idx}>
-                {name}
-              </option>
-            ))}
+            {monthOptions.map(
+              (name, index) => (
+                <option
+                  key={name}
+                  value={index}
+                >
+                  {name}
+                </option>
+              )
+            )}
           </select>
         </div>
 
         {/* Quarter filter */}
         <div
-          className={`flex items-center h-9 sm:h-10 rounded-lg border shadow-sm transition-all overflow-hidden ${
+          className={`flex items-center h-10 rounded-xl border transition-all overflow-hidden ${
             filterType === "quarter"
-              ? "border-primary ring-2 ring-primary/15 bg-card"
-              : "border-border bg-card hover:border-primary/40"
+              ? "border-[#1F1F1F] bg-white ring-2 ring-black/5"
+              : "border-[#DDDDDD] bg-white hover:border-[#BDBDBD]"
           }`}
         >
-          <div className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 text-xs sm:text-sm text-muted-foreground border-r border-border h-full bg-muted/30">
-            <CalendarDays size={14} />
-            <span className="font-medium whitespace-nowrap hidden sm:inline">Quarter</span>
+          <div className="flex items-center gap-2 px-3 text-[13px] text-[#666666] border-r border-[#E5E5E5] h-full bg-[#F6F6F6]">
+            <CalendarDays
+              size={15}
+              strokeWidth={1.8}
+            />
+
+            <span className="font-medium whitespace-nowrap hidden sm:inline">
+              Quarter
+            </span>
           </div>
 
           <select
             value={quarterYear}
-            onChange={handleQuarterYearChange}
-            className="h-full px-2 sm:px-2.5 text-xs sm:text-sm bg-transparent text-foreground outline-none border-r border-border"
+            onChange={
+              handleQuarterYearChange
+            }
+            className="h-full px-2.5 text-[13px] bg-white text-[#333333] outline-none border-r border-[#E5E5E5]"
           >
             {yearsWithData.map((year) => (
-              <option key={year} value={year}>
+              <option
+                key={year}
+                value={year}
+              >
                 {year}
               </option>
             ))}
@@ -379,26 +618,36 @@ export default function RecordsTab() {
           <select
             value={quarterValue}
             onChange={handleQuarterChange}
-            className="h-full px-2 sm:px-2.5 text-xs sm:text-sm bg-transparent text-foreground outline-none"
+            className="h-full px-2.5 text-[13px] bg-white text-[#333333] outline-none"
           >
-            {quarterOptions.map((q) => (
-              <option key={q.value} value={q.value}>
-                {q.label} ({q.range})
-              </option>
-            ))}
+            {quarterOptions.map(
+              (quarter) => (
+                <option
+                  key={quarter.value}
+                  value={quarter.value}
+                >
+                  {quarter.label} (
+                  {quarter.range})
+                </option>
+              )
+            )}
           </select>
         </div>
 
-        {/* Custom date */}
+        {/* Custom date filter */}
         <div
-          className={`relative flex items-center h-9 sm:h-10 rounded-lg border shadow-sm transition-all overflow-hidden ${
+          className={`relative flex items-center h-10 rounded-xl border transition-all overflow-hidden ${
             filterType === "custom"
-              ? "border-primary ring-2 ring-primary/15 bg-card"
-              : "border-border bg-card hover:border-primary/40"
+              ? "border-[#1F1F1F] bg-white ring-2 ring-black/5"
+              : "border-[#DDDDDD] bg-white hover:border-[#BDBDBD]"
           }`}
         >
-          <div className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 text-xs sm:text-sm text-muted-foreground border-r border-border h-full bg-muted/30">
-            <CalendarDays size={14} />
+          <div className="flex items-center gap-2 px-3 text-[13px] text-[#666666] border-r border-[#E5E5E5] h-full bg-[#F6F6F6]">
+            <CalendarDays
+              size={15}
+              strokeWidth={1.8}
+            />
+
             <span className="font-medium whitespace-nowrap hidden sm:inline">
               Custom Date
             </span>
@@ -407,230 +656,415 @@ export default function RecordsTab() {
           <input
             type="date"
             value={customDate}
-            max={now.toISOString().split("T")[0]}
-            onChange={handleCustomDateChange}
-            className="h-full px-2 sm:px-3 pr-8 text-xs sm:text-sm bg-transparent text-foreground outline-none w-[130px] sm:min-w-[180px]"
+            max={
+              now
+                .toISOString()
+                .split("T")[0]
+            }
+            onChange={
+              handleCustomDateChange
+            }
+            className="h-full px-3 pr-9 text-[13px] bg-white text-[#333333] outline-none w-[145px] sm:min-w-[180px]"
           />
 
           {customDate && (
             <button
               type="button"
               onClick={clearCustomDate}
-              className="absolute right-1.5 inline-flex items-center justify-center w-5 h-5 sm:w-6 sm:h-6 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+              className="absolute right-1.5 inline-flex items-center justify-center w-6 h-6 rounded-md text-[#777777] hover:bg-[#F1F1F1] hover:text-black transition-colors"
               aria-label="Clear custom date"
             >
-              <X size={13} />
+              <X
+                size={13}
+                strokeWidth={1.8}
+              />
             </button>
           )}
         </div>
 
-        {filterType === "custom" && customDate && (
-          <span className="text-xs sm:text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">
-              {formatDateShort(customDate)}
+        {filterType === "custom" &&
+          customDate && (
+            <span className="text-[13px] text-[#777777]">
+              <span className="font-medium text-[#333333]">
+                {formatDateShort(
+                  customDate
+                )}
+              </span>
             </span>
-          </span>
-        )}
+          )}
       </div>
 
+      {/* Summary cards */}
       {filteredRecords.length > 0 && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           {[
             {
-              icon: <Wallet size={16} />,
+              icon: (
+                <Wallet
+                  size={18}
+                  strokeWidth={1.8}
+                />
+              ),
               label: "Total Sum",
               value: totalMoney.toFixed(2),
-              cls: "text-secondary",
             },
             {
-              icon: <Users size={16} />,
+              icon: (
+                <Users
+                  size={18}
+                  strokeWidth={1.8}
+                />
+              ),
               label: "Attendance",
               value: totals.attendance,
-              cls: "text-primary",
             },
             {
-              icon: <BookOpen size={16} />,
+              icon: (
+                <BookOpen
+                  size={18}
+                  strokeWidth={1.8}
+                />
+              ),
               label: "Services",
-              value: filteredRecords.length,
-              cls: "text-foreground",
+              value:
+                filteredRecords.length,
             },
             {
-              icon: <TrendingUp size={16} />,
+              icon: (
+                <TrendingUp
+                  size={18}
+                  strokeWidth={1.8}
+                />
+              ),
               label: "Avg / Service",
-              value: avgPerService.toFixed(2),
-              cls: "text-accent",
+              value:
+                avgPerService.toFixed(2),
             },
-          ].map(({ icon, label, value, cls }) => (
-            <div
-              key={label}
-              className="bg-card rounded-xl p-4 sm:p-5 border border-border shadow-sm"
-            >
-              <div className="flex items-center gap-1.5 sm:gap-2 text-muted-foreground mb-1.5 sm:mb-2">
-                {icon}
-                <p className="text-[10px] sm:text-xs font-semibold uppercase tracking-wide">
+          ].map(
+            ({ icon, label, value }) => (
+              <div
+                key={label}
+                className="bg-white rounded-2xl p-4 sm:p-5 border border-[#E5E5E5]"
+              >
+                {/*
+                 * All summary icons use the same neutral treatment.
+                 * The values themselves provide hierarchy rather than
+                 * relying on multiple decorative colours.
+                 */}
+                <div className="w-9 h-9 rounded-lg bg-[#F6F6F6] text-black flex items-center justify-center mb-4">
+                  {icon}
+                </div>
+
+                <p className="text-[11px] sm:text-[12px] font-medium uppercase tracking-[0.07em] text-[#777777]">
                   {label}
                 </p>
+
+                <p className="text-[22px] sm:text-[26px] font-semibold tracking-[-0.02em] text-[#1F1F1F] mt-1.5">
+                  {value}
+                </p>
               </div>
-              <p className={`text-xl sm:text-2xl font-bold ${cls}`}>{value}</p>
-            </div>
-          ))}
+            )
+          )}
         </div>
       )}
 
-      <div className="hidden md:block overflow-x-auto rounded-xl border border-border shadow-sm">
+      {/* Desktop records table */}
+      <div className="hidden md:block overflow-x-auto bg-white rounded-2xl border border-[#DDDDDD]">
         <table className="w-full">
+          {/*
+           * The table header uses a slightly darker neutral surface and
+           * stronger borders so it is visually distinct from both the
+           * page background and table rows.
+           */}
           <thead>
-            <tr className="bg-primary text-primary-foreground">
+            <tr className="bg-[#EFEFEF] border-y border-[#DEDEDE]">
               {[
-                { label: "Date", align: "left" },
-                { label: "Service Type", align: "left" },
-                { label: "Offering", align: "right" },
-                { label: "Children Offering", align: "right" },
-                { label: "Contributions", align: "right" },
-                { label: "Tithe", align: "right" },
-                { label: "Children", align: "right" },
-                { label: "Adults", align: "right" },
-                { label: "Total Attendance", align: "right" },
-                { label: "Total Sum", align: "right" },
-              ].map(({ label, align }) => (
-                <th
-                  key={label}
-                  className={`px-6 py-4 font-semibold text-sm whitespace-nowrap ${
-                    align === "right" ? "text-right" : "text-left"
-                  }`}
-                >
-                  {label}
-                </th>
-              ))}
+                {
+                  label: "Date",
+                  align: "left",
+                },
+                {
+                  label: "Service Type",
+                  align: "left",
+                },
+                {
+                  label: "Offering",
+                  align: "right",
+                },
+                {
+                  label:
+                    "Children Offering",
+                  align: "right",
+                },
+                {
+                  label: "Contributions",
+                  align: "right",
+                },
+                {
+                  label: "Tithe",
+                  align: "right",
+                },
+                {
+                  label: "Children",
+                  align: "right",
+                },
+                {
+                  label: "Adults",
+                  align: "right",
+                },
+                {
+                  label:
+                    "Total Attendance",
+                  align: "right",
+                },
+                {
+                  label: "Total Sum",
+                  align: "right",
+                },
+              ].map(
+                ({ label, align }) => (
+                  <th
+                    key={label}
+                    className={`px-6 py-4 text-[13px] font-semibold text-[#444444] whitespace-nowrap ${
+                      align === "right"
+                        ? "text-right"
+                        : "text-left"
+                    }`}
+                  >
+                    {label}
+                  </th>
+                )
+              )}
             </tr>
           </thead>
 
           <tbody>
-            {paginatedRecords.length === 0 ? (
+            {paginatedRecords.length ===
+            0 ? (
               <tr>
                 <td
                   colSpan={10}
-                  className="px-6 py-16 text-center text-muted-foreground text-sm"
+                  className="px-6 py-16 text-center text-[14px] text-[#777777]"
                 >
                   {emptyMessage}
                 </td>
               </tr>
             ) : (
-              paginatedRecords.map((record, idx) => (
-                <tr
-                  key={record.id}
-                  className={`border-b border-border transition-colors hover:bg-muted/40 ${
-                    idx % 2 !== 0 ? "bg-muted/20" : ""
-                  }`}
-                >
-                  <td className="px-6 py-4 text-foreground font-medium text-sm whitespace-nowrap">
-                    {formatDate(record.date)}
-                  </td>
-                  <td className="px-6 py-4 text-sm">
-                    {record.type === "sunday-service" ||
-                    record.serviceType === "sunday" ? (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-secondary/20 text-secondary-foreground">
-                        <Sun size={11} /> Sunday
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-accent/20 text-accent-foreground">
-                        <Moon size={11} /> Midweek
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-6 py-4 text-right text-sm text-foreground tabular-nums">
-                    {(record.offering || 0).toFixed(2)}
-                  </td>
-                  <td className="px-6 py-4 text-right text-sm text-foreground tabular-nums">
-                    {(record.childrenOffering || 0).toFixed(2)}
-                  </td>
-                  <td className="px-6 py-4 text-right text-sm text-foreground tabular-nums">
-                    {(record.contributions || 0).toFixed(2)}
-                  </td>
-                  <td className="px-6 py-4 text-right text-sm text-foreground tabular-nums">
-                    {(record.tithe || 0).toFixed(2)}
-                  </td>
-                  <td className="px-6 py-4 text-right text-sm text-foreground tabular-nums">
-                    {record.numberChildren || 0}
-                  </td>
-                  <td className="px-6 py-4 text-right text-sm text-foreground tabular-nums">
-                    {record.numberAdults || 0}
-                  </td>
-                  <td className="px-6 py-4 text-right text-sm font-medium text-foreground tabular-nums">
-                    {record.totalAttendance || 0}
-                  </td>
-                  <td className="px-6 py-4 text-right text-sm font-semibold text-secondary tabular-nums">
-                    {calculateTotalMoneyReceived(record).toFixed(2)}
-                  </td>
-                </tr>
-              ))
+              paginatedRecords.map(
+                (record) => {
+                  const isSunday =
+                    record.type ===
+                      "sunday-service" ||
+                    record.serviceType ===
+                      "sunday";
+
+                  return (
+                    <tr
+                      key={record.id}
+                      className="border-b last:border-b-0 border-[#EEEEEE] hover:bg-[#FAFAFA] transition-colors"
+                    >
+                      <td className="px-6 py-4 text-[#333333] font-medium text-[14px] whitespace-nowrap">
+                        {formatDate(
+                          record.date
+                        )}
+                      </td>
+
+                      <td className="px-6 py-4 text-[14px]">
+                        {/*
+                         * Sunday and Midweek are distinguished by icon
+                         * and text rather than unrelated colours.
+                         */}
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium bg-[#F6F6F6] border border-[#E5E5E5] text-[#333333]">
+                          {isSunday ? (
+                            <Sun
+                              size={12}
+                              strokeWidth={
+                                1.8
+                              }
+                            />
+                          ) : (
+                            <Moon
+                              size={12}
+                              strokeWidth={
+                                1.8
+                              }
+                            />
+                          )}
+
+                          {isSunday
+                            ? "Sunday"
+                            : "Midweek"}
+                        </span>
+                      </td>
+
+                      <td className="px-6 py-4 text-right text-[14px] text-[#444444] tabular-nums">
+                        {(
+                          record.offering ||
+                          0
+                        ).toFixed(2)}
+                      </td>
+
+                      <td className="px-6 py-4 text-right text-[14px] text-[#444444] tabular-nums">
+                        {(
+                          record.childrenOffering ||
+                          0
+                        ).toFixed(2)}
+                      </td>
+
+                      <td className="px-6 py-4 text-right text-[14px] text-[#444444] tabular-nums">
+                        {(
+                          record.contributions ||
+                          0
+                        ).toFixed(2)}
+                      </td>
+
+                      <td className="px-6 py-4 text-right text-[14px] text-[#444444] tabular-nums">
+                        {(
+                          record.tithe || 0
+                        ).toFixed(2)}
+                      </td>
+
+                      <td className="px-6 py-4 text-right text-[14px] text-[#444444] tabular-nums">
+                        {record.numberChildren ||
+                          0}
+                      </td>
+
+                      <td className="px-6 py-4 text-right text-[14px] text-[#444444] tabular-nums">
+                        {record.numberAdults ||
+                          0}
+                      </td>
+
+                      <td className="px-6 py-4 text-right text-[14px] font-medium text-[#333333] tabular-nums">
+                        {record.totalAttendance ||
+                          0}
+                      </td>
+
+                      <td className="px-6 py-4 text-right text-[14px] font-semibold text-[#1F1F1F] tabular-nums">
+                        {calculateTotalMoneyReceived(
+                          record
+                        ).toFixed(2)}
+                      </td>
+                    </tr>
+                  );
+                }
+              )
             )}
           </tbody>
         </table>
       </div>
 
+      {/* Mobile record cards */}
       <div className="md:hidden space-y-3">
         {paginatedRecords.length === 0 ? (
-          <div className="rounded-xl border border-border bg-card px-5 py-12 text-center text-muted-foreground text-sm">
+          <div className="rounded-2xl border border-[#E5E5E5] bg-white px-5 py-12 text-center text-[14px] text-[#777777]">
             {emptyMessage}
           </div>
         ) : (
           paginatedRecords.map((record) => {
-            const total = calculateTotalMoneyReceived(record);
+            const total =
+              calculateTotalMoneyReceived(
+                record
+              );
+
             const isSunday =
-              record.type === "sunday-service" || record.serviceType === "sunday";
+              record.type ===
+                "sunday-service" ||
+              record.serviceType ===
+                "sunday";
 
             return (
               <div
                 key={record.id}
-                className="rounded-xl border border-border bg-card p-4 space-y-3"
+                className="rounded-2xl border border-[#E5E5E5] bg-white p-5 space-y-4"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-semibold text-foreground">
-                    {formatDateShort(record.date)}
+                  <p className="text-[14px] font-semibold text-[#1F1F1F]">
+                    {formatDateShort(
+                      record.date
+                    )}
                   </p>
-                  {isSunday ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-secondary/20 text-secondary-foreground">
-                      <Sun size={10} /> Sunday
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-accent/20 text-accent-foreground">
-                      <Moon size={10} /> Midweek
-                    </span>
+
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#F6F6F6] border border-[#E5E5E5] text-[#333333]">
+                    {isSunday ? (
+                      <Sun
+                        size={11}
+                        strokeWidth={1.8}
+                      />
+                    ) : (
+                      <Moon
+                        size={11}
+                        strokeWidth={1.8}
+                      />
+                    )}
+
+                    {isSunday
+                      ? "Sunday"
+                      : "Midweek"}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-[13px]">
+                  {[
+                    [
+                      "Offering",
+                      (
+                        record.offering || 0
+                      ).toFixed(2),
+                    ],
+                    [
+                      "Children Offering",
+                      (
+                        record.childrenOffering ||
+                        0
+                      ).toFixed(2),
+                    ],
+                    [
+                      "Contributions",
+                      (
+                        record.contributions ||
+                        0
+                      ).toFixed(2),
+                    ],
+                    [
+                      "Tithe",
+                      (
+                        record.tithe || 0
+                      ).toFixed(2),
+                    ],
+                  ].map(
+                    ([label, value]) => (
+                      <div key={label}>
+                        <p className="text-[#777777]">
+                          {label}
+                        </p>
+
+                        <p className="font-medium text-[#333333] tabular-nums mt-0.5">
+                          {value}
+                        </p>
+                      </div>
+                    )
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-                  {[
-                    ["Offering", (record.offering || 0).toFixed(2)],
-                    [
-                      "Children Offering",
-                      (record.childrenOffering || 0).toFixed(2),
-                    ],
-                    ["Contributions", (record.contributions || 0).toFixed(2)],
-                    ["Tithe", (record.tithe || 0).toFixed(2)],
-                  ].map(([label, val]) => (
-                    <div key={label}>
-                      <p className="text-muted-foreground">{label}</p>
-                      <p className="font-medium text-foreground tabular-nums">
-                        {val}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="flex items-center justify-between pt-2 border-t border-border text-xs">
-                  <span className="text-muted-foreground">
+                <div className="flex items-center justify-between gap-4 pt-3 border-t border-[#EEEEEE] text-[13px]">
+                  <span className="text-[#777777]">
                     Attendance:{" "}
-                    <span className="font-medium text-foreground">
-                      {record.totalAttendance || 0}
+                    <span className="font-medium text-[#333333]">
+                      {record.totalAttendance ||
+                        0}
                     </span>{" "}
-                    <span className="text-muted-foreground/60">
-                      ({record.numberAdults || 0} adults,{" "}
-                      {record.numberChildren || 0} children)
+                    <span className="text-[#999999]">
+                      (
+                      {record.numberAdults ||
+                        0}{" "}
+                      adults,{" "}
+                      {record.numberChildren ||
+                        0}{" "}
+                      children)
                     </span>
                   </span>
-                  <span className="font-bold text-secondary tabular-nums text-sm">
+
+                  <span className="font-semibold text-[#1F1F1F] tabular-nums whitespace-nowrap">
                     {total.toFixed(2)}
                   </span>
                 </div>
@@ -640,19 +1074,27 @@ export default function RecordsTab() {
         )}
       </div>
 
-      {filteredRecords.length > ITEMS_PER_PAGE && (
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
-          <p className="text-sm text-muted-foreground">
+      {/* Pagination */}
+      {filteredRecords.length >
+        ITEMS_PER_PAGE && (
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-[#E5E5E5] bg-white px-4 py-3">
+          <p className="text-[14px] text-[#777777]">
             Showing{" "}
-            <span className="font-medium text-foreground">
-              {(currentPage - 1) * ITEMS_PER_PAGE + 1}
+            <span className="font-medium text-[#333333]">
+              {(currentPage - 1) *
+                ITEMS_PER_PAGE +
+                1}
             </span>{" "}
             to{" "}
-            <span className="font-medium text-foreground">
-              {Math.min(currentPage * ITEMS_PER_PAGE, filteredRecords.length)}
+            <span className="font-medium text-[#333333]">
+              {Math.min(
+                currentPage *
+                  ITEMS_PER_PAGE,
+                filteredRecords.length
+              )}
             </span>{" "}
             of{" "}
-            <span className="font-medium text-foreground">
+            <span className="font-medium text-[#333333]">
               {filteredRecords.length}
             </span>{" "}
             records
@@ -661,64 +1103,103 @@ export default function RecordsTab() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+              onClick={() =>
+                setCurrentPage(
+                  (previous) =>
+                    Math.max(
+                      previous - 1,
+                      1
+                    )
+                )
+              }
               disabled={currentPage === 1}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-border text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-muted"
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-[#DADADA] bg-white text-[14px] font-medium text-[#444444] disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[#F6F6F6] transition-colors"
             >
-              <ChevronLeft size={14} />
+              <ChevronLeft
+                size={14}
+                strokeWidth={1.8}
+              />
               Previous
             </button>
 
-            <span className="text-sm text-foreground font-medium px-2">
-              Page {currentPage} of {totalPages}
+            <span className="text-[14px] text-[#444444] font-medium px-2">
+              Page {currentPage} of{" "}
+              {totalPages}
             </span>
 
             <button
               type="button"
               onClick={() =>
-                setCurrentPage((prev) => Math.min(prev + 1, totalPages))
+                setCurrentPage(
+                  (previous) =>
+                    Math.min(
+                      previous + 1,
+                      totalPages
+                    )
+                )
               }
-              disabled={currentPage === totalPages}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-border text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-muted"
+              disabled={
+                currentPage === totalPages
+              }
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-[#DADADA] bg-white text-[14px] font-medium text-[#444444] disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[#F6F6F6] transition-colors"
             >
               Next
-              <ChevronRight size={14} />
+              <ChevronRight
+                size={14}
+                strokeWidth={1.8}
+              />
             </button>
           </div>
         </div>
       )}
 
+      {/* Additional information attached to service records */}
       {paginatedRecords.some(
-        (r) => Array.isArray(r.additionalInformation) && r.additionalInformation.length > 0
+        (record) =>
+          Array.isArray(
+            record.additionalInformation
+          ) &&
+          record.additionalInformation
+            .length > 0
       ) && (
-        <div className="rounded-xl border border-border p-5 sm:p-6 bg-card shadow-sm">
-          <h3 className="text-lg sm:text-xl font-bold text-foreground mb-5 sm:mb-6">
+        <div className="rounded-2xl border border-[#E5E5E5] p-5 sm:p-6 bg-white">
+          <h3 className="text-[19px] sm:text-[20px] font-semibold text-[#1F1F1F] mb-5">
             Additional Information
           </h3>
 
           <div className="space-y-5 sm:space-y-6">
             {paginatedRecords.map(
               (record) =>
-                Array.isArray(record.additionalInformation) &&
-                record.additionalInformation.length > 0 && (
+                Array.isArray(
+                  record.additionalInformation
+                ) &&
+                record
+                  .additionalInformation
+                  .length > 0 && (
                   <div
                     key={record.id}
-                    className="border-l-4 border-secondary pl-4 sm:pl-6 py-2"
+                    className="border-l-2 border-[#1F1F1F] pl-4 sm:pl-5 py-1"
                   >
-                    <p className="text-sm font-semibold text-foreground mb-3">
-                      {formatDate(record.date)}
+                    <p className="text-[14px] font-semibold text-[#333333] mb-3">
+                      {formatDate(
+                        record.date
+                      )}
                     </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-sm">
-                      {record.additionalInformation.map((field, idx) => (
-                        <div key={idx}>
-                          <p className="font-medium text-foreground">
-                            {field.name}
-                          </p>
-                          <p className="text-muted-foreground text-xs mt-0.5">
-                            {field.value}
-                          </p>
-                        </div>
-                      ))}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                      {record.additionalInformation.map(
+                        (field, index) => (
+                          <div key={index}>
+                            <p className="text-[14px] font-medium text-[#333333]">
+                              {field.name}
+                            </p>
+
+                            <p className="text-[13px] text-[#777777] mt-0.5">
+                              {field.value}
+                            </p>
+                          </div>
+                        )
+                      )}
                     </div>
                   </div>
                 )
