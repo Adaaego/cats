@@ -17,30 +17,30 @@ import BudgetForm from "./forms/BudgetForm";
 
 export default function NewEntriesTab() {
   /*
-   * `view` stores the destination the user has selected.
-   * `displayView` stores the view currently rendered on screen.
+   * `view` is the destination selected by the user.
+   * `displayView` is the view currently rendered on screen.
    *
-   * They are intentionally separate so the current screen can animate
-   * out before React switches to the next screen.
+   * They remain separate so the existing screen can animate out
+   * before the next screen is displayed.
    */
   const [view, setView] = useState("menu");
   const [displayView, setDisplayView] = useState("menu");
 
   /*
-   * Controls the animation state when moving between the entry menu
-   * and the individual entry forms.
+   * Controls the transition stage when navigating between
+   * the New Entry menu and an individual entry form.
    */
   const [transitionState, setTransitionState] = useState("idle");
 
   /*
    * "forward" is used when opening a form.
-   * "back" is used when returning to the main New Entry menu.
+   * "back" is used when returning to the New Entry menu.
    */
   const [direction, setDirection] = useState("forward");
 
   /*
-   * Stores timeout references so they can be safely cleared if the
-   * component unmounts before an animation has completed.
+   * Stores active timers so they can be cleared if the component
+   * unmounts before a transition completes.
    */
   const timers = useRef([]);
 
@@ -54,8 +54,8 @@ export default function NewEntriesTab() {
   /*
    * Handles the transition between screens.
    *
-   * The current screen exits first, the displayed view is then updated,
-   * and the new screen enters from the appropriate direction.
+   * The current screen first fades/slides out, then the new
+   * view is rendered and animated into place.
    */
   useEffect(() => {
     if (view === displayView) return;
@@ -67,8 +67,8 @@ export default function NewEntriesTab() {
       setTransitionState("pre-enter");
 
       /*
-       * requestAnimationFrame allows the browser to render the initial
-       * incoming position before starting the enter animation.
+       * Allows the browser to render the starting position
+       * before beginning the enter animation.
        */
       requestAnimationFrame(() => {
         setTransitionState("entering");
@@ -85,8 +85,10 @@ export default function NewEntriesTab() {
   }, [view, displayView]);
 
   /*
-   * Central navigation function used by both the entry cards
-   * and the Back actions inside the entry forms.
+   * Central navigation handler for this section.
+   *
+   * Keeping this logic in one place ensures every form uses
+   * the same transition behaviour.
    */
   const goToView = (nextView) => {
     if (nextView === view) return;
@@ -96,7 +98,8 @@ export default function NewEntriesTab() {
   };
 
   /*
-   * Builds the classes required for the current animation state.
+   * Builds the appropriate animation classes based on the
+   * current transition stage.
    */
   const panelClass = [
     "ne-panel",
@@ -111,11 +114,10 @@ export default function NewEntriesTab() {
     .join(" ");
 
   /*
-   * All entry menu items are defined here rather than repeating the
-   * same card markup for every entry type.
+   * Entry options are defined as configuration data rather than
+   * repeating the card layout for each type.
    *
-   * This makes future changes easier because a new entry type can
-   * normally be added by adding another object to this array.
+   * This makes adding or changing an entry type much easier later.
    */
   const entryOptions = [
     {
@@ -178,17 +180,21 @@ export default function NewEntriesTab() {
 
     return (
       <div className="w-full">
-        <div className="mb-7">
-          <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#1F1F1F]">
+        {/*
+         * Slightly larger heading and supporting text improve readability,
+         * especially for older users, without making the page feel heavy.
+         */}
+        <div className="mb-8">
+          <h2 className="text-[26px] sm:text-[30px] font-semibold tracking-[-0.02em] text-[#1F1F1F]">
             New Entry
           </h2>
 
-          <p className="mt-1.5 text-sm sm:text-base text-[#706D68]">
+          <p className="mt-2 text-[15px] sm:text-base text-[#6F6F6F] leading-relaxed">
             Choose the type of entry you want to record
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
           {entryOptions.map(({ id, title, description, Icon }) => (
             <button
               key={id}
@@ -196,52 +202,71 @@ export default function NewEntriesTab() {
               className="
                 group
                 w-full
+                min-h-[215px]
                 text-left
-                rounded-xl
+                rounded-2xl
                 bg-white
                 border
-                border-[#E8E4DD]
-                p-5
-                sm:p-6
+                border-[#E5E5E5]
+                p-6
+                sm:p-7
                 transition-all
                 duration-200
-                hover:border-[#D8D0C3]
-                hover:shadow-[0_4px_16px_rgba(31,31,31,0.04)]
+                hover:border-[#D2D2D2]
+                hover:shadow-[0_5px_20px_rgba(0,0,0,0.045)]
+                hover:-translate-y-[1px]
                 focus:outline-none
                 focus:ring-2
-                focus:ring-[#A88954]/20
+                focus:ring-black/10
               "
             >
               {/*
-               * The icon treatment uses one shared warm neutral instead
-               * of assigning different colors to Sunday, income, expense,
-               * budget, etc.
+               * Icons intentionally use a single neutral treatment:
                *
-               * This keeps the dashboard visually calm while still giving
-               * the interface a warmer character appropriate for the church.
+               * background: #F6F6F6
+               * icon: black
+               *
+               * This keeps the interface consistent and avoids unnecessary
+               * colour coding between entry types.
                */}
-              <div className="w-10 h-10 rounded-lg bg-[#F5F1EA] text-[#756347] flex items-center justify-center mb-5">
-                <Icon size={19} strokeWidth={1.7} />
+              <div
+                className="
+                  w-11
+                  h-11
+                  rounded-xl
+                  bg-[#F6F6F6]
+                  text-black
+                  flex
+                  items-center
+                  justify-center
+                  mb-5
+                "
+              >
+                <Icon size={21} strokeWidth={1.8} />
               </div>
 
-              <h3 className="text-base sm:text-lg font-semibold text-[#1F1F1F] mb-2">
+              {/*
+               * Card headings use strong contrast and a comfortable size
+               * so each option is easy to identify at a glance.
+               */}
+              <h3 className="text-[17px] sm:text-lg font-semibold text-[#1F1F1F] mb-2">
                 {title}
               </h3>
 
-              <p className="text-sm text-[#706D68] leading-relaxed mb-5">
+              <p className="text-[14px] sm:text-[15px] text-[#707070] leading-[1.65] mb-6 max-w-[520px]">
                 {description}
               </p>
 
               {/*
-               * The warm accent is reserved for interactive emphasis.
-               * Avoid using it across large surfaces so the page remains
-               * minimal and easy on the eyes.
+               * The primary card action is black rather than a decorative
+               * accent colour. The arrow movement provides enough visual
+               * feedback on hover without adding unnecessary styling.
                */}
-              <div className="inline-flex items-center gap-2 text-sm font-medium text-[#8A744E]">
+              <div className="inline-flex items-center gap-2 text-[14px] font-semibold text-black">
                 Enter Details
 
                 <ArrowRight
-                  size={15}
+                  size={16}
                   strokeWidth={1.8}
                   className="transition-transform duration-200 group-hover:translate-x-1"
                 />
@@ -257,8 +282,8 @@ export default function NewEntriesTab() {
     <>
       <style>{`
         /*
-         * These styles only control transitions within the New Entry
-         * workflow and do not affect the rest of the dashboard.
+         * Transition styles are scoped to the New Entry workflow.
+         * They do not affect other dashboard pages.
          */
         .ne-panel {
           will-change: transform, opacity;
@@ -278,7 +303,7 @@ export default function NewEntriesTab() {
         }
 
         /*
-         * Opening a form moves the current menu slightly to the left.
+         * Opening a form moves the menu slightly left.
          */
         .ne-exit.ne-forward {
           transform: translate3d(-12px, 0, 0);
@@ -309,7 +334,8 @@ export default function NewEntriesTab() {
         }
 
         /*
-         * Respect the user's operating-system accessibility preference.
+         * Respect accessibility preferences for users who have
+         * reduced motion enabled on their device.
          */
         @media (prefers-reduced-motion: reduce) {
           .ne-panel {
@@ -318,10 +344,8 @@ export default function NewEntriesTab() {
         }
       `}</style>
 
-      <div className="min-h-full bg-[#F6F6F6]">
-        <div className={panelClass}>
-          {renderContent()}
-        </div>
+      <div className={panelClass}>
+        {renderContent()}
       </div>
     </>
   );
