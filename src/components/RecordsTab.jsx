@@ -15,25 +15,48 @@ import {
 import { subscribeToServiceRecords } from "../Lib/serviceRecords";
 import { exportRecordsToCSV } from "../Lib/csvExports";
 
-const DAYS_OF_WEEK = [
-  { value: "0", label: "Sunday" },
-  { value: "1", label: "Monday" },
-  { value: "2", label: "Tuesday" },
-  { value: "3", label: "Wednesday" },
-  { value: "4", label: "Thursday" },
-  { value: "5", label: "Friday" },
-  { value: "6", label: "Saturday" },
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+const QUARTERS = [
+  { value: 1, label: "Q1", range: "Jan - Mar" },
+  { value: 2, label: "Q2", range: "Apr - Jun" },
+  { value: 3, label: "Q3", range: "Jul - Sep" },
+  { value: 4, label: "Q4", range: "Oct - Dec" },
 ];
 
 const ITEMS_PER_PAGE = 20;
+
+const getQuarter = (monthIndex) => Math.floor(monthIndex / 3) + 1;
 
 export default function RecordsTab() {
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterType, setFilterType] = useState("all");
   const [customDate, setCustomDate] = useState("");
-  const [selectedDay, setSelectedDay] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
+
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonthIndex = now.getMonth();
+  const currentQuarter = getQuarter(currentMonthIndex);
+
+  const [monthYear, setMonthYear] = useState(currentYear);
+  const [monthIndex, setMonthIndex] = useState(currentMonthIndex);
+  const [quarterYear, setQuarterYear] = useState(currentYear);
+  const [quarterValue, setQuarterValue] = useState(currentQuarter);
 
   useEffect(() => {
     const unsubscribe = subscribeToServiceRecords(
@@ -52,7 +75,7 @@ export default function RecordsTab() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [filterType, customDate, selectedDay, records]);
+  }, [filterType, customDate, monthYear, monthIndex, quarterYear, quarterValue, records]);
 
   const formatDate = (dateStr) => {
     if (!dateStr) return "-";
@@ -83,44 +106,65 @@ export default function RecordsTab() {
     (record.contributions || 0) +
     (record.tithe || 0);
 
+  // years that actually have records, plus the current year so the picker
+  // always has something to show even before any service has been logged
+  const yearsWithData = useMemo(() => {
+    const years = new Set([currentYear]);
+    records.forEach((record) => {
+      if (!record.date) return;
+      const d = new Date(record.date);
+      if (!Number.isNaN(d.getTime())) years.add(d.getFullYear());
+    });
+    return Array.from(years)
+      .filter((year) => year <= currentYear)
+      .sort((a, b) => b - a);
+  }, [records, currentYear]);
+
+  const maxMonthForYear = (year) => (year === currentYear ? currentMonthIndex : 11);
+  const maxQuarterForYear = (year) => (year === currentYear ? currentQuarter : 4);
+
+  // keep the month/quarter selection from pointing at a period that hasn't
+  // happened yet if the user picks an earlier year then switches back
+  useEffect(() => {
+    const max = maxMonthForYear(monthYear);
+    if (monthIndex > max) setMonthIndex(max);
+  }, [monthYear]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const max = maxQuarterForYear(quarterYear);
+    if (quarterValue > max) setQuarterValue(max);
+  }, [quarterYear]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const filteredRecords = useMemo(() => {
-    const now = new Date();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
     return records.filter((record) => {
       if (!record.date) return filterType === "all";
 
       const recordDate = new Date(record.date);
-
       if (Number.isNaN(recordDate.getTime())) {
         return filterType === "all";
       }
 
-      const normalizedRecordDate = new Date(
-        recordDate.getFullYear(),
-        recordDate.getMonth(),
-        recordDate.getDate()
-      );
+      const recordYear = recordDate.getFullYear();
+      const recordMonth = recordDate.getMonth();
 
       switch (filterType) {
-        case "today":
+        case "today": {
+          const normalizedRecordDate = new Date(recordYear, recordMonth, recordDate.getDate());
           return normalizedRecordDate.getTime() === today.getTime();
-
-        case "week": {
-          const weekAgo = new Date(today);
-          weekAgo.setDate(weekAgo.getDate() - 7);
-          return normalizedRecordDate >= weekAgo && normalizedRecordDate <= today;
         }
 
-        case "month": {
-          const monthAgo = new Date(today);
-          monthAgo.setDate(monthAgo.getDate() - 30);
-          return normalizedRecordDate >= monthAgo && normalizedRecordDate <= today;
-        }
+        case "month":
+          return recordYear === monthYear && recordMonth === monthIndex;
+
+        case "quarter":
+          return recordYear === quarterYear && getQuarter(recordMonth) === quarterValue;
 
         case "custom": {
           if (!customDate) return true;
           const selectedDate = new Date(customDate);
+          const normalizedRecordDate = new Date(recordYear, recordMonth, recordDate.getDate());
           const normalizedSelectedDate = new Date(
             selectedDate.getFullYear(),
             selectedDate.getMonth(),
@@ -129,16 +173,12 @@ export default function RecordsTab() {
           return normalizedRecordDate.getTime() === normalizedSelectedDate.getTime();
         }
 
-        case "day": {
-          if (selectedDay === "") return true;
-          return normalizedRecordDate.getDay() === Number(selectedDay);
-        }
-
         default:
           return true;
       }
     });
-  }, [records, filterType, customDate, selectedDay]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [records, filterType, customDate, monthYear, monthIndex, quarterYear, quarterValue]);
 
   const totals = useMemo(() => {
     return filteredRecords.reduce(
@@ -177,19 +217,34 @@ export default function RecordsTab() {
     return filteredRecords.slice(startIndex, endIndex);
   }, [filteredRecords, currentPage]);
 
-  const filters = [
-    { id: "all", label: "All Time" },
-    { id: "today", label: "Today" },
-    { id: "week", label: "Last 7 Days" },
-    { id: "month", label: "Last 30 Days" },
-    { id: "day", label: "By Day" },
-  ];
+  const handleMonthYearChange = (e) => {
+    const year = Number(e.target.value);
+    setMonthYear(year);
+    setMonthIndex((prev) => Math.min(prev, maxMonthForYear(year)));
+    setFilterType("month");
+  };
+
+  const handleMonthChange = (e) => {
+    setMonthIndex(Number(e.target.value));
+    setFilterType("month");
+  };
+
+  const handleQuarterYearChange = (e) => {
+    const year = Number(e.target.value);
+    setQuarterYear(year);
+    setQuarterValue((prev) => Math.min(prev, maxQuarterForYear(year)));
+    setFilterType("quarter");
+  };
+
+  const handleQuarterChange = (e) => {
+    setQuarterValue(Number(e.target.value));
+    setFilterType("quarter");
+  };
 
   const handleCustomDateChange = (e) => {
     const value = e.target.value;
     setCustomDate(value);
     setFilterType(value ? "custom" : "all");
-    setSelectedDay("");
   };
 
   const clearCustomDate = () => {
@@ -197,17 +252,13 @@ export default function RecordsTab() {
     setFilterType("all");
   };
 
-  const handleDayChange = (e) => {
-    const value = e.target.value;
-    setSelectedDay(value);
-    setFilterType(value !== "" ? "day" : "all");
-    setCustomDate("");
-  };
+  const monthOptions = MONTH_NAMES.filter((_, idx) => idx <= maxMonthForYear(monthYear));
+  const quarterOptions = QUARTERS.filter((q) => q.value <= maxQuarterForYear(quarterYear));
 
-  const clearDayFilter = () => {
-    setSelectedDay("");
-    setFilterType("all");
-  };
+  const emptyMessage =
+    records.length === 0
+      ? "No service records yet."
+      : "No records available for the selected period.";
 
   if (loading) {
     return (
@@ -240,24 +291,105 @@ export default function RecordsTab() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {filters.map((f) => (
-          <button
-            key={f.id}
-            onClick={() => {
-              setFilterType(f.id);
-              if (f.id !== "custom") setCustomDate("");
-              if (f.id !== "day") setSelectedDay("");
-            }}
-            className={`h-9 sm:h-10 px-3 sm:px-4 rounded-lg font-medium text-xs sm:text-sm transition-all ${
-              filterType === f.id
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "bg-muted text-foreground hover:bg-muted/80"
-            }`}
-          >
-            {f.label}
-          </button>
-        ))}
+        <button
+          onClick={() => setFilterType("all")}
+          className={`h-9 sm:h-10 px-3 sm:px-4 rounded-lg font-medium text-xs sm:text-sm transition-all ${
+            filterType === "all"
+              ? "bg-primary text-primary-foreground shadow-sm"
+              : "bg-muted text-foreground hover:bg-muted/80"
+          }`}
+        >
+          All Time
+        </button>
 
+        <button
+          onClick={() => setFilterType("today")}
+          className={`h-9 sm:h-10 px-3 sm:px-4 rounded-lg font-medium text-xs sm:text-sm transition-all ${
+            filterType === "today"
+              ? "bg-primary text-primary-foreground shadow-sm"
+              : "bg-muted text-foreground hover:bg-muted/80"
+          }`}
+        >
+          Today
+        </button>
+
+        {/* Month filter */}
+        <div
+          className={`flex items-center h-9 sm:h-10 rounded-lg border shadow-sm transition-all overflow-hidden ${
+            filterType === "month"
+              ? "border-primary ring-2 ring-primary/15 bg-card"
+              : "border-border bg-card hover:border-primary/40"
+          }`}
+        >
+          <div className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 text-xs sm:text-sm text-muted-foreground border-r border-border h-full bg-muted/30">
+            <CalendarDays size={14} />
+            <span className="font-medium whitespace-nowrap hidden sm:inline">Month</span>
+          </div>
+
+          <select
+            value={monthYear}
+            onChange={handleMonthYearChange}
+            className="h-full px-2 sm:px-2.5 text-xs sm:text-sm bg-transparent text-foreground outline-none border-r border-border"
+          >
+            {yearsWithData.map((year) => (
+              <option key={year} value={year}>
+                {year}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={monthIndex}
+            onChange={handleMonthChange}
+            className="h-full px-2 sm:px-2.5 text-xs sm:text-sm bg-transparent text-foreground outline-none"
+          >
+            {monthOptions.map((name, idx) => (
+              <option key={name} value={idx}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Quarter filter */}
+        <div
+          className={`flex items-center h-9 sm:h-10 rounded-lg border shadow-sm transition-all overflow-hidden ${
+            filterType === "quarter"
+              ? "border-primary ring-2 ring-primary/15 bg-card"
+              : "border-border bg-card hover:border-primary/40"
+          }`}
+        >
+          <div className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 text-xs sm:text-sm text-muted-foreground border-r border-border h-full bg-muted/30">
+            <CalendarDays size={14} />
+            <span className="font-medium whitespace-nowrap hidden sm:inline">Quarter</span>
+          </div>
+
+          <select
+            value={quarterYear}
+            onChange={handleQuarterYearChange}
+            className="h-full px-2 sm:px-2.5 text-xs sm:text-sm bg-transparent text-foreground outline-none border-r border-border"
+          >
+            {yearsWithData.map((year) => (
+              <option key={year} value={year}>
+                {year}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={quarterValue}
+            onChange={handleQuarterChange}
+            className="h-full px-2 sm:px-2.5 text-xs sm:text-sm bg-transparent text-foreground outline-none"
+          >
+            {quarterOptions.map((q) => (
+              <option key={q.value} value={q.value}>
+                {q.label} ({q.range})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Custom date */}
         <div
           className={`relative flex items-center h-9 sm:h-10 rounded-lg border shadow-sm transition-all overflow-hidden ${
             filterType === "custom"
@@ -275,6 +407,7 @@ export default function RecordsTab() {
           <input
             type="date"
             value={customDate}
+            max={now.toISOString().split("T")[0]}
             onChange={handleCustomDateChange}
             className="h-full px-2 sm:px-3 pr-8 text-xs sm:text-sm bg-transparent text-foreground outline-none w-[130px] sm:min-w-[180px]"
           />
@@ -291,45 +424,6 @@ export default function RecordsTab() {
           )}
         </div>
 
-        <div
-          className={`relative flex items-center h-9 sm:h-10 rounded-lg border shadow-sm transition-all overflow-hidden ${
-            filterType === "day"
-              ? "border-primary ring-2 ring-primary/15 bg-card"
-              : "border-border bg-card hover:border-primary/40"
-          }`}
-        >
-          <div className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 text-xs sm:text-sm text-muted-foreground border-r border-border h-full bg-muted/30">
-            <CalendarDays size={14} />
-            <span className="font-medium whitespace-nowrap hidden sm:inline">
-              Day
-            </span>
-          </div>
-
-          <select
-            value={selectedDay}
-            onChange={handleDayChange}
-            className="h-full px-2 sm:px-3 pr-8 text-xs sm:text-sm bg-transparent text-foreground outline-none w-[130px] sm:min-w-[170px]"
-          >
-            <option value="">Select day</option>
-            {DAYS_OF_WEEK.map((day) => (
-              <option key={day.value} value={day.value}>
-                {day.label}
-              </option>
-            ))}
-          </select>
-
-          {selectedDay !== "" && (
-            <button
-              type="button"
-              onClick={clearDayFilter}
-              className="absolute right-1.5 inline-flex items-center justify-center w-5 h-5 sm:w-6 sm:h-6 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-              aria-label="Clear day filter"
-            >
-              <X size={13} />
-            </button>
-          )}
-        </div>
-
         {filterType === "custom" && customDate && (
           <span className="text-xs sm:text-sm text-muted-foreground">
             <span className="font-medium text-foreground">
@@ -337,7 +431,6 @@ export default function RecordsTab() {
             </span>
           </span>
         )}
-
       </div>
 
       {filteredRecords.length > 0 && (
@@ -419,9 +512,7 @@ export default function RecordsTab() {
                   colSpan={10}
                   className="px-6 py-16 text-center text-muted-foreground text-sm"
                 >
-                  {records.length === 0
-                    ? "No service records yet."
-                    : "No records match the selected filter."}
+                  {emptyMessage}
                 </td>
               </tr>
             ) : (
@@ -481,9 +572,7 @@ export default function RecordsTab() {
       <div className="md:hidden space-y-3">
         {paginatedRecords.length === 0 ? (
           <div className="rounded-xl border border-border bg-card px-5 py-12 text-center text-muted-foreground text-sm">
-            {records.length === 0
-              ? "No service records yet."
-              : "No records match the selected filter."}
+            {emptyMessage}
           </div>
         ) : (
           paginatedRecords.map((record) => {

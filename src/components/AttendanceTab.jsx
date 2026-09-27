@@ -11,14 +11,30 @@ import { members as memberService } from "../Lib/memberService";
 import { subscribeToAttendanceWindow } from "../Lib/attendanceService";
 import { exportAttendanceToCSV } from "../Lib/csvExports";
 
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const SUNDAYS_PER_PAGE = 4;
+
+// avoid the classic JS pitfall where "yyyy-mm-dd" parses as UTC midnight,
+// then reading it back with getDate()/getDay() in a behind-UTC timezone
+// rolls it back a day — keep every date as a local-time Date the whole way
+const pad = (n) => String(n).padStart(2, "0");
+
+const toDateStr = (date) =>
+  `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+
+const parseDateStr = (dateStr) => new Date(`${dateStr}T00:00:00`);
+
+const snapToSunday = (dateStr) => {
+  const d = parseDateStr(dateStr);
+  d.setDate(d.getDate() - d.getDay());
+  return toDateStr(d);
+};
 
 export default function AttendanceTab() {
   const [members, setMembers] = useState(() => memberService.getCached?.() || []);
   const [weekPresence, setWeekPresence] = useState({});
   const [historyRecords, setHistoryRecords] = useState([]);
-  const [selectedDate, setSelectedDate] = useState(
-    new Date().toISOString().split("T")[0]
+  const [anchorSunday, setAnchorSunday] = useState(() =>
+    snapToSunday(toDateStr(new Date()))
   );
   const [loadingMembers, setLoadingMembers] = useState(
     () => !(memberService.hasLoaded?.() ?? false)
@@ -26,19 +42,18 @@ export default function AttendanceTab() {
   const [loadingAttendance, setLoadingAttendance] = useState(true);
   const [absenceFilter, setAbsenceFilter] = useState("all");
 
-  const getWeekDates = (dateStr) => {
-    const date = new Date(dateStr);
-    const sunday = new Date(date);
-    sunday.setDate(date.getDate() - date.getDay());
+  const latestSunday = useMemo(() => snapToSunday(toDateStr(new Date())), []);
 
-    return Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(sunday);
-      d.setDate(sunday.getDate() + i);
-      return d.toISOString().split("T")[0];
+  // window of Sundays ending at the anchor — this is the only day attendance
+  // gets taken, so each column here is a Sunday service, not a calendar day
+  const sundayDates = useMemo(() => {
+    const anchor = parseDateStr(anchorSunday);
+    return Array.from({ length: SUNDAYS_PER_PAGE }, (_, i) => {
+      const d = new Date(anchor);
+      d.setDate(anchor.getDate() - (SUNDAYS_PER_PAGE - 1 - i) * 7);
+      return toDateStr(d);
     });
-  };
-
-  const weekDates = useMemo(() => getWeekDates(selectedDate), [selectedDate]);
+  }, [anchorSunday]);
 
   useEffect(() => {
     const unsubscribe = memberService.subscribe(
@@ -58,8 +73,8 @@ export default function AttendanceTab() {
     setLoadingAttendance(true);
 
     const unsubscribe = subscribeToAttendanceWindow(
-      weekDates[0],
-      weekDates[6],
+      sundayDates[0],
+      sundayDates[SUNDAYS_PER_PAGE - 1],
       ({ presenceMap }) => {
         setWeekPresence(presenceMap);
         setLoadingAttendance(false);
@@ -71,7 +86,7 @@ export default function AttendanceTab() {
     );
 
     return () => unsubscribe();
-  }, [weekDates]);
+  }, [sundayDates]);
 
   useEffect(() => {
     const today = new Date();
@@ -79,8 +94,8 @@ export default function AttendanceTab() {
     start.setMonth(start.getMonth() - 3);
 
     const unsubscribe = subscribeToAttendanceWindow(
-      start.toISOString().split("T")[0],
-      today.toISOString().split("T")[0],
+      toDateStr(start),
+      toDateStr(today),
       ({ records }) => setHistoryRecords(records),
       (error) => console.error("Error loading attendance history:", error)
     );
@@ -88,17 +103,27 @@ export default function AttendanceTab() {
     return () => unsubscribe();
   }, []);
 
-  const goToPreviousWeek = () => {
-    const d = new Date(selectedDate);
+  const goToPreviousSundays = () => {
+    const d = parseDateStr(anchorSunday);
     d.setDate(d.getDate() - 7);
-    setSelectedDate(d.toISOString().split("T")[0]);
+    setAnchorSunday(toDateStr(d));
   };
 
-  const goToNextWeek = () => {
-    const d = new Date(selectedDate);
+  const goToNextSundays = () => {
+    const d = parseDateStr(anchorSunday);
     d.setDate(d.getDate() + 7);
-    setSelectedDate(d.toISOString().split("T")[0]);
+    const next = toDateStr(d);
+    setAnchorSunday(next > latestSunday ? latestSunday : next);
   };
+
+  const handleDateChange = (e) => {
+    const value = e.target.value;
+    if (!value) return;
+    const snapped = snapToSunday(value);
+    setAnchorSunday(snapped > latestSunday ? latestSunday : snapped);
+  };
+
+  const isAtLatestSunday = anchorSunday >= latestSunday;
 
   const getMembersAbsentFor = (period) => {
     if (period === "all") return members;
@@ -143,9 +168,9 @@ export default function AttendanceTab() {
     );
   }
 
-  const weekStart = new Date(weekDates[0]);
-  const weekEnd = new Date(weekDates[6]);
-  const weekLabel = `${weekStart.toLocaleDateString("en-US", { month: "short" })} ${weekStart.getDate()} – ${weekEnd.toLocaleDateString("en-US", { month: "short" })} ${weekEnd.getDate()}, ${weekEnd.getFullYear()}`;
+  const rangeStart = parseDateStr(sundayDates[0]);
+  const rangeEnd = parseDateStr(sundayDates[SUNDAYS_PER_PAGE - 1]);
+  const rangeLabel = `${rangeStart.toLocaleDateString("en-US", { month: "short" })} ${rangeStart.getDate()} – ${rangeEnd.toLocaleDateString("en-US", { month: "short" })} ${rangeEnd.getDate()}, ${rangeEnd.getFullYear()}`;
 
   return (
     <div className="space-y-6 p-1">
@@ -153,8 +178,8 @@ export default function AttendanceTab() {
       {/* Header */}
       <div className="flex flex-col gap-4">
         <div>
-          <h2 className="text-2xl sm:text-3xl font-bold text-foreground">Weekly Attendance</h2>
-          <p className="text-muted-foreground mt-1 text-sm sm:text-base">{weekLabel}</p>
+          <h2 className="text-2xl sm:text-3xl font-bold text-foreground">Sunday Attendance</h2>
+          <p className="text-muted-foreground mt-1 text-sm sm:text-base">{rangeLabel}</p>
           <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
             Live reflection of attendance already closed from the attendance page
           </p>
@@ -162,7 +187,7 @@ export default function AttendanceTab() {
 
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={goToPreviousWeek}
+            onClick={goToPreviousSundays}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted transition-colors"
           >
             <ChevronLeft size={15} /> Prev
@@ -170,20 +195,22 @@ export default function AttendanceTab() {
 
           <input
             type="date"
-            value={selectedDate}
-            onChange={(e) => setSelectedDate(e.target.value)}
+            value={anchorSunday}
+            max={latestSunday}
+            onChange={handleDateChange}
             className="px-3 py-2 border border-border rounded-lg text-sm text-foreground bg-card hover:border-primary transition-colors"
           />
 
           <button
-            onClick={goToNextWeek}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted transition-colors"
+            onClick={goToNextSundays}
+            disabled={isAtLatestSunday}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Next <ChevronRight size={15} />
           </button>
 
           <button
-            onClick={() => exportAttendanceToCSV(displayedMembers, weekPresence, weekDates)}
+            onClick={() => exportAttendanceToCSV(displayedMembers, weekPresence, sundayDates)}
             className="inline-flex items-center gap-2 px-3 py-2 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors shadow-sm"
           >
             <Download size={15} />
@@ -228,17 +255,17 @@ export default function AttendanceTab() {
                   Member
                 </th>
 
-                {DAYS.map((dayName, idx) => (
+                {sundayDates.map((dateStr) => (
                   <th
-                    key={weekDates[idx]}
+                    key={dateStr}
                     className="text-center px-2 py-3 font-semibold text-sm"
-                    style={{ minWidth: "48px" }}
+                    style={{ minWidth: "64px" }}
                   >
                     <div className="text-[10px] uppercase tracking-wider font-medium opacity-80">
-                      {dayName}
+                      {parseDateStr(dateStr).toLocaleDateString("en-US", { month: "short" })}
                     </div>
                     <div className="text-sm font-bold mt-0.5">
-                      {new Date(weekDates[idx]).getDate()}
+                      {parseDateStr(dateStr).getDate()}
                     </div>
                   </th>
                 ))}
@@ -249,7 +276,7 @@ export default function AttendanceTab() {
               {displayedMembers.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={SUNDAYS_PER_PAGE + 1}
                     className="px-6 py-16 text-center text-muted-foreground text-sm"
                   >
                     {members.length === 0
@@ -280,7 +307,7 @@ export default function AttendanceTab() {
                         <span className="block truncate">{member.fullName}</span>
                       </td>
 
-                      {weekDates.map((dateStr) => {
+                      {sundayDates.map((dateStr) => {
                         const dayRecord = weekPresence[dateStr];
                         const hasAttendanceRecord = !!dayRecord?.hasRecord;
                         const isPresent = dayRecord?.members?.[member.id] === true;
@@ -316,7 +343,7 @@ export default function AttendanceTab() {
         {[
           { Icon: CheckCircle, cls: "text-emerald-500", label: "Present", desc: "Member was marked present" },
           { Icon: XCircle, cls: "text-rose-400", label: "Absent", desc: "Attendance closed, not present" },
-          { Icon: MinusCircle, cls: "text-gray-300", label: "No Record", desc: "No record saved for that day" },
+          { Icon: MinusCircle, cls: "text-gray-300", label: "No Record", desc: "No record saved for that Sunday" },
         ].map(({ Icon, cls, label, desc }) => (
           <div key={label} className="flex items-center gap-2">
             <Icon size={18} strokeWidth={1.8} className={cls} />
