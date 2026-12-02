@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Download,
   UserPlus,
+  Users,
   X,
   Phone,
   Trash2,
@@ -161,153 +162,66 @@ export default function MembersTab() {
     members.length - activeCount;
 
   return (
-    <div className="space-y-7">
+    <div className="animate-page-enter space-y-6 min-w-0">
       {/* Page heading and actions */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-[26px] sm:text-[30px] font-semibold tracking-[-0.02em] text-[#1F1F1F]">
-            Church Members
-          </h2>
-
-          <p className="mt-2 text-[15px] sm:text-base text-[#6F6F6F] leading-relaxed">
-            Manage your congregation directory
-          </p>
-
-          {/*
-           * Counts are kept visually quiet because they are supporting
-           * information rather than the primary purpose of the page.
-           *
-           * Green remains on "active" because it communicates status.
-           */}
-          <div className="flex items-center gap-3 mt-2.5 text-[13px] flex-wrap">
-            <span className="text-[#777777]">
-              {members.length}{" "}
-              {members.length === 1
-                ? "member"
-                : "members"}{" "}
-              total
-            </span>
-
-            <span className="text-[#367A52] font-medium">
-              {activeCount} active
-            </span>
-
-            {inactiveCount > 0 && (
-              <span className="text-[#888888]">
-                {inactiveCount} inactive
-              </span>
-            )}
-          </div>
+          <p className="eyebrow mb-2 text-primary">Congregation management</p>
+          <h2 className="page-heading">Church Members</h2>
+          <p className="page-description mt-2">Manage your congregation directory.</p>
         </div>
-
-        <div className="flex gap-2 flex-wrap">
-          {/*
-           * Export is a secondary action, so it uses a white button.
-           * Add Member remains the primary dark action.
-           */}
-          <button
-            onClick={() =>
-              exportMembersToCSV(members)
-            }
-            className="
-              inline-flex
-              items-center
-              justify-center
-              gap-2
-              px-4
-              py-2.5
-              bg-white
-              border
-              border-[#DADADA]
-              text-[#333333]
-              rounded-xl
-              font-medium
-              text-[14px]
-              hover:bg-[#F6F6F6]
-              transition-colors
-            "
-          >
-            <Download
-              size={15}
-              strokeWidth={1.8}
-            />
-
-            <span className="hidden sm:inline">
-              Export CSV
-            </span>
-
-            <span className="sm:hidden">
-              Export
-            </span>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => exportMembersToCSV(members)} className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-semibold text-foreground transition-colors hover:bg-secondary">
+            <Download size={16} /> Export CSV
           </button>
-
-          <button
-            onClick={() =>
-              setShowForm(
-                (previous) => !previous
-              )
-            }
-            className="
-              inline-flex
-              items-center
-              justify-center
-              gap-2
-              px-4
-              py-2.5
-              bg-[#1F1F1F]
-              text-white
-              rounded-xl
-              font-medium
-              text-[14px]
-              hover:bg-black
-              transition-colors
-            "
-          >
-            {showForm ? (
-              <>
-                <X
-                  size={15}
-                  strokeWidth={1.8}
-                />
-
-                Cancel
-              </>
-            ) : (
-              <>
-                <UserPlus
-                  size={15}
-                  strokeWidth={1.8}
-                />
-
-                Add Member
-              </>
-            )}
+          <button type="button" aria-expanded={showForm} aria-controls="add-member-form" onClick={() => setShowForm(previous => !previous)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90">
+            {showForm ? <><X size={16} /> Cancel</> : <><UserPlus size={16} /> Add Member</>}
           </button>
         </div>
       </div>
 
+      {/* Counts are derived from the live directory. */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {[
+          { label: "Total Members", value: members.length, Icon: Users, tone: "bg-secondary text-primary" },
+          { label: "Active Members", value: activeCount, Icon: UserCheck, tone: "bg-success-soft text-success" },
+          { label: "Inactive Members", value: inactiveCount, Icon: UserX, tone: "bg-muted text-muted-foreground" },
+        ].map(({ label, value, Icon, tone }, index) => (
+          <div key={label} style={{ "--delay": `${index * 60}ms` }} className="surface-card animate-card-enter flex items-center gap-4 p-4 sm:p-5">
+            <div className={`flex size-11 shrink-0 items-center justify-center rounded-xl ${tone}`}><Icon size={20} aria-hidden="true" /></div>
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-muted-foreground">{label}</p>
+              <p className="financial-value mt-1 text-2xl">{loading ? "—" : value}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+
       {/* Add member form */}
       <div
+        id="add-member-form"
+        inert={!showForm}
+        aria-hidden={!showForm}
         className={`grid transition-all duration-300 ease-out ${
           showForm
             ? "grid-rows-[1fr] opacity-100"
             : "grid-rows-[0fr] opacity-0"
         }`}
       >
-        <div className="overflow-hidden">
+        <div className="min-h-0 overflow-hidden">
           <div
-            className={`w-full sm:max-w-lg bg-white rounded-2xl p-5 sm:p-6 border border-[#E5E5E5] transition-all duration-300 ease-out ${
+            className={`w-full sm:max-w-lg bg-card shadow-card rounded-2xl p-5 sm:p-6 border border-border transition-all duration-300 ease-out ${
               showForm
                 ? "translate-y-0 opacity-100"
                 : "-translate-y-2 opacity-0 pointer-events-none"
             }`}
           >
             <div className="mb-6">
-              <h3 className="text-[18px] font-semibold text-[#1F1F1F]">
+              <h3 className="text-[18px] font-semibold text-foreground">
                 Add Member
               </h3>
 
-              <p className="text-[14px] text-[#777777] mt-1">
+              <p className="text-[14px] text-muted-foreground mt-1">
                 Add a person to the church member directory.
               </p>
             </div>
@@ -317,11 +231,12 @@ export default function MembersTab() {
               className="space-y-5"
             >
               <div>
-                <label className="block text-[14px] font-medium text-[#2A2A2A] mb-2">
+                <label className="block text-[14px] font-medium text-foreground mb-2" htmlFor="member-full-name">
                   Full Name
                 </label>
 
                 <input
+                  id="member-full-name"
                   type="text"
                   value={formData.fullName}
                   onChange={(e) =>
@@ -342,28 +257,29 @@ export default function MembersTab() {
                     py-3
                     rounded-xl
                     border
-                    border-[#DEDEDE]
-                    bg-[#F6F6F6]
+                    border-input
+                    bg-background
                     text-[15px]
-                    text-[#1F1F1F]
-                    placeholder:text-[#A0A0A0]
+                    text-foreground
+                    placeholder:text-muted-foreground/70
                     outline-none
                     transition
-                    focus:bg-white
-                    focus:border-[#AFAFAF]
+                    focus:bg-card
+                    focus:border-ring
                     focus:ring-2
-                    focus:ring-black/5
+                    focus:ring-ring/20
                     disabled:opacity-60
                   "
                 />
               </div>
 
               <div>
-                <label className="block text-[14px] font-medium text-[#2A2A2A] mb-2">
+                <label className="block text-[14px] font-medium text-foreground mb-2" htmlFor="member-phone">
                   Phone Number
                 </label>
 
                 <input
+                  id="member-phone"
                   type="tel"
                   value={
                     formData.phoneNumber
@@ -386,28 +302,29 @@ export default function MembersTab() {
                     py-3
                     rounded-xl
                     border
-                    border-[#DEDEDE]
-                    bg-[#F6F6F6]
+                    border-input
+                    bg-background
                     text-[15px]
-                    text-[#1F1F1F]
-                    placeholder:text-[#A0A0A0]
+                    text-foreground
+                    placeholder:text-muted-foreground/70
                     outline-none
                     transition
-                    focus:bg-white
-                    focus:border-[#AFAFAF]
+                    focus:bg-card
+                    focus:border-ring
                     focus:ring-2
-                    focus:ring-black/5
+                    focus:ring-ring/20
                     disabled:opacity-60
                   "
                 />
               </div>
 
               <div>
-                <label className="block text-[14px] font-medium text-[#2A2A2A] mb-2">
+                <label className="block text-[14px] font-medium text-foreground mb-2" htmlFor="member-status">
                   Status
                 </label>
 
                 <select
+                  id="member-status"
                   value={formData.status}
                   onChange={(e) =>
                     setFormData(
@@ -425,16 +342,16 @@ export default function MembersTab() {
                     py-3
                     rounded-xl
                     border
-                    border-[#DEDEDE]
-                    bg-[#F6F6F6]
+                    border-input
+                    bg-background
                     text-[15px]
-                    text-[#1F1F1F]
+                    text-foreground
                     outline-none
                     transition
-                    focus:bg-white
-                    focus:border-[#AFAFAF]
+                    focus:bg-card
+                    focus:border-ring
                     focus:ring-2
-                    focus:ring-black/5
+                    focus:ring-ring/20
                     disabled:opacity-60
                   "
                 >
@@ -457,12 +374,12 @@ export default function MembersTab() {
                     sm:w-auto
                     px-5
                     py-2.5
-                    bg-[#1F1F1F]
-                    text-white
+                    bg-primary
+                    text-primary-foreground
                     rounded-xl
                     font-medium
                     text-[14px]
-                    hover:bg-black
+                    hover:bg-primary/90
                     transition-colors
                     disabled:opacity-50
                     disabled:cursor-not-allowed
@@ -478,31 +395,29 @@ export default function MembersTab() {
         </div>
       </div>
 
+      <div className="space-y-1">
+        <h3 className="section-heading">Member Directory</h3>
+        <p className="page-description">View and manage registered parish members.</p>
+      </div>
       {/* Members table — desktop */}
-      <div className="hidden sm:block bg-white rounded-2xl border border-[#DDDDDD] overflow-hidden">
-        <table className="w-full">
-          {/*
-           * The header follows the same treatment used elsewhere in the
-           * dashboard: light gray background, visible border and dark text.
-           *
-           * This is easier to scan than the previous dark filled header
-           * and keeps the overall interface calm.
-           */}
+      <div className="hidden sm:block surface-card overflow-x-auto">
+        <table className="w-full min-w-[640px]">
+          
           <thead>
-            <tr className="bg-[#EFEFEF] border-y border-[#DEDEDE]">
-              <th className="px-6 py-4 text-left text-[13px] font-semibold text-[#444444]">
+            <tr className="bg-secondary border-y border-input">
+              <th className="px-6 py-4 text-left text-[13px] font-semibold text-foreground">
                 Full Name
               </th>
 
-              <th className="px-6 py-4 text-left text-[13px] font-semibold text-[#444444]">
+              <th className="px-6 py-4 text-left text-[13px] font-semibold text-foreground">
                 Phone Number
               </th>
 
-              <th className="px-6 py-4 text-center text-[13px] font-semibold text-[#444444]">
+              <th className="px-6 py-4 text-center text-[13px] font-semibold text-foreground">
                 Status
               </th>
 
-              <th className="px-6 py-4 text-center text-[13px] font-semibold text-[#444444]">
+              <th className="px-6 py-4 text-center text-[13px] font-semibold text-foreground">
                 Actions
               </th>
             </tr>
@@ -514,25 +429,25 @@ export default function MembersTab() {
                 (_, index) => (
                   <tr
                     key={index}
-                    className="border-b last:border-b-0 border-[#EEEEEE]"
+                    className="border-b last:border-b-0 border-border"
                   >
                     <td className="px-6 py-4">
-                      <div className="h-4 w-40 animate-pulse rounded bg-[#EEEEEE]" />
+                      <div className="h-4 w-40 animate-pulse rounded bg-muted" />
                     </td>
 
                     <td className="px-6 py-4">
-                      <div className="h-4 w-32 animate-pulse rounded bg-[#EEEEEE]" />
+                      <div className="h-4 w-32 animate-pulse rounded bg-muted" />
                     </td>
 
                     <td className="px-6 py-4 text-center">
-                      <div className="mx-auto h-7 w-20 animate-pulse rounded-full bg-[#EEEEEE]" />
+                      <div className="mx-auto h-7 w-20 animate-pulse rounded-full bg-muted" />
                     </td>
 
                     <td className="px-6 py-4">
                       <div className="mx-auto flex w-fit gap-2">
-                        <div className="h-9 w-20 animate-pulse rounded-lg bg-[#EEEEEE]" />
+                        <div className="h-9 w-20 animate-pulse rounded-lg bg-muted" />
 
-                        <div className="h-9 w-24 animate-pulse rounded-lg bg-[#EEEEEE]" />
+                        <div className="h-9 w-24 animate-pulse rounded-lg bg-muted" />
                       </div>
                     </td>
                   </tr>
@@ -542,7 +457,7 @@ export default function MembersTab() {
               <tr>
                 <td
                   colSpan={4}
-                  className="px-6 py-16 text-center text-[14px] text-[#777777]"
+                  className="px-6 py-16 text-center text-[14px] text-muted-foreground"
                 >
                   No members added yet.
                   Click "Add Member" to
@@ -553,13 +468,18 @@ export default function MembersTab() {
               members.map((member) => (
                 <tr
                   key={member.id}
-                  className="border-b last:border-b-0 border-[#EEEEEE] hover:bg-[#FAFAFA] transition-colors"
+                  className="border-b last:border-b-0 border-border hover:bg-secondary/40 transition-colors"
                 >
-                  <td className="px-6 py-4 text-[#2A2A2A] font-medium text-[14px]">
-                    {member.fullName}
+                  <td className="px-6 py-4 text-foreground font-medium text-[14px]">
+                    <span className="inline-flex items-center gap-3">
+                      <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-primary">
+                        {String(member.fullName || "").trim().split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase() || "?"}
+                      </span>
+                      <span>{member.fullName}</span>
+                    </span>
                   </td>
 
-                  <td className="px-6 py-4 text-[#555555] text-[14px]">
+                  <td className="px-6 py-4 text-muted-foreground text-[14px]">
                     {member.phoneNumber}
                   </td>
 
@@ -579,8 +499,8 @@ export default function MembersTab() {
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium rounded-full transition-colors ${
                         member.status ===
                         "inactive"
-                          ? "bg-[#F1F1F1] text-[#666666] hover:bg-[#E8E8E8]"
-                          : "bg-[#EEF7F1] text-[#367A52] hover:bg-[#E3F1E7]"
+                          ? "bg-muted text-muted-foreground hover:bg-muted/70"
+                          : "bg-success-soft text-success hover:bg-success/15"
                       }`}
                     >
                       {member.status ===
@@ -608,10 +528,7 @@ export default function MembersTab() {
 
                   <td className="px-6 py-4 text-center">
                     <div className="flex gap-2 justify-center">
-                      {/*
-                       * Call is kept neutral rather than blue.
-                       * Remove uses muted red because it is destructive.
-                       */}
+                      
                       <button
                         onClick={() =>
                           handleCallMember(
@@ -626,12 +543,12 @@ export default function MembersTab() {
                           py-2
                           text-[13px]
                           font-medium
-                          text-[#444444]
-                          bg-white
+                          text-foreground
+                          bg-card
                           border
-                          border-[#DADADA]
+                          border-border
                           rounded-lg
-                          hover:bg-[#F6F6F6]
+                          hover:bg-background
                           transition-colors
                         "
                       >
@@ -657,12 +574,12 @@ export default function MembersTab() {
                           py-2
                           text-[13px]
                           font-medium
-                          text-[#A34444]
-                          bg-white
+                          text-destructive
+                          bg-card
                           border
-                          border-[#E5D4D4]
+                          border-destructive/20
                           rounded-lg
-                          hover:bg-[#FBEEEE]
+                          hover:bg-destructive-soft
                           transition-colors
                         "
                       >
@@ -689,16 +606,16 @@ export default function MembersTab() {
             (_, index) => (
               <div
                 key={index}
-                className="rounded-2xl border border-[#E5E5E5] bg-white p-5 space-y-3"
+                className="rounded-2xl border border-border bg-card p-5 space-y-3"
               >
-                <div className="h-4 w-40 animate-pulse rounded bg-[#EEEEEE]" />
+                <div className="h-4 w-40 animate-pulse rounded bg-muted" />
 
-                <div className="h-3.5 w-28 animate-pulse rounded bg-[#EEEEEE]" />
+                <div className="h-3.5 w-28 animate-pulse rounded bg-muted" />
               </div>
             )
           )
         ) : members.length === 0 ? (
-          <div className="rounded-2xl border border-[#E5E5E5] bg-white px-5 py-12 text-center text-[14px] text-[#777777]">
+          <div className="rounded-2xl border border-border bg-card px-5 py-12 text-center text-[14px] text-muted-foreground">
             No members added yet.
             Click "Add Member" to
             register someone.
@@ -707,15 +624,20 @@ export default function MembersTab() {
           members.map((member) => (
             <div
               key={member.id}
-              className="rounded-2xl border border-[#E5E5E5] bg-white p-5 flex flex-col gap-4"
+              className="rounded-2xl border border-border bg-card p-5 flex flex-col gap-4"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="font-semibold text-[#1F1F1F] text-[15px]">
-                    {member.fullName}
+                  <p className="font-semibold text-foreground text-[15px]">
+                    <span className="inline-flex items-center gap-3">
+                      <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-primary">
+                        {String(member.fullName || "").trim().split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase() || "?"}
+                      </span>
+                      <span>{member.fullName}</span>
+                    </span>
                   </p>
 
-                  <p className="text-[13px] text-[#777777] mt-1">
+                  <p className="text-[13px] text-muted-foreground mt-1">
                     {member.phoneNumber}
                   </p>
                 </div>
@@ -731,8 +653,8 @@ export default function MembersTab() {
                   className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-full transition-colors shrink-0 ${
                     member.status ===
                     "inactive"
-                      ? "bg-[#F1F1F1] text-[#666666]"
-                      : "bg-[#EEF7F1] text-[#367A52]"
+                      ? "bg-muted text-muted-foreground"
+                      : "bg-success-soft text-success"
                   }`}
                 >
                   {member.status ===
@@ -758,7 +680,7 @@ export default function MembersTab() {
                 </button>
               </div>
 
-              <div className="flex gap-2 pt-3 border-t border-[#EEEEEE]">
+              <div className="flex gap-2 pt-3 border-t border-border">
                 <button
                   onClick={() =>
                     handleCallMember(
@@ -775,12 +697,12 @@ export default function MembersTab() {
                     py-2.5
                     text-[13px]
                     font-medium
-                    text-[#444444]
-                    bg-white
+                    text-foreground
+                    bg-card
                     border
-                    border-[#DADADA]
+                    border-border
                     rounded-xl
-                    hover:bg-[#F6F6F6]
+                    hover:bg-background
                     transition-colors
                   "
                 >
@@ -808,12 +730,12 @@ export default function MembersTab() {
                     py-2.5
                     text-[13px]
                     font-medium
-                    text-[#A34444]
-                    bg-white
+                    text-destructive
+                    bg-destructive-soft
                     border
-                    border-[#E5D4D4]
+                    border-destructive/20
                     rounded-xl
-                    hover:bg-[#FBEEEE]
+                    hover:bg-destructive-soft
                     transition-colors
                   "
                 >
