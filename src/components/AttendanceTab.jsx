@@ -399,7 +399,7 @@ export default function AttendanceTab() {
 
   if (loading) {
     return (
-      <div className="bg-white border border-[#E5E5E5] rounded-2xl py-12 text-center text-[15px] text-[#777777]">
+      <div className="bg-card border border-border rounded-2xl py-12 text-center text-[15px] text-muted-foreground">
         Loading attendance records...
       </div>
     );
@@ -430,24 +430,25 @@ export default function AttendanceTab() {
   )} ${rangeEnd.getDate()}, ${rangeEnd.getFullYear()}`;
 
   return (
-    <div className="space-y-7">
+    <div className="min-w-0 space-y-6 animate-page-enter">
       {/* Page heading */}
       <div>
-        <h2 className="text-[26px] sm:text-[30px] font-semibold tracking-[-0.02em] text-[#1F1F1F]">
+        <p className="eyebrow mb-2 text-primary">Congregation management</p>
+        <h2 className="page-heading">
           Sunday Attendance
         </h2>
 
-        <p className="mt-2 text-[15px] sm:text-base text-[#6F6F6F]">
+        <p className="mt-2 text-[15px] sm:text-base text-muted-foreground">
           {rangeLabel}
         </p>
 
-        <p className="mt-1 text-[13px] text-[#888888]">
-          Attendance already closed from the attendance page
+        <p className="mt-1 text-[13px] text-muted-foreground">
+          Review closed Sunday attendance records.
         </p>
       </div>
 
       {/* Date navigation and export */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="surface-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={
@@ -461,12 +462,12 @@ export default function AttendanceTab() {
               py-2.5
               text-[14px]
               font-medium
-              text-[#444444]
-              bg-white
+              text-foreground
+              bg-card
               border
-              border-[#DADADA]
+              border-border
               rounded-xl
-              hover:bg-[#F6F6F6]
+              hover:bg-secondary
               transition-colors
             "
           >
@@ -480,6 +481,7 @@ export default function AttendanceTab() {
 
           <input
             type="date"
+            aria-label="Select attendance date"
             value={anchorSunday}
             max={latestSunday}
             onChange={
@@ -489,16 +491,16 @@ export default function AttendanceTab() {
               px-3
               py-2.5
               border
-              border-[#DADADA]
+              border-border
               rounded-xl
               text-[14px]
-              text-[#333333]
-              bg-white
+              text-foreground
+              bg-card
               outline-none
               transition
-              focus:border-[#AAAAAA]
+              focus:border-primary
               focus:ring-2
-              focus:ring-black/5
+              focus:ring-ring/20
             "
           />
 
@@ -517,12 +519,12 @@ export default function AttendanceTab() {
               py-2.5
               text-[14px]
               font-medium
-              text-[#444444]
-              bg-white
+              text-foreground
+              bg-card
               border
-              border-[#DADADA]
+              border-border
               rounded-xl
-              hover:bg-[#F6F6F6]
+              hover:bg-secondary
               transition-colors
               disabled:opacity-40
               disabled:cursor-not-allowed
@@ -537,10 +539,7 @@ export default function AttendanceTab() {
           </button>
         </div>
 
-        {/*
-         * Export is the main action available on this page, so it uses
-         * the standard dark primary button used throughout the dashboard.
-         */}
+        
         <button
           onClick={() =>
             exportAttendanceToCSV(
@@ -558,10 +557,10 @@ export default function AttendanceTab() {
             py-2.5
             text-[14px]
             font-medium
-            text-white
-            bg-[#1F1F1F]
+            text-primary-foreground
+            bg-primary
             rounded-xl
-            hover:bg-black
+            hover:bg-primary/90
             transition-colors
             self-start
             sm:self-auto
@@ -583,8 +582,8 @@ export default function AttendanceTab() {
       </div>
 
       {/* Absence filters */}
-      <div>
-        <h3 className="text-[14px] font-semibold text-[#333333] mb-3">
+      <div className="surface-card p-4">
+        <h3 className="text-[14px] font-semibold text-foreground mb-3">
           Filter by Absence
         </h3>
 
@@ -593,6 +592,7 @@ export default function AttendanceTab() {
             (filter) => (
               <button
                 key={filter.id}
+                aria-pressed={absenceFilter === filter.id}
                 onClick={() =>
                   setAbsenceFilter(
                     filter.id
@@ -601,8 +601,8 @@ export default function AttendanceTab() {
                 className={`px-4 py-2 rounded-xl font-medium text-[13px] transition-colors ${
                   absenceFilter ===
                   filter.id
-                    ? "bg-[#1F1F1F] text-white"
-                    : "bg-white border border-[#DADADA] text-[#555555] hover:bg-[#F1F1F1]"
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-card border border-border text-muted-foreground hover:bg-secondary"
                 }`}
               >
                 {filter.label}
@@ -613,7 +613,11 @@ export default function AttendanceTab() {
       </div>
 
       {/* Attendance table */}
-      <div className="rounded-2xl border border-[#DDDDDD] bg-white overflow-hidden">
+      <div className="surface-card overflow-hidden">
+        <div className="border-b border-border p-4">
+          <h3 className="section-heading">Attendance register</h3>
+          <p className="page-description mt-1">{displayedMembers.length} members shown · Four Sundays</p>
+        </div>
         <div
           className="overflow-x-auto"
           style={{
@@ -627,15 +631,11 @@ export default function AttendanceTab() {
               minWidth: "560px",
             }}
           >
-            {/*
-             * The header uses the same light gray treatment as the other
-             * dashboard tables. This gives it enough separation from the
-             * white body without creating a visually heavy dark band.
-             */}
+            
             <thead>
-              <tr className="bg-[#EFEFEF] border-y border-[#DEDEDE]">
+              <tr className="bg-secondary border-y border-border">
                 <th
-                  className="text-left px-5 py-4 font-semibold text-[13px] text-[#444444] sticky left-0 z-20 bg-[#EFEFEF] border-r border-[#DEDEDE]"
+                  className="text-left px-5 py-4 font-semibold text-[13px] text-foreground sticky left-0 z-20 bg-secondary border-r border-border"
                   style={{
                     minWidth: "170px",
                     maxWidth: "200px",
@@ -648,13 +648,13 @@ export default function AttendanceTab() {
                   (dateStr) => (
                     <th
                       key={dateStr}
-                      className="text-center px-3 py-3.5 font-semibold text-[#444444]"
+                      className="text-center px-3 py-3.5 font-semibold text-foreground"
                       style={{
                         minWidth:
                           "85px",
                       }}
                     >
-                      <div className="text-[10px] uppercase tracking-[0.07em] font-medium text-[#777777]">
+                      <div className="text-[10px] uppercase tracking-[0.07em] font-medium text-muted-foreground">
                         {parseDateStr(
                           dateStr
                         ).toLocaleDateString(
@@ -666,7 +666,7 @@ export default function AttendanceTab() {
                         )}
                       </div>
 
-                      <div className="text-[16px] font-semibold text-[#333333] mt-0.5">
+                      <div className="text-[16px] font-semibold text-foreground mt-0.5">
                         {parseDateStr(
                           dateStr
                         ).getDate()}
@@ -686,7 +686,7 @@ export default function AttendanceTab() {
                       SUNDAYS_PER_PAGE +
                       1
                     }
-                    className="px-6 py-16 text-center text-[14px] text-[#777777]"
+                    className="px-6 py-16 text-center text-[14px] text-muted-foreground"
                   >
                     {members.length ===
                     0
@@ -705,39 +705,34 @@ export default function AttendanceTab() {
                      * Their purpose is only to help older users track a row
                      * horizontally across several Sunday columns.
                      */
-                    const rowBackground =
-                      index % 2 ===
-                      0
-                        ? "#FFFFFF"
-                        : "#FAFAFA";
+                    const rowBackground = index % 2 === 0 ? "bg-card" : "bg-muted";
 
                     return (
                       <tr
                         key={
                           member.id
                         }
-                        className="border-b last:border-b-0 border-[#EEEEEE] hover:bg-[#F7F7F7] transition-colors"
-                        style={{
-                          background:
-                            rowBackground,
-                        }}
+                        className={`group border-b last:border-b-0 border-border ${rowBackground} hover:bg-secondary transition-colors`}
                       >
                         <td
-                          className="px-5 py-4 font-medium text-[#333333] text-[14px] sticky left-0 z-10 border-r border-[#EEEEEE]"
+                          className={`px-5 py-4 font-medium text-foreground text-[14px] sticky left-0 z-10 border-r border-border ${rowBackground} group-hover:bg-secondary transition-colors`}
                           style={{
                             minWidth:
                               "170px",
                             maxWidth:
                               "200px",
-                            background:
-                              rowBackground,
                           }}
                         >
-                          <span className="block truncate">
+                          <div className="flex items-center gap-2">
+                            <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-primary">
+                              {(member.fullName || "").trim().split(/\s+/).slice(0, 2).map((name) => name.charAt(0).toUpperCase()).join("") || "?"}
+                            </span>
+                            <span className="block truncate" title={member.fullName}>
                             {
                               member.fullName
                             }
                           </span>
+                          </div>
                         </td>
 
                         {sundayDates.map(
@@ -776,7 +771,7 @@ export default function AttendanceTab() {
                                 }
                                 className="text-center px-3 py-3.5"
                               >
-                                <div className="flex items-center justify-center">
+                                <div className={`mx-auto flex size-9 items-center justify-center rounded-lg ${isPresent ? "bg-success-soft" : isAbsent ? "bg-destructive-soft" : "bg-muted"}`}>
                                   {/*
                                    * These colours are retained because they
                                    * communicate attendance status rather than
@@ -790,7 +785,7 @@ export default function AttendanceTab() {
                                       strokeWidth={
                                         1.8
                                       }
-                                      className="text-[#367A52]"
+                                      className="text-success"
                                       aria-label="Present"
                                     />
                                   ) : isAbsent ? (
@@ -801,7 +796,7 @@ export default function AttendanceTab() {
                                       strokeWidth={
                                         1.8
                                       }
-                                      className="text-[#B65C5C]"
+                                      className="text-destructive"
                                       aria-label="Absent"
                                     />
                                   ) : (
@@ -812,7 +807,7 @@ export default function AttendanceTab() {
                                       strokeWidth={
                                         1.8
                                       }
-                                      className="text-[#BDBDBD]"
+                                      className="text-muted-foreground"
                                       aria-label="No attendance record"
                                     />
                                   )}
@@ -832,25 +827,25 @@ export default function AttendanceTab() {
       </div>
 
       {/* Attendance legend */}
-      <div className="flex flex-wrap gap-x-6 gap-y-3">
+      <div className="surface-card flex flex-wrap gap-x-6 gap-y-3 p-4">
         {[
           {
             Icon: CheckCircle,
-            cls: "text-[#367A52]",
+            cls: "text-success",
             label: "Present",
             description:
               "Member was marked present",
           },
           {
             Icon: XCircle,
-            cls: "text-[#B65C5C]",
+            cls: "text-destructive",
             label: "Absent",
             description:
               "Attendance closed, not present",
           },
           {
             Icon: MinusCircle,
-            cls: "text-[#BDBDBD]",
+            cls: "text-muted-foreground",
             label: "No Record",
             description:
               "No attendance saved for that Sunday",
@@ -873,11 +868,11 @@ export default function AttendanceTab() {
               />
 
               <div>
-                <p className="text-[13px] font-semibold text-[#444444]">
+                <p className="text-[13px] font-semibold text-foreground">
                   {label}
                 </p>
 
-                <p className="text-[11px] text-[#888888] hidden sm:block mt-0.5">
+                <p className="text-[11px] text-muted-foreground hidden sm:block mt-0.5">
                   {description}
                 </p>
               </div>
