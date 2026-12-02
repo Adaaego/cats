@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CheckCircle } from "lucide-react";
+import { ArrowLeft, CheckCircle, Receipt, Wallet, ArrowUpRight } from "lucide-react";
 import {
   collection,
   doc,
@@ -234,36 +234,40 @@ const ExpenseForm = ({ onBack }) => {
   };
 
   return (
-    <div className="w-full flex justify-center px-4 py-6">
+    <div className="w-full flex justify-center animate-page-enter">
       <div className="w-full max-w-3xl">
         <button
+          type="button"
           onClick={onBack}
-          className="mb-8 text-primary hover:text-primary/80 font-semibold text-sm flex items-center gap-2"
+          className="mb-5 text-primary hover:text-primary/80 font-semibold text-sm flex items-center gap-2"
         >
           <ArrowLeft size={15} />
-          Go Back
+          Back to entries
         </button>
 
-        <div className="bg-card rounded-xl p-8 border border-border shadow-sm">
-          <h2 className="text-3xl font-bold text-foreground mb-2">Record Expense</h2>
-          <p className="text-muted-foreground text-sm mb-8">
-            Add an expense entry by category, type, and source
-          </p>
+        <div className="flex items-center justify-between gap-4 mb-6">
+          <div><p className="eyebrow text-primary mb-2">Parish finances</p>
+          <h2 className="page-heading">Record Expense</h2>
+          <p className="page-description mt-2">Record and allocate church expenditure.</p></div>
+          <div className="icon-container bg-destructive-soft text-destructive shrink-0"><Receipt size={24} /></div>
+        </div>
+        <div className="surface-card p-5 sm:p-8">
 
           {successMsg && (
-            <div className="flex items-center gap-3 p-4 mb-6 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 text-sm font-medium">
+            <div role="status" className="flex items-center gap-3 p-4 mb-6 bg-success-soft border border-success/20 rounded-xl text-success text-sm font-medium">
               <CheckCircle size={18} className="flex-shrink-0" />
               {successMsg}
             </div>
           )}
 
           {errorMsg && (
-            <div className="p-4 mb-6 bg-red-50 border border-red-200 rounded-lg">
-              <p className="text-red-800 font-semibold text-sm">{errorMsg}</p>
+            <div role="alert" className="p-4 mb-6 bg-destructive-soft border border-destructive/20 rounded-xl">
+              <p className="text-destructive font-semibold text-sm">{errorMsg}</p>
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-8">
+          <form onSubmit={handleSubmit} className="space-y-6">
+            <div className="flex items-center gap-3"><div className="icon-container bg-destructive-soft text-destructive"><Receipt size={20} /></div><div><h3 className="section-heading">Expense details</h3><p className="text-xs text-muted-foreground">Provide the transaction information.</p></div></div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <FormField
                 label="Date"
@@ -276,15 +280,16 @@ const ExpenseForm = ({ onBack }) => {
               />
 
               <div className="space-y-2">
-                <label className="block text-sm font-semibold text-foreground">
+                <label htmlFor="expense-itemCategory" className="block text-sm font-semibold text-foreground">
                   Expense Category
                 </label>
                 <select
+                  id="expense-itemCategory"
                   name="itemCategory"
                   value={formData.itemCategory}
                   onChange={handleInputChange}
                   disabled={isLoading}
-                  className="w-full h-11 px-4 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent transition-all text-sm"
+                  className="w-full h-11 px-4 border border-border rounded-xl bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors text-sm disabled:opacity-60 disabled:cursor-not-allowed"
                   required
                 >
                   <option value="">Select expense category</option>
@@ -299,15 +304,16 @@ const ExpenseForm = ({ onBack }) => {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="space-y-2">
-                <label className="block text-sm font-semibold text-foreground">
+                <label htmlFor="expense-expenseType" className="block text-sm font-semibold text-foreground">
                   Expense Type
                 </label>
                 <select
+                  id="expense-expenseType"
                   name="expenseType"
                   value={formData.expenseType}
                   onChange={handleInputChange}
                   disabled={isLoading || !formData.itemCategory}
-                  className="w-full h-11 px-4 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent transition-all text-sm"
+                  className="w-full h-11 px-4 border border-border rounded-xl bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors text-sm disabled:opacity-60 disabled:cursor-not-allowed"
                   required
                 >
                   <option value="">Select expense type</option>
@@ -320,7 +326,7 @@ const ExpenseForm = ({ onBack }) => {
               </div>
 
               <FormField
-                label="Amount"
+                label="Amount (GHS)"
                 type="number"
                 name="amount"
                 value={formData.amount}
@@ -332,17 +338,19 @@ const ExpenseForm = ({ onBack }) => {
               />
             </div>
 
+            <div className="flex items-center gap-3 border-t border-border pt-6"><div className="icon-container"><Wallet size={20} /></div><div><h3 className="section-heading">Funding &amp; approval</h3><p className="text-xs text-muted-foreground">Select the source wallet and approving authority.</p></div></div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="space-y-2">
-                <label className="block text-sm font-semibold text-foreground">
-                  Source
+                <label htmlFor="expense-sourceWalletId" className="block text-sm font-semibold text-foreground">
+                  Source Wallet
                 </label>
                 <select
+                  id="expense-sourceWalletId"
                   name="sourceWalletId"
                   value={formData.sourceWalletId}
                   onChange={handleInputChange}
                   disabled={isLoading || loadingWallets || walletList.length === 0}
-                  className="w-full h-11 px-4 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent transition-all text-sm"
+                  className="w-full h-11 px-4 border border-border rounded-xl bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors text-sm disabled:opacity-60 disabled:cursor-not-allowed"
                   required
                 >
                   <option value="">
@@ -372,25 +380,23 @@ const ExpenseForm = ({ onBack }) => {
               />
             </div>
 
-            <div className="flex gap-3 pt-4">
+            <div className="rounded-xl border border-destructive/15 bg-destructive-soft p-4" aria-live="polite">
+              <div className="flex items-center gap-2 text-destructive"><ArrowUpRight size={18} /><span className="text-xs font-semibold uppercase tracking-wide">Expense amount</span></div>
+              <p className="financial-value text-2xl text-destructive mt-2">GHS {(Number.isFinite(Number(formData.amount)) ? Number(formData.amount) : 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+              <p className="text-xs text-muted-foreground mt-2">{selectedWallet ? `This amount will be deducted from ${selectedWallet.name} when saved.` : "Select a source wallet to allocate this expense."}</p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3 pt-5 border-t border-border">
               <button
                 type="button"
                 onClick={onBack}
-                className="flex-1 px-4 py-3 border border-border rounded-lg text-foreground hover:bg-muted transition-colors font-semibold text-sm"
+                className="flex-1 px-4 py-3 border border-border rounded-xl text-foreground hover:bg-muted transition-colors font-semibold text-sm"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isLoading || loadingWallets || walletList.length === 0}
-                className="flex-1 px-4 py-3 rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm text-white"
-                style={{ backgroundColor: "#1C5181" }}
-                onMouseEnter={(e) => {
-                  if (!isLoading) e.currentTarget.style.backgroundColor = "#17456d";
-                }}
-                onMouseLeave={(e) => {
-                  if (!isLoading) e.currentTarget.style.backgroundColor = "#1C5181";
-                }}
+                className="flex-[2] px-4 py-3 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
               >
                 {isLoading ? "Saving..." : "Record Expense"}
               </button>
