@@ -242,27 +242,27 @@ const CreateWalletForm = ({
           : "grid-rows-[0fr] opacity-0"
       }`}
     >
-      <div className="overflow-hidden">
+      <div className="min-h-0 overflow-hidden" inert={!showForm}>
         <div
-          className={`w-full sm:max-w-lg bg-white rounded-2xl p-5 sm:p-6 border border-[#E5E5E5] transition-all duration-300 ease-out ${
+          className={`w-full sm:max-w-lg bg-card rounded-2xl p-5 sm:p-6 border border-border transition-all duration-300 ease-out ${
             showForm
               ? "translate-y-0 opacity-100"
               : "-translate-y-2 opacity-0 pointer-events-none"
           }`}
         >
           <div className="mb-6">
-            <h3 className="text-[18px] font-semibold text-[#1F1F1F]">
+            <h3 className="text-[18px] font-semibold text-foreground">
               Create Wallet
             </h3>
 
-            <p className="text-[14px] text-[#707070] mt-1">
+            <p className="text-[14px] text-muted-foreground mt-1">
               Add a new account and its current opening balance.
             </p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>
-              <label className="block text-[14px] font-medium text-[#2A2A2A] mb-2">
+              <label className="block text-[14px] font-medium text-foreground mb-2">
                 Wallet Name
               </label>
 
@@ -280,29 +280,31 @@ const CreateWalletForm = ({
                   py-3
                   rounded-xl
                   border
-                  border-[#DEDEDE]
-                  bg-[#F6F6F6]
+                  border-input
+                  bg-secondary
                   text-[15px]
-                  text-[#1F1F1F]
-                  placeholder:text-[#A0A0A0]
+                  text-foreground
+                  placeholder:text-muted-foreground/70
                   outline-none
                   transition
-                  focus:bg-white
-                  focus:border-[#AFAFAF]
+                  focus:bg-card
+                  focus:border-ring
                   focus:ring-2
-                  focus:ring-black/5
+                  focus:ring-ring/20
                   disabled:opacity-60
                 "
               />
             </div>
 
             <div>
-              <label className="block text-[14px] font-medium text-[#2A2A2A] mb-2">
+              <label className="block text-[14px] font-medium text-foreground mb-2">
                 Opening Balance
               </label>
 
               <input
                 type="number"
+                min="0"
+                step="0.01"
                 value={walletValue}
                 onChange={(e) =>
                   setWalletValue(e.target.value)
@@ -315,17 +317,17 @@ const CreateWalletForm = ({
                   py-3
                   rounded-xl
                   border
-                  border-[#DEDEDE]
-                  bg-[#F6F6F6]
+                  border-input
+                  bg-secondary
                   text-[15px]
-                  text-[#1F1F1F]
-                  placeholder:text-[#A0A0A0]
+                  text-foreground
+                  placeholder:text-muted-foreground/70
                   outline-none
                   transition
-                  focus:bg-white
-                  focus:border-[#AFAFAF]
+                  focus:bg-card
+                  focus:border-ring
                   focus:ring-2
-                  focus:ring-black/5
+                  focus:ring-ring/20
                   disabled:opacity-60
                 "
               />
@@ -337,7 +339,7 @@ const CreateWalletForm = ({
              * important meaning to the user.
              */}
             {error && (
-              <div className="rounded-xl border border-[#E8CACA] bg-[#FFF7F7] px-4 py-3 text-[14px] text-[#963C3C]">
+              <div className="rounded-xl border border-destructive/30 bg-destructive-soft px-4 py-3 text-[14px] text-destructive">
                 {error}
               </div>
             )}
@@ -352,12 +354,12 @@ const CreateWalletForm = ({
                   py-2.5
                   rounded-xl
                   border
-                  border-[#DADADA]
-                  bg-white
+                  border-input
+                  bg-card
                   text-[14px]
                   font-medium
-                  text-[#333333]
-                  hover:bg-[#F6F6F6]
+                  text-foreground
+                  hover:bg-secondary
                   transition-colors
                   disabled:opacity-60
                 "
@@ -372,11 +374,11 @@ const CreateWalletForm = ({
                   px-5
                   py-2.5
                   rounded-xl
-                  bg-[#1F1F1F]
-                  text-white
+                  bg-primary
+                  text-primary-foreground
                   text-[14px]
                   font-medium
-                  hover:bg-black
+                  hover:bg-primary/90
                   transition-colors
                   disabled:opacity-60
                 "
@@ -545,35 +547,35 @@ const BalancesTab = () => {
   );
 
   return (
-    <div className="space-y-8">
+    <div className="min-w-0 space-y-8 animate-page-enter">
       <div>
-        <h1 className="text-[26px] sm:text-[30px] font-semibold tracking-[-0.02em] text-[#1F1F1F]">
+        <p className="eyebrow mb-2 text-primary">Parish finances</p>
+        <h1 className="page-heading text-foreground">
           Wallets & Balances
         </h1>
 
-        <p className="mt-2 text-[15px] sm:text-base text-[#6F6F6F] leading-relaxed">
+        <p className="mt-2 text-[15px] sm:text-base text-muted-foreground leading-relaxed">
           Manage church financial wallets and track transactions
         </p>
       </div>
 
-      {/*
-       * The total balance uses a simple white card rather than a
-       * coloured gradient. The larger typography provides hierarchy
-       * without making the dashboard visually heavy.
-       */}
-      <div className="bg-white border border-[#E5E5E5] rounded-2xl p-6 sm:p-7">
+      {/* Total balance uses the shared branded balance-card utility. */}
+      <div className="balance-card p-6 sm:p-8">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <p className="text-[12px] sm:text-[13px] font-medium uppercase tracking-[0.08em] text-[#777777]">
+            <p className="text-[12px] sm:text-[13px] font-medium uppercase tracking-[0.08em] text-white/85">
               Total Balance Across All Wallets
             </p>
 
-            <p className="text-[30px] sm:text-[38px] leading-tight font-semibold tracking-[-0.03em] text-[#1F1F1F] mt-3">
-              {formatCurrency(totalWalletsBalance)}
+            <p className="financial-value break-words text-[26px] sm:text-[38px] leading-tight text-white mt-3">
+              {loadingWallets ? "Loading..." : formatCurrency(totalWalletsBalance)}
+            </p>
+            <p className="mt-5 inline-flex rounded-lg bg-white/10 px-3 py-2 text-xs text-white/90">
+              {loadingWallets ? "Loading wallets..." : `${walletList.length} parish ${walletList.length === 1 ? "wallet" : "wallets"}`}
             </p>
           </div>
 
-          <div className="w-11 h-11 rounded-xl bg-[#F6F6F6] flex items-center justify-center text-black flex-shrink-0">
+          <div className="w-11 h-11 rounded-xl bg-white/15 flex items-center justify-center text-white flex-shrink-0">
             <Wallet
               size={21}
               strokeWidth={1.8}
@@ -585,11 +587,11 @@ const BalancesTab = () => {
       <section>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
           <div>
-            <h2 className="text-[20px] font-semibold text-[#1F1F1F]">
+            <h2 className="section-heading text-foreground">
               Wallets
             </h2>
 
-            <p className="text-[14px] text-[#777777] mt-1">
+            <p className="text-[14px] text-muted-foreground mt-1">
               View the current balance of each church account.
             </p>
           </div>
@@ -608,11 +610,11 @@ const BalancesTab = () => {
               px-4
               py-2.5
               rounded-xl
-              bg-[#1F1F1F]
-              text-white
+              bg-primary
+              text-primary-foreground
               text-[14px]
               font-medium
-              hover:bg-black
+              hover:bg-primary/90
               transition-colors
               sm:self-start
             "
@@ -650,53 +652,56 @@ const BalancesTab = () => {
         </div>
 
         {loadingWallets ? (
-          <div className="bg-white border border-[#E5E5E5] rounded-2xl py-12 text-center text-[15px] text-[#777777]">
+          <div className="bg-card border border-border rounded-2xl py-12 text-center text-[15px] text-muted-foreground">
             Loading wallets...
           </div>
         ) : walletList.length === 0 ? (
-          <div className="bg-white border border-[#E5E5E5] rounded-2xl p-10 text-center">
-            <p className="text-[15px] font-medium text-[#444444]">
+          <div className="bg-card border border-border rounded-2xl p-10 text-center">
+            <p className="text-[15px] font-medium text-foreground">
               No wallets created yet
             </p>
 
-            <p className="text-[14px] text-[#808080] mt-1">
+            <p className="text-[14px] text-muted-foreground mt-1">
               Create your first wallet to begin tracking balances.
             </p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
-            {walletList.map((wallet) => {
+            {walletList.map((wallet, index) => {
               const change =
                 getBalanceChange(wallet);
 
               return (
                 <div
                   key={wallet.id}
+                  style={{ "--delay": `${Math.min(index, 8) * 65}ms` }}
                   className="
-                    bg-white
+                    animate-card-enter
+                    shadow-card
+                    bg-card
                     border
-                    border-[#E5E5E5]
+                    border-border
                     rounded-2xl
                     p-5
                     sm:p-6
                     transition-all
                     duration-200
-                    hover:border-[#D2D2D2]
-                    hover:shadow-[0_5px_20px_rgba(0,0,0,0.04)]
+                    hover:border-primary/40
+                    hover:shadow-card-hover
                   "
                 >
                   <div className="flex items-start justify-between gap-4 mb-5">
                     <div className="min-w-0">
-                      <p className="text-[12px] font-medium uppercase tracking-[0.07em] text-[#8A8A8A]">
+                      <p className="text-[12px] font-medium uppercase tracking-[0.07em] text-muted-foreground">
                         Wallet
                       </p>
 
-                      <h3 className="text-[17px] font-semibold text-[#1F1F1F] mt-1 truncate">
+                      <h3 className="text-[17px] font-semibold text-foreground mt-1 truncate">
                         {wallet.name}
                       </h3>
                     </div>
 
-                    <div className="w-9 h-9 rounded-lg bg-[#F6F6F6] flex items-center justify-center text-black flex-shrink-0">
+                    <div className="w-9 h-9 rounded-lg bg-secondary flex items-center justify-center text-primary flex-shrink-0">
                       <Wallet
                         size={17}
                         strokeWidth={1.8}
@@ -704,23 +709,25 @@ const BalancesTab = () => {
                     </div>
                   </div>
 
-                  <p className="text-[26px] sm:text-[28px] font-semibold tracking-[-0.025em] text-[#1F1F1F] mb-5">
+                  <p className="financial-value break-words text-[24px] sm:text-[28px] text-foreground mb-5">
                     {formatCurrency(
                       wallet.currentBalance
                     )}
                   </p>
 
-                  <div className="border-t border-[#EEEEEE] pt-4 space-y-3">
+                  <div className="border-t border-border pt-4 space-y-3">
                     <div className="flex items-center justify-between gap-4 text-[14px]">
-                      <span className="text-[#757575]">
+                      <span className="text-muted-foreground">
                         Change
                       </span>
 
                       <span
                         className={`font-medium ${
-                          change.isPositive
-                            ? "text-[#367A52]"
-                            : "text-[#A34444]"
+                          change.amount === 0
+                            ? "text-muted-foreground"
+                            : change.isPositive
+                            ? "text-success"
+                            : "text-destructive"
                         }`}
                       >
                         {change.isPositive
@@ -733,11 +740,11 @@ const BalancesTab = () => {
                     </div>
 
                     <div className="flex items-center justify-between gap-4 text-[14px]">
-                      <span className="text-[#757575]">
+                      <span className="text-muted-foreground">
                         Last Updated
                       </span>
 
-                      <span className="font-medium text-[#444444]">
+                      <span className="font-medium text-foreground">
                         {formatDate(
                           wallet.lastUpdated
                         )}
@@ -754,16 +761,17 @@ const BalancesTab = () => {
       <section>
         <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 mb-4">
           <div>
-            <h2 className="text-[20px] font-semibold text-[#1F1F1F]">
+            <h2 className="section-heading text-foreground">
               Recent Transactions
             </h2>
 
-            <p className="text-[14px] text-[#777777] mt-1">
+            <p className="text-[14px] text-muted-foreground mt-1">
               Review recent income and expense activity across church wallets.
             </p>
           </div>
 
           <select
+            aria-label="Filter transactions by wallet"
             value={selectedWallet || ""}
             onChange={(e) =>
               setSelectedWallet(
@@ -777,16 +785,16 @@ const BalancesTab = () => {
               px-4
               py-2.5
               border
-              border-[#DADADA]
+              border-input
               rounded-xl
-              bg-white
+              bg-card
               text-[14px]
-              text-[#2A2A2A]
+              text-foreground
               outline-none
               transition
-              focus:border-[#AFAFAF]
+              focus:border-ring
               focus:ring-2
-              focus:ring-black/5
+              focus:ring-ring/20
             "
           >
             <option value="">
@@ -804,39 +812,33 @@ const BalancesTab = () => {
           </select>
         </div>
 
-        {/*
-         * A slightly stronger outer border and a distinct header surface
-         * make the table structure immediately recognisable.
-         *
-         * The header remains neutral so it fits the overall dashboard
-         * without competing with the actual transaction information.
-         */}
-        <div className="bg-white border border-[#DDDDDD] rounded-2xl overflow-hidden">
+        {/* Transaction table uses semantic theme colours. */}
+        <div className="bg-card border border-border rounded-2xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[850px]">
               <thead>
-                <tr className="bg-[#EFEFEF] border-y border-[#DEDEDE]">
-                  <th className="px-6 py-4 text-left text-[13px] font-semibold text-[#444444]">
+                <tr className="bg-secondary border-y border-input">
+                  <th className="px-6 py-4 text-left text-[13px] font-semibold text-foreground">
                     Date
                   </th>
 
-                  <th className="px-6 py-4 text-left text-[13px] font-semibold text-[#444444]">
+                  <th className="px-6 py-4 text-left text-[13px] font-semibold text-foreground">
                     Description
                   </th>
 
-                  <th className="px-6 py-4 text-left text-[13px] font-semibold text-[#444444]">
+                  <th className="px-6 py-4 text-left text-[13px] font-semibold text-foreground">
                     Type
                   </th>
 
-                  <th className="px-6 py-4 text-left text-[13px] font-semibold text-[#444444]">
+                  <th className="px-6 py-4 text-right text-[13px] font-semibold text-foreground">
                     Amount
                   </th>
 
-                  <th className="px-6 py-4 text-left text-[13px] font-semibold text-[#444444]">
+                  <th className="px-6 py-4 text-left text-[13px] font-semibold text-foreground">
                     Wallet
                   </th>
 
-                  <th className="px-6 py-4 text-left text-[13px] font-semibold text-[#444444]">
+                  <th className="px-6 py-4 text-left text-[13px] font-semibold text-foreground">
                     Category
                   </th>
                 </tr>
@@ -847,7 +849,7 @@ const BalancesTab = () => {
                   <tr>
                     <td
                       colSpan={6}
-                      className="px-6 py-12 text-center text-[15px] text-[#777777]"
+                      className="px-6 py-12 text-center text-[15px] text-muted-foreground"
                     >
                       Loading transactions...
                     </td>
@@ -857,7 +859,7 @@ const BalancesTab = () => {
                   <tr>
                     <td
                       colSpan={6}
-                      className="px-6 py-12 text-center text-[15px] text-[#777777]"
+                      className="px-6 py-12 text-center text-[15px] text-muted-foreground"
                     >
                       No transactions found
                     </td>
@@ -867,15 +869,15 @@ const BalancesTab = () => {
                     (transaction) => (
                       <tr
                         key={transaction.id}
-                        className="border-b last:border-b-0 border-[#EEEEEE] hover:bg-[#FAFAFA] transition-colors"
+                        className="border-b last:border-b-0 border-border hover:bg-secondary/40 transition-colors"
                       >
-                        <td className="px-6 py-4 text-[14px] text-[#333333] whitespace-nowrap">
+                        <td className="px-6 py-4 text-[14px] text-foreground whitespace-nowrap">
                           {formatDate(
                             transaction.date
                           )}
                         </td>
 
-                        <td className="px-6 py-4 text-[14px] font-medium text-[#2A2A2A]">
+                        <td className="px-6 py-4 text-[14px] font-medium text-foreground">
                           {
                             transaction.description
                           }
@@ -890,8 +892,8 @@ const BalancesTab = () => {
                             className={`inline-flex items-center px-2.5 py-1 rounded-full text-[12px] font-medium ${
                               transaction.type ===
                               "income"
-                                ? "bg-[#EEF7F1] text-[#367A52]"
-                                : "bg-[#FBEEEE] text-[#A34444]"
+                                ? "bg-success-soft text-success"
+                                : "bg-destructive-soft text-destructive"
                             }`}
                           >
                             {transaction.type ===
@@ -901,13 +903,13 @@ const BalancesTab = () => {
                           </span>
                         </td>
 
-                        <td className="px-6 py-4 text-[14px]">
+                        <td className="px-6 py-4 text-right tabular-nums whitespace-nowrap text-[14px]">
                           <span
                             className={`font-semibold ${
                               transaction.type ===
                               "income"
-                                ? "text-[#367A52]"
-                                : "text-[#A34444]"
+                                ? "text-success"
+                                : "text-destructive"
                             }`}
                           >
                             {transaction.type ===
@@ -920,12 +922,12 @@ const BalancesTab = () => {
                           </span>
                         </td>
 
-                        <td className="px-6 py-4 text-[14px] text-[#666666]">
+                        <td className="px-6 py-4 text-[14px] text-muted-foreground">
                           {transaction.walletName ||
                             "-"}
                         </td>
 
-                        <td className="px-6 py-4 text-[14px] text-[#666666]">
+                        <td className="px-6 py-4 text-[14px] text-muted-foreground">
                           {transaction.category}
                         </td>
                       </tr>
