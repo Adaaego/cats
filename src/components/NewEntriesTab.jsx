@@ -1,13 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import {
   Sun,
   Moon,
   ArrowRight,
-  DollarSign,
+  ArrowDownLeft,
   Receipt,
   Wallet,
 } from "lucide-react";
+
+import {
+  AnimatePresence,
+  motion,
+  useReducedMotion,
+} from "motion/react";
 
 import SundayForm from "./forms/SundayForm";
 import MidweekForm from "./forms/MidweekForm";
@@ -15,338 +21,353 @@ import IncomeForm from "./forms/IncomeForm";
 import ExpenseForm from "./forms/ExpenseForm";
 import BudgetForm from "./forms/BudgetForm";
 
+// Entry options
+
+const entryOptions = [
+  {
+    id: "sunday",
+    title: "Sunday Service",
+    category: "Worship",
+    description:
+      "Record offerings, contributions, tithe, attendance numbers, and additional information for Sunday services.",
+    Icon: Sun,
+    iconClass: "bg-warning-soft text-warning",
+  },
+  {
+    id: "midweek",
+    title: "Mid-Week Service",
+    category: "Worship",
+    description:
+      "Record attendance numbers and offerings for mid-week services.",
+    Icon: Moon,
+    iconClass:
+      "bg-[#E8E5F2] text-[#6F6295] dark:bg-[#393349] dark:text-[#C2B4E5]",
+  },
+  {
+    id: "income",
+    title: "Income Entry",
+    category: "Finance",
+    description:
+      "Record donations, gifts, fundraising proceeds, and other church income.",
+    Icon: ArrowDownLeft,
+    iconClass: "bg-success-soft text-success",
+  },
+  {
+    id: "expense",
+    title: "Expense Entry",
+    category: "Finance",
+    description:
+      "Record utilities, maintenance, supplies, and other approved church expenses.",
+    Icon: Receipt,
+    iconClass: "bg-destructive-soft text-destructive",
+  },
+  {
+    id: "budget",
+    title: "Budget Form",
+    category: "Planning",
+    description:
+      "Create income or expense budget items for a selected month or year.",
+    Icon: Wallet,
+    iconClass: "bg-secondary text-primary",
+  },
+];
+
+// Entry form configuration
+
+const entryForms = {
+  sunday: SundayForm,
+  midweek: MidweekForm,
+  income: IncomeForm,
+  expense: ExpenseForm,
+  budget: BudgetForm,
+};
+
+// Shared animation configuration
+
+const easing = [0.22, 1, 0.36, 1];
+
+// Directional page transitions
+
+const panelVariants = {
+  enter: ({ direction, reduceMotion }) => ({
+    opacity: reduceMotion ? 1 : 0,
+    x: reduceMotion ? 0 : direction === "forward" ? 16 : -16,
+  }),
+
+  visible: {
+    opacity: 1,
+    x: 0,
+  },
+
+  exit: ({ direction, reduceMotion }) => ({
+    opacity: reduceMotion ? 1 : 0,
+    x: reduceMotion ? 0 : direction === "forward" ? -16 : 16,
+  }),
+};
+
 export default function NewEntriesTab() {
-  /*
-   * `view` is the destination selected by the user.
-   * `displayView` is the view currently rendered on screen.
-   *
-   * They remain separate so the existing screen can animate out
-   * before the next screen is displayed.
-   */
+  const reduceMotion = useReducedMotion();
+
   const [view, setView] = useState("menu");
-  const [displayView, setDisplayView] = useState("menu");
-
-  /*
-   * Controls the transition stage when navigating between
-   * the New Entry menu and an individual entry form.
-   */
-  const [transitionState, setTransitionState] = useState("idle");
-
-  /*
-   * "forward" is used when opening a form.
-   * "back" is used when returning to the New Entry menu.
-   */
   const [direction, setDirection] = useState("forward");
 
-  /*
-   * Stores active timers so they can be cleared if the component
-   * unmounts before a transition completes.
-   */
-  const timers = useRef([]);
+  // Central navigation handler
 
-  useEffect(() => {
-    return () => {
-      timers.current.forEach((timer) => clearTimeout(timer));
-      timers.current = [];
-    };
-  }, []);
-
-  /*
-   * Handles the transition between screens.
-   *
-   * The current screen first fades/slides out, then the new
-   * view is rendered and animated into place.
-   */
-  useEffect(() => {
-    if (view === displayView) return;
-
-    setTransitionState("exiting");
-
-    const exitTimer = setTimeout(() => {
-      setDisplayView(view);
-      setTransitionState("pre-enter");
-
-      /*
-       * Allows the browser to render the starting position
-       * before beginning the enter animation.
-       */
-      requestAnimationFrame(() => {
-        setTransitionState("entering");
-      });
-
-      const enterTimer = setTimeout(() => {
-        setTransitionState("idle");
-      }, 220);
-
-      timers.current.push(enterTimer);
-    }, 180);
-
-    timers.current.push(exitTimer);
-  }, [view, displayView]);
-
-  /*
-   * Central navigation handler for this section.
-   *
-   * Keeping this logic in one place ensures every form uses
-   * the same transition behaviour.
-   */
   const goToView = (nextView) => {
     if (nextView === view) return;
 
-    setDirection(nextView === "menu" ? "back" : "forward");
+    setDirection(
+      nextView === "menu" ? "back" : "forward"
+    );
+
     setView(nextView);
   };
 
-  /*
-   * Builds the appropriate animation classes based on the
-   * current transition stage.
-   */
-  const panelClass = [
-    "ne-panel",
-    transitionState === "idle" ? "ne-idle" : "",
-    transitionState === "exiting" ? `ne-exit ne-${direction}` : "",
-    transitionState === "pre-enter"
-      ? `ne-pre-enter ne-${direction}`
-      : "",
-    transitionState === "entering" ? "ne-enter" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  // Resolve the selected entry form
 
-  /*
-   * Entry options are defined as configuration data rather than
-   * repeating the card layout for each type.
-   *
-   * This makes adding or changing an entry type much easier later.
-   */
-  const entryOptions = [
-    {
-      id: "sunday",
-      title: "Sunday Service",
-      description:
-        "Record offerings, contributions, tithe, attendance numbers, and additional information for Sunday services.",
-      Icon: Sun,
-    },
-    {
-      id: "midweek",
-      title: "Mid-Week Service",
-      description:
-        "Record attendance numbers and offerings for mid-week services.",
-      Icon: Moon,
-    },
-    {
-      id: "income",
-      title: "Income Entry",
-      description:
-        "Record donations, gifts, fundraising proceeds, and other church income.",
-      Icon: DollarSign,
-    },
-    {
-      id: "expense",
-      title: "Expense Entry",
-      description:
-        "Record utilities, maintenance, supplies, and other approved church expenses.",
-      Icon: Receipt,
-    },
-    {
-      id: "budget",
-      title: "Budget Form",
-      description:
-        "Create income or expense budget items for a selected month or year.",
-      Icon: Wallet,
-    },
-  ];
+  const ActiveForm = entryForms[view];
 
-  const renderContent = () => {
-    if (displayView === "sunday") {
-      return <SundayForm onBack={() => goToView("menu")} />;
-    }
-
-    if (displayView === "midweek") {
-      return <MidweekForm onBack={() => goToView("menu")} />;
-    }
-
-    if (displayView === "income") {
-      return <IncomeForm onBack={() => goToView("menu")} />;
-    }
-
-    if (displayView === "expense") {
-      return <ExpenseForm onBack={() => goToView("menu")} />;
-    }
-
-    if (displayView === "budget") {
-      return <BudgetForm onBack={() => goToView("menu")} />;
-    }
-
-    return (
-      <div className="w-full">
-        {/*
-         * Slightly larger heading and supporting text improve readability,
-         * especially for older users, without making the page feel heavy.
-         */}
-        <div className="mb-8">
-          <h2 className="text-[26px] sm:text-[30px] font-semibold tracking-[-0.02em] text-[#1F1F1F]">
-            New Entry
-          </h2>
-
-          <p className="mt-2 text-[15px] sm:text-base text-[#6F6F6F] leading-relaxed">
-            Choose the type of entry you want to record
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
-          {entryOptions.map(({ id, title, description, Icon }) => (
-            <button
-              key={id}
-              onClick={() => goToView(id)}
-              className="
-                group
-                w-full
-                min-h-[215px]
-                text-left
-                rounded-2xl
-                bg-white
-                border
-                border-[#E5E5E5]
-                p-6
-                sm:p-7
-                transition-all
-                duration-200
-                hover:border-[#D2D2D2]
-                hover:shadow-[0_5px_20px_rgba(0,0,0,0.045)]
-                hover:-translate-y-[1px]
-                focus:outline-none
-                focus:ring-2
-                focus:ring-black/10
-              "
-            >
-              {/*
-               * Icons intentionally use a single neutral treatment:
-               *
-               * background: #F6F6F6
-               * icon: black
-               *
-               * This keeps the interface consistent and avoids unnecessary
-               * colour coding between entry types.
-               */}
-              <div
-                className="
-                  w-11
-                  h-11
-                  rounded-xl
-                  bg-[#F6F6F6]
-                  text-black
-                  flex
-                  items-center
-                  justify-center
-                  mb-5
-                "
-              >
-                <Icon size={21} strokeWidth={1.8} />
-              </div>
-
-              {/*
-               * Card headings use strong contrast and a comfortable size
-               * so each option is easy to identify at a glance.
-               */}
-              <h3 className="text-[17px] sm:text-lg font-semibold text-[#1F1F1F] mb-2">
-                {title}
-              </h3>
-
-              <p className="text-[14px] sm:text-[15px] text-[#707070] leading-[1.65] mb-6 max-w-[520px]">
-                {description}
-              </p>
-
-              {/*
-               * The primary card action is black rather than a decorative
-               * accent colour. The arrow movement provides enough visual
-               * feedback on hover without adding unnecessary styling.
-               */}
-              <div className="inline-flex items-center gap-2 text-[14px] font-semibold text-black">
-                Enter Details
-
-                <ArrowRight
-                  size={16}
-                  strokeWidth={1.8}
-                  className="transition-transform duration-200 group-hover:translate-x-1"
-                />
-              </div>
-            </button>
-          ))}
-        </div>
-      </div>
-    );
+  const animationContext = {
+    direction,
+    reduceMotion,
   };
 
   return (
-    <>
-      <style>{`
-        /*
-         * Transition styles are scoped to the New Entry workflow.
-         * They do not affect other dashboard pages.
-         */
-        .ne-panel {
-          will-change: transform, opacity;
+    <div className="w-full min-w-0">
 
-          transition:
-            opacity 180ms ease,
-            transform 180ms cubic-bezier(.22, .61, .36, 1);
-        }
+      {/* Menu and form transitions */}
 
-        .ne-idle {
-          opacity: 1;
-          transform: translate3d(0, 0, 0);
-        }
+      <AnimatePresence
+        mode="wait"
+        initial={false}
+        custom={animationContext}
+      >
+        <motion.div
+          key={view}
+          custom={animationContext}
+          variants={panelVariants}
+          initial="enter"
+          animate="visible"
+          exit="exit"
+          transition={{
+            duration: reduceMotion ? 0 : 0.28,
+            ease: easing,
+          }}
+          className="w-full min-w-0"
+        >
+          {ActiveForm ? (
+            <ActiveForm
+              onBack={() => goToView("menu")}
+            />
+          ) : (
+            <EntryMenu onSelect={goToView} />
+          )}
+        </motion.div>
+      </AnimatePresence>
+    </div>
+  );
+}
 
-        .ne-exit {
-          opacity: 0;
-        }
+// Entry selection menu
 
-        /*
-         * Opening a form moves the menu slightly left.
-         */
-        .ne-exit.ne-forward {
-          transform: translate3d(-12px, 0, 0);
-        }
+function EntryMenu({ onSelect }) {
+  const reduceMotion = useReducedMotion();
 
-        /*
-         * Returning to the menu moves the current form slightly right.
-         */
-        .ne-exit.ne-back {
-          transform: translate3d(12px, 0, 0);
-        }
+  // Staggered card entrance animations
 
-        .ne-pre-enter {
-          opacity: 0;
-        }
+  const containerVariants = {
+    hidden: {},
 
-        .ne-pre-enter.ne-forward {
-          transform: translate3d(12px, 0, 0);
-        }
+    visible: {
+      transition: {
+        staggerChildren: reduceMotion ? 0 : 0.075,
+        delayChildren: reduceMotion ? 0 : 0.05,
+      },
+    },
+  };
 
-        .ne-pre-enter.ne-back {
-          transform: translate3d(-12px, 0, 0);
-        }
+  const cardVariants = {
+    hidden: {
+      opacity: reduceMotion ? 1 : 0,
+      y: reduceMotion ? 0 : 14,
+      scale: reduceMotion ? 1 : 0.985,
+    },
 
-        .ne-enter {
-          opacity: 1;
-          transform: translate3d(0, 0, 0);
-        }
+    visible: {
+      opacity: 1,
+      y: 0,
+      scale: 1,
 
-        /*
-         * Respect accessibility preferences for users who have
-         * reduced motion enabled on their device.
-         */
-        @media (prefers-reduced-motion: reduce) {
-          .ne-panel {
-            transition: none !important;
-          }
-        }
-      `}</style>
+      transition: {
+        duration: reduceMotion ? 0 : 0.4,
+        ease: easing,
+      },
+    },
+  };
 
-      <div className={panelClass}>
-        {renderContent()}
+  return (
+    <section
+      aria-labelledby="new-entry-heading"
+      className="w-full"
+    >
+
+      {/* Page heading */}
+
+      <div className="mb-7 border-b border-border pb-6 sm:mb-8">
+
+        <p className="eyebrow mb-2 text-primary">
+          Parish administration
+        </p>
+
+        <h2
+          id="new-entry-heading"
+          className="page-heading text-foreground"
+        >
+          New Entry
+        </h2>
+
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
+          Choose the type of entry you want to record.
+        </p>
       </div>
-    </>
+
+      {/* Entry selection cards */}
+
+      <motion.div
+        variants={containerVariants}
+        initial="hidden"
+        animate="visible"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5"
+      >
+        {entryOptions.map((option) => (
+          <motion.div
+            key={option.id}
+            variants={cardVariants}
+            className="h-full min-w-0"
+          >
+            <EntryCard
+              option={option}
+              onSelect={onSelect}
+            />
+          </motion.div>
+        ))}
+      </motion.div>
+    </section>
+  );
+}
+
+// Reusable entry card
+
+function EntryCard({ option, onSelect }) {
+  const {
+    id,
+    title,
+    category,
+    description,
+    Icon,
+    iconClass,
+  } = option;
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(id)}
+      className="
+        surface-card
+        interactive-card
+        group
+        relative
+        flex
+        h-full
+        min-h-[220px]
+        w-full
+        flex-col
+        items-start
+        overflow-hidden
+        p-5
+        text-left
+        focus-visible:outline-2
+        focus-visible:outline-offset-4
+        focus-visible:outline-ring
+        sm:p-6
+      "
+    >
+
+      {/* Entry icon and category */}
+
+      <div className="mb-5 flex w-full items-center justify-between gap-3">
+
+        <div
+          className={`
+            flex
+            size-12
+            shrink-0
+            items-center
+            justify-center
+            rounded-xl
+            transition-transform
+            duration-300
+            group-hover:scale-105
+            motion-reduce:transform-none
+            ${iconClass}
+          `}
+        >
+          <Icon
+            size={22}
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+        </div>
+
+        <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+          {category}
+        </span>
+      </div>
+
+      {/* Entry title and description */}
+
+      <div className="mb-5 flex-1">
+
+        <h3 className="text-[17px] font-bold tracking-tight text-card-foreground sm:text-lg">
+          {title}
+        </h3>
+
+        <p className="mt-2 max-w-[520px] text-sm leading-relaxed text-muted-foreground">
+          {description}
+        </p>
+      </div>
+
+      {/* Entry action */}
+
+      <div className="mt-auto flex w-full items-center justify-between border-t border-border pt-4">
+
+        <span className="text-sm font-semibold text-primary">
+          Enter details
+        </span>
+
+        <span
+          className="
+            flex
+            size-8
+            items-center
+            justify-center
+            rounded-lg
+            bg-secondary
+            text-primary
+            transition-colors
+            duration-200
+            group-hover:bg-primary
+            group-hover:text-primary-foreground
+          "
+        >
+          <ArrowRight
+            size={16}
+            strokeWidth={1.8}
+            aria-hidden="true"
+            className="transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transform-none"
+          />
+        </span>
+      </div>
+    </button>
   );
 }
