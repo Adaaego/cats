@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { motion, useReducedMotion } from "motion/react";
 
 import {
   Download,
@@ -41,10 +42,13 @@ const QUARTERS = [
 
 const ITEMS_PER_PAGE = 20;
 
+const formatMoney = (value) => `GH₵ ${value.toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
 const getQuarter = (monthIndex) =>
   Math.floor(monthIndex / 3) + 1;
 
 export default function RecordsTab() {
+  const reduceMotion = useReducedMotion();
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -441,32 +445,29 @@ export default function RecordsTab() {
 
   if (loading) {
     return (
-      <div className="bg-white border border-[#E5E5E5] rounded-2xl py-12 text-center text-[15px] text-[#777777]">
+      <div className="bg-card border border-border rounded-2xl py-12 text-center text-[15px] text-muted-foreground">
         Loading records...
       </div>
     );
   }
 
   return (
-    <div className="space-y-7">
+    <div className="min-w-0 space-y-7">
       {/* Page heading and primary action */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-[26px] sm:text-[30px] font-semibold tracking-[-0.02em] text-[#1F1F1F]">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-primary">Parish administration</p>
+          <h2 className="text-[26px] sm:text-[30px] font-semibold tracking-[-0.02em] text-foreground">
             Service Records
           </h2>
 
-          <p className="mt-2 text-[15px] sm:text-base text-[#6F6F6F] leading-relaxed">
+          <p className="mt-2 text-[15px] sm:text-base text-muted-foreground leading-relaxed">
             Complete history of all Sunday and
             mid-week services
           </p>
         </div>
 
-        {/*
-         * Primary actions across the dashboard use a dark button
-         * treatment. This provides strong contrast without introducing
-         * unnecessary decorative colours.
-         */}
+        
         <button
           onClick={() =>
             exportRecordsToCSV(filteredRecords)
@@ -479,11 +480,11 @@ export default function RecordsTab() {
             px-4
             py-2.5
             rounded-xl
-            bg-[#1F1F1F]
-            text-white
+            bg-primary
+            text-primary-foreground
             text-[14px]
             font-medium
-            hover:bg-black
+            hover:bg-primary/90
             transition-colors
             self-start
           "
@@ -504,24 +505,28 @@ export default function RecordsTab() {
       </div>
 
       {/* Date filters */}
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="rounded-2xl border bg-card p-4 sm:p-5">
+        <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground"><CalendarDays size={16} className="text-primary" /> Reporting period</h3>
+        <div className="flex flex-wrap items-center gap-2.5">
         <button
+          aria-pressed={filterType === "all"}
           onClick={() => setFilterType("all")}
           className={`h-10 px-4 rounded-xl font-medium text-[14px] transition-colors ${
             filterType === "all"
-              ? "bg-[#1F1F1F] text-white"
-              : "bg-white border border-[#DDDDDD] text-[#444444] hover:bg-[#F1F1F1]"
+              ? "bg-primary text-primary-foreground"
+              : "bg-card border border-border text-foreground hover:bg-secondary"
           }`}
         >
           All Time
         </button>
 
         <button
+          aria-pressed={filterType === "today"}
           onClick={() => setFilterType("today")}
           className={`h-10 px-4 rounded-xl font-medium text-[14px] transition-colors ${
             filterType === "today"
-              ? "bg-[#1F1F1F] text-white"
-              : "bg-white border border-[#DDDDDD] text-[#444444] hover:bg-[#F1F1F1]"
+              ? "bg-primary text-primary-foreground"
+              : "bg-card border border-border text-foreground hover:bg-secondary"
           }`}
         >
           Today
@@ -531,11 +536,11 @@ export default function RecordsTab() {
         <div
           className={`flex items-center h-10 rounded-xl border transition-all overflow-hidden ${
             filterType === "month"
-              ? "border-[#1F1F1F] bg-white ring-2 ring-black/5"
-              : "border-[#DDDDDD] bg-white hover:border-[#BDBDBD]"
+              ? "border-primary bg-card ring-2 ring-primary/15"
+              : "border-border bg-card hover:border-primary/50"
           }`}
         >
-          <div className="flex items-center gap-2 px-3 text-[13px] text-[#666666] border-r border-[#E5E5E5] h-full bg-[#F6F6F6]">
+          <div className="flex items-center gap-2 px-3 text-[13px] text-muted-foreground border-r border-border h-full bg-secondary">
             <CalendarDays
               size={15}
               strokeWidth={1.8}
@@ -547,9 +552,10 @@ export default function RecordsTab() {
           </div>
 
           <select
+            aria-label="Month filter year"
             value={monthYear}
             onChange={handleMonthYearChange}
-            className="h-full px-2.5 text-[13px] bg-white text-[#333333] outline-none border-r border-[#E5E5E5]"
+            className="h-full px-2.5 text-[13px] bg-card text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring border-r border-border"
           >
             {yearsWithData.map((year) => (
               <option
@@ -562,9 +568,10 @@ export default function RecordsTab() {
           </select>
 
           <select
+            aria-label="Month"
             value={monthIndex}
             onChange={handleMonthChange}
-            className="h-full px-2.5 text-[13px] bg-white text-[#333333] outline-none"
+            className="h-full px-2.5 text-[13px] bg-card text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             {monthOptions.map(
               (name, index) => (
@@ -583,11 +590,11 @@ export default function RecordsTab() {
         <div
           className={`flex items-center h-10 rounded-xl border transition-all overflow-hidden ${
             filterType === "quarter"
-              ? "border-[#1F1F1F] bg-white ring-2 ring-black/5"
-              : "border-[#DDDDDD] bg-white hover:border-[#BDBDBD]"
+              ? "border-primary bg-card ring-2 ring-primary/15"
+              : "border-border bg-card hover:border-primary/50"
           }`}
         >
-          <div className="flex items-center gap-2 px-3 text-[13px] text-[#666666] border-r border-[#E5E5E5] h-full bg-[#F6F6F6]">
+          <div className="flex items-center gap-2 px-3 text-[13px] text-muted-foreground border-r border-border h-full bg-secondary">
             <CalendarDays
               size={15}
               strokeWidth={1.8}
@@ -599,11 +606,12 @@ export default function RecordsTab() {
           </div>
 
           <select
+            aria-label="Quarter filter year"
             value={quarterYear}
             onChange={
               handleQuarterYearChange
             }
-            className="h-full px-2.5 text-[13px] bg-white text-[#333333] outline-none border-r border-[#E5E5E5]"
+            className="h-full px-2.5 text-[13px] bg-card text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring border-r border-border"
           >
             {yearsWithData.map((year) => (
               <option
@@ -616,9 +624,10 @@ export default function RecordsTab() {
           </select>
 
           <select
+            aria-label="Quarter"
             value={quarterValue}
             onChange={handleQuarterChange}
-            className="h-full px-2.5 text-[13px] bg-white text-[#333333] outline-none"
+            className="h-full px-2.5 text-[13px] bg-card text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             {quarterOptions.map(
               (quarter) => (
@@ -638,11 +647,11 @@ export default function RecordsTab() {
         <div
           className={`relative flex items-center h-10 rounded-xl border transition-all overflow-hidden ${
             filterType === "custom"
-              ? "border-[#1F1F1F] bg-white ring-2 ring-black/5"
-              : "border-[#DDDDDD] bg-white hover:border-[#BDBDBD]"
+              ? "border-primary bg-card ring-2 ring-primary/15"
+              : "border-border bg-card hover:border-primary/50"
           }`}
         >
-          <div className="flex items-center gap-2 px-3 text-[13px] text-[#666666] border-r border-[#E5E5E5] h-full bg-[#F6F6F6]">
+          <div className="flex items-center gap-2 px-3 text-[13px] text-muted-foreground border-r border-border h-full bg-secondary">
             <CalendarDays
               size={15}
               strokeWidth={1.8}
@@ -655,6 +664,7 @@ export default function RecordsTab() {
 
           <input
             type="date"
+            aria-label="Custom date"
             value={customDate}
             max={
               now
@@ -664,14 +674,14 @@ export default function RecordsTab() {
             onChange={
               handleCustomDateChange
             }
-            className="h-full px-3 pr-9 text-[13px] bg-white text-[#333333] outline-none w-[145px] sm:min-w-[180px]"
+            className="h-full px-3 pr-9 text-[13px] bg-card text-foreground outline-none w-[145px] sm:min-w-[180px]"
           />
 
           {customDate && (
             <button
               type="button"
               onClick={clearCustomDate}
-              className="absolute right-1.5 inline-flex items-center justify-center w-6 h-6 rounded-md text-[#777777] hover:bg-[#F1F1F1] hover:text-black transition-colors"
+              className="absolute right-1.5 inline-flex items-center justify-center w-6 h-6 rounded-md text-muted-foreground hover:bg-secondary hover:text-primary transition-colors"
               aria-label="Clear custom date"
             >
               <X
@@ -684,14 +694,16 @@ export default function RecordsTab() {
 
         {filterType === "custom" &&
           customDate && (
-            <span className="text-[13px] text-[#777777]">
-              <span className="font-medium text-[#333333]">
+            <span className="text-[13px] text-muted-foreground">
+              <span className="font-medium text-foreground">
                 {formatDateShort(
                   customDate
                 )}
               </span>
             </span>
           )}
+      </div>
+
       </div>
 
       {/* Summary cards */}
@@ -705,8 +717,9 @@ export default function RecordsTab() {
                   strokeWidth={1.8}
                 />
               ),
-              label: "Total Sum",
-              value: totalMoney.toFixed(2),
+              label: "Total received",
+              value: formatMoney(totalMoney),
+              tone: "bg-primary/10 text-primary",
             },
             {
               icon: (
@@ -715,8 +728,9 @@ export default function RecordsTab() {
                   strokeWidth={1.8}
                 />
               ),
-              label: "Attendance",
-              value: totals.attendance,
+              label: "Total attendance",
+              value: totals.attendance.toLocaleString("en-GH"),
+              tone: "bg-[#F5EBD5] text-[#805B20]",
             },
             {
               icon: (
@@ -725,7 +739,8 @@ export default function RecordsTab() {
                   strokeWidth={1.8}
                 />
               ),
-              label: "Services",
+              label: "Services recorded",
+              tone: "bg-[#E8E5F2] text-[#6F6295]",
               value:
                 filteredRecords.length,
             },
@@ -736,48 +751,52 @@ export default function RecordsTab() {
                   strokeWidth={1.8}
                 />
               ),
-              label: "Avg / Service",
-              value:
-                avgPerService.toFixed(2),
+              label: "Average per service",
+              value: formatMoney(avgPerService),
+              tone: "bg-[#E3F0E7] text-[#287A53]",
             },
           ].map(
-            ({ icon, label, value }) => (
-              <div
+            ({ icon, label, value, tone }, index) => (
+              <motion.div
+                initial={{ opacity: reduceMotion ? 1 : 0, y: reduceMotion ? 0 : 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: reduceMotion ? 0 : 0.35, delay: reduceMotion ? 0 : index * 0.06 }}
                 key={label}
-                className="bg-white rounded-2xl p-4 sm:p-5 border border-[#E5E5E5]"
+                className="bg-card rounded-2xl p-4 sm:p-5 border border-border"
               >
-                {/*
-                 * All summary icons use the same neutral treatment.
-                 * The values themselves provide hierarchy rather than
-                 * relying on multiple decorative colours.
-                 */}
-                <div className="w-9 h-9 rounded-lg bg-[#F6F6F6] text-black flex items-center justify-center mb-4">
+                
+                <div className={`w-10 h-10 rounded-lg flex items-center justify-center mb-4 ${tone}`} >
                   {icon}
                 </div>
 
-                <p className="text-[11px] sm:text-[12px] font-medium uppercase tracking-[0.07em] text-[#777777]">
+                <p className="text-[11px] sm:text-[12px] font-medium uppercase tracking-[0.07em] text-muted-foreground">
                   {label}
                 </p>
 
-                <p className="text-[22px] sm:text-[26px] font-semibold tracking-[-0.02em] text-[#1F1F1F] mt-1.5">
+                <p className="break-words text-lg sm:text-2xl font-semibold tracking-tight text-foreground mt-1.5 tabular-nums">
                   {value}
                 </p>
-              </div>
+              </motion.div>
             )
           )}
         </div>
       )}
 
+      <motion.div
+        key={`${filterType}-${customDate}-${monthYear}-${monthIndex}-${quarterYear}-${quarterValue}-${currentPage}`}
+        initial={{ opacity: reduceMotion ? 1 : 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: reduceMotion ? 0 : 0.25 }}
+        className="space-y-3"
+      >
       {/* Desktop records table */}
-      <div className="hidden md:block overflow-x-auto bg-white rounded-2xl border border-[#DDDDDD]">
+      <div className="hidden md:block overflow-hidden bg-card rounded-2xl border border-border">
+        <div className="flex items-center justify-between gap-3 p-5"><h3 className="font-semibold text-foreground">Service history</h3><span className="text-sm text-muted-foreground">{filteredRecords.length} records</span></div>
+        <div className="overflow-x-auto">
         <table className="w-full">
-          {/*
-           * The table header uses a slightly darker neutral surface and
-           * stronger borders so it is visually distinct from both the
-           * page background and table rows.
-           */}
+          
           <thead>
-            <tr className="bg-[#EFEFEF] border-y border-[#DEDEDE]">
+            <tr className="bg-primary/10 border-y border-border">
               {[
                 {
                   label: "Date",
@@ -825,7 +844,7 @@ export default function RecordsTab() {
                 ({ label, align }) => (
                   <th
                     key={label}
-                    className={`px-6 py-4 text-[13px] font-semibold text-[#444444] whitespace-nowrap ${
+                    className={`px-6 py-4 text-[13px] font-semibold text-foreground whitespace-nowrap ${
                       align === "right"
                         ? "text-right"
                         : "text-left"
@@ -844,7 +863,7 @@ export default function RecordsTab() {
               <tr>
                 <td
                   colSpan={10}
-                  className="px-6 py-16 text-center text-[14px] text-[#777777]"
+                  className="px-6 py-16 text-center text-[14px] text-muted-foreground"
                 >
                   {emptyMessage}
                 </td>
@@ -861,20 +880,17 @@ export default function RecordsTab() {
                   return (
                     <tr
                       key={record.id}
-                      className="border-b last:border-b-0 border-[#EEEEEE] hover:bg-[#FAFAFA] transition-colors"
+                      className="border-b last:border-b-0 border-border even:bg-secondary/20 hover:bg-secondary/50 transition-colors"
                     >
-                      <td className="px-6 py-4 text-[#333333] font-medium text-[14px] whitespace-nowrap">
+                      <td className="px-6 py-4 text-foreground font-medium text-[14px] whitespace-nowrap">
                         {formatDate(
                           record.date
                         )}
                       </td>
 
                       <td className="px-6 py-4 text-[14px]">
-                        {/*
-                         * Sunday and Midweek are distinguished by icon
-                         * and text rather than unrelated colours.
-                         */}
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium bg-[#F6F6F6] border border-[#E5E5E5] text-[#333333]">
+                        
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium ${isSunday ? "bg-[#F5EBD5] text-[#805B20]" : "bg-[#E8E5F2] text-[#6F6295]"}`}>
                           {isSunday ? (
                             <Sun
                               size={12}
@@ -897,49 +913,49 @@ export default function RecordsTab() {
                         </span>
                       </td>
 
-                      <td className="px-6 py-4 text-right text-[14px] text-[#444444] tabular-nums">
+                      <td className="px-6 py-4 text-right text-[14px] text-foreground tabular-nums">
                         {(
                           record.offering ||
                           0
                         ).toFixed(2)}
                       </td>
 
-                      <td className="px-6 py-4 text-right text-[14px] text-[#444444] tabular-nums">
+                      <td className="px-6 py-4 text-right text-[14px] text-foreground tabular-nums">
                         {(
                           record.childrenOffering ||
                           0
                         ).toFixed(2)}
                       </td>
 
-                      <td className="px-6 py-4 text-right text-[14px] text-[#444444] tabular-nums">
+                      <td className="px-6 py-4 text-right text-[14px] text-foreground tabular-nums">
                         {(
                           record.contributions ||
                           0
                         ).toFixed(2)}
                       </td>
 
-                      <td className="px-6 py-4 text-right text-[14px] text-[#444444] tabular-nums">
+                      <td className="px-6 py-4 text-right text-[14px] text-foreground tabular-nums">
                         {(
                           record.tithe || 0
                         ).toFixed(2)}
                       </td>
 
-                      <td className="px-6 py-4 text-right text-[14px] text-[#444444] tabular-nums">
+                      <td className="px-6 py-4 text-right text-[14px] text-foreground tabular-nums">
                         {record.numberChildren ||
                           0}
                       </td>
 
-                      <td className="px-6 py-4 text-right text-[14px] text-[#444444] tabular-nums">
+                      <td className="px-6 py-4 text-right text-[14px] text-foreground tabular-nums">
                         {record.numberAdults ||
                           0}
                       </td>
 
-                      <td className="px-6 py-4 text-right text-[14px] font-medium text-[#333333] tabular-nums">
+                      <td className="px-6 py-4 text-right text-[14px] font-medium text-foreground tabular-nums">
                         {record.totalAttendance ||
                           0}
                       </td>
 
-                      <td className="px-6 py-4 text-right text-[14px] font-semibold text-[#1F1F1F] tabular-nums">
+                      <td className="px-6 py-4 text-right text-[14px] font-semibold text-primary tabular-nums">
                         {calculateTotalMoneyReceived(
                           record
                         ).toFixed(2)}
@@ -951,12 +967,13 @@ export default function RecordsTab() {
             )}
           </tbody>
         </table>
+        </div>
       </div>
 
       {/* Mobile record cards */}
       <div className="md:hidden space-y-3">
         {paginatedRecords.length === 0 ? (
-          <div className="rounded-2xl border border-[#E5E5E5] bg-white px-5 py-12 text-center text-[14px] text-[#777777]">
+          <div className="rounded-2xl border border-border bg-card px-5 py-12 text-center text-[14px] text-muted-foreground">
             {emptyMessage}
           </div>
         ) : (
@@ -975,16 +992,16 @@ export default function RecordsTab() {
             return (
               <div
                 key={record.id}
-                className="rounded-2xl border border-[#E5E5E5] bg-white p-5 space-y-4"
+                className="rounded-2xl border border-border bg-card p-5 space-y-4"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-[14px] font-semibold text-[#1F1F1F]">
+                  <p className="text-[14px] font-semibold text-foreground">
                     {formatDateShort(
                       record.date
                     )}
                   </p>
 
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#F6F6F6] border border-[#E5E5E5] text-[#333333]">
+                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium ${isSunday ? "bg-[#F5EBD5] text-[#805B20]" : "bg-[#E8E5F2] text-[#6F6295]"}`}>
                     {isSunday ? (
                       <Sun
                         size={11}
@@ -1034,11 +1051,11 @@ export default function RecordsTab() {
                   ].map(
                     ([label, value]) => (
                       <div key={label}>
-                        <p className="text-[#777777]">
+                        <p className="text-muted-foreground">
                           {label}
                         </p>
 
-                        <p className="font-medium text-[#333333] tabular-nums mt-0.5">
+                        <p className="font-medium text-foreground tabular-nums mt-0.5">
                           {value}
                         </p>
                       </div>
@@ -1046,14 +1063,14 @@ export default function RecordsTab() {
                   )}
                 </div>
 
-                <div className="flex items-center justify-between gap-4 pt-3 border-t border-[#EEEEEE] text-[13px]">
-                  <span className="text-[#777777]">
+                <div className="flex items-center justify-between gap-4 pt-3 border-t border-border text-[13px]">
+                  <span className="text-muted-foreground">
                     Attendance:{" "}
-                    <span className="font-medium text-[#333333]">
+                    <span className="font-medium text-foreground">
                       {record.totalAttendance ||
                         0}
                     </span>{" "}
-                    <span className="text-[#999999]">
+                    <span className="text-muted-foreground">
                       (
                       {record.numberAdults ||
                         0}{" "}
@@ -1064,7 +1081,7 @@ export default function RecordsTab() {
                     </span>
                   </span>
 
-                  <span className="font-semibold text-[#1F1F1F] tabular-nums whitespace-nowrap">
+                  <span className="font-semibold text-primary tabular-nums whitespace-nowrap">
                     {total.toFixed(2)}
                   </span>
                 </div>
@@ -1074,19 +1091,21 @@ export default function RecordsTab() {
         )}
       </div>
 
+      </motion.div>
+
       {/* Pagination */}
       {filteredRecords.length >
         ITEMS_PER_PAGE && (
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-[#E5E5E5] bg-white px-4 py-3">
-          <p className="text-[14px] text-[#777777]">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+          <p className="text-[14px] text-muted-foreground">
             Showing{" "}
-            <span className="font-medium text-[#333333]">
+            <span className="font-medium text-foreground">
               {(currentPage - 1) *
                 ITEMS_PER_PAGE +
                 1}
             </span>{" "}
             to{" "}
-            <span className="font-medium text-[#333333]">
+            <span className="font-medium text-foreground">
               {Math.min(
                 currentPage *
                   ITEMS_PER_PAGE,
@@ -1094,7 +1113,7 @@ export default function RecordsTab() {
               )}
             </span>{" "}
             of{" "}
-            <span className="font-medium text-[#333333]">
+            <span className="font-medium text-foreground">
               {filteredRecords.length}
             </span>{" "}
             records
@@ -1113,7 +1132,7 @@ export default function RecordsTab() {
                 )
               }
               disabled={currentPage === 1}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-[#DADADA] bg-white text-[14px] font-medium text-[#444444] disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[#F6F6F6] transition-colors"
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-border bg-card text-[14px] font-medium text-foreground disabled:opacity-40 disabled:cursor-not-allowed hover:bg-secondary transition-colors"
             >
               <ChevronLeft
                 size={14}
@@ -1122,7 +1141,7 @@ export default function RecordsTab() {
               Previous
             </button>
 
-            <span className="text-[14px] text-[#444444] font-medium px-2">
+            <span className="text-[14px] text-foreground font-medium px-2">
               Page {currentPage} of{" "}
               {totalPages}
             </span>
@@ -1141,7 +1160,7 @@ export default function RecordsTab() {
               disabled={
                 currentPage === totalPages
               }
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-[#DADADA] bg-white text-[14px] font-medium text-[#444444] disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[#F6F6F6] transition-colors"
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-border bg-card text-[14px] font-medium text-foreground disabled:opacity-40 disabled:cursor-not-allowed hover:bg-secondary transition-colors"
             >
               Next
               <ChevronRight
@@ -1162,8 +1181,8 @@ export default function RecordsTab() {
           record.additionalInformation
             .length > 0
       ) && (
-        <div className="rounded-2xl border border-[#E5E5E5] p-5 sm:p-6 bg-white">
-          <h3 className="text-[19px] sm:text-[20px] font-semibold text-[#1F1F1F] mb-5">
+        <div className="rounded-2xl border border-border p-5 sm:p-6 bg-card">
+          <h3 className="text-[19px] sm:text-[20px] font-semibold text-foreground mb-5">
             Additional Information
           </h3>
 
@@ -1178,9 +1197,9 @@ export default function RecordsTab() {
                   .length > 0 && (
                   <div
                     key={record.id}
-                    className="border-l-2 border-[#1F1F1F] pl-4 sm:pl-5 py-1"
+                    className="border-l-2 border-primary pl-4 sm:pl-5 py-1"
                   >
-                    <p className="text-[14px] font-semibold text-[#333333] mb-3">
+                    <p className="text-[14px] font-semibold text-foreground mb-3">
                       {formatDate(
                         record.date
                       )}
@@ -1190,11 +1209,11 @@ export default function RecordsTab() {
                       {record.additionalInformation.map(
                         (field, index) => (
                           <div key={index}>
-                            <p className="text-[14px] font-medium text-[#333333]">
+                            <p className="text-[14px] font-medium text-foreground">
                               {field.name}
                             </p>
 
-                            <p className="text-[13px] text-[#777777] mt-0.5">
+                            <p className="text-[13px] text-muted-foreground mt-0.5">
                               {field.value}
                             </p>
                           </div>
