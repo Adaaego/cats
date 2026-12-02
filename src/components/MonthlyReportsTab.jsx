@@ -316,51 +316,51 @@ const MonthlyReportsTab = () => {
   };
 
   if (loading) {
-    return <div className="text-center py-12 text-slate-400 text-sm">Loading report...</div>;
+    return <div className="text-center py-12 text-muted-foreground text-sm">Loading report...</div>;
   }
 
   const statCards = [
     {
       label: "Start Balance",
-      value: formatCurrency(balanceAtStart),
+      value: formatSignedCurrency(balanceAtStart),
       icon: <Landmark size={15} />,
-      cls: balanceAtStart >= 0 ? "text-[#166534]" : "text-[#991b1b]",
+      cls: balanceAtStart >= 0 ? "text-success" : "text-destructive",
       note: `Balance carried forward as at ${periodStartLabel}`,
     },
     {
       label: "Total Income",
       value: formatSignedCurrency(totalIncome),
       icon: <TrendingUp size={15} />,
-      cls: "text-[#166534]",
+      cls: "text-success",
       note: `Sum of all income entries recorded in ${periodLabel}`,
     },
     {
       label: "Total Expenses",
       value: formatSignedCurrency(-totalExpense),
       icon: <TrendingDown size={15} />,
-      cls: "text-[#991b1b]",
+      cls: "text-destructive",
       note: `Sum of all approved expense entries recorded in ${periodLabel}`,
     },
     {
       label: "Net Change",
       value: formatSignedCurrency(netBalance),
       icon: <Scale size={15} />,
-      cls: netBalance >= 0 ? "text-[#166534]" : "text-[#991b1b]",
+      cls: netBalance >= 0 ? "text-success" : "text-destructive",
       note: "Total Income minus Total Expenses for the selected period",
     },
     {
       label: "End Balance",
-      value: formatCurrency(balanceAtEnd),
+      value: formatSignedCurrency(balanceAtEnd),
       icon: <Wallet size={15} />,
-      cls: balanceAtEnd >= 0 ? "text-[#1C5181]" : "text-[#991b1b]",
+      cls: balanceAtEnd >= 0 ? "text-primary" : "text-destructive",
       note: `Closing balance as at ${periodEndLabel}`,
     },
     {
       label: "Balance Ratio",
       value: `${Number(balanceRatio).toFixed(1)}%`,
       icon: <Landmark size={15} />,
-      cls: "text-[#1C5181]",
-      border: "border-2 border-[#1C5181]/20",
+      cls: "text-primary",
+      border: "border-2 border-primary/20",
       note: "Net Change as a percentage of Total Income",
     },
   ];
@@ -371,6 +371,25 @@ const MonthlyReportsTab = () => {
         @page { size: auto; margin: 12mm; }
 
         @media print {
+          .financial-report-print, .financial-report-print * {
+            animation: none !important;
+            transition: none !important;
+            opacity: 1 !important;
+            transform: none !important;
+          }
+          .financial-report-print .report-stat-grid {
+            grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+          }
+          .financial-report-print .report-stat-card,
+          .financial-report-print .report-table-card {
+            background: white !important;
+            box-shadow: none !important;
+            border: 1px solid #ddd !important;
+          }
+          .financial-report-print .balance-card * { color: #233538 !important; }
+          .financial-report-print .balance-card::before,
+          .financial-report-print .balance-card::after { display: none !important; }
+
           html, body {
             height: auto !important;
             overflow: visible !important;
@@ -435,35 +454,37 @@ const MonthlyReportsTab = () => {
         }
       `}</style>
 
-      <div className="financial-report-print space-y-6 p-1">
+      <div className="financial-report-print space-y-6 animate-page-enter">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">
+            <p className="eyebrow text-primary mb-2">Parish finances</p>
+            <h2 className="page-heading">
               Financial Report
             </h2>
-            <p className="text-slate-500 mt-1 text-sm">
+            <p className="page-description mt-2">
               Monthly and weekly breakdown of church finances
             </p>
           </div>
           <button
             onClick={handlePrint}
-            className="no-print inline-flex items-center gap-2 px-4 py-2.5 bg-[#1C5181] hover:bg-[#17456d] text-white rounded-lg font-semibold text-sm transition-colors shadow-sm self-start"
+            className="no-print inline-flex items-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg font-semibold text-sm transition-colors shadow-card self-start"
           >
             <Printer size={14} />
             Print Report
           </button>
         </div>
 
-        <div className="no-print flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 bg-slate-100 rounded-lg p-1 border border-slate-200">
+        <div className="no-print surface-card p-4 flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-1 bg-muted rounded-lg p-1 border border-border">
             {["monthly", "weekly"].map((view) => (
               <button
                 key={view}
                 onClick={() => setReportView(view)}
+                aria-pressed={reportView === view}
                 className={`px-4 py-1.5 rounded-md text-sm font-semibold transition-all capitalize ${
                   reportView === view
-                    ? "bg-[#1C5181] text-white shadow-sm"
-                    : "text-slate-500 hover:text-slate-700"
+                    ? "bg-primary text-primary-foreground shadow-card"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 {view}
@@ -471,15 +492,16 @@ const MonthlyReportsTab = () => {
             ))}
           </div>
 
-          <div className="w-px h-6 bg-slate-200 mx-1" />
+          <div className="hidden sm:block w-px h-6 bg-border mx-1" />
 
           <select
+            aria-label="Month"
             value={selectedMonth}
             onChange={(e) => {
               setSelectedMonth(Number(e.target.value));
               setSelectedWeekIndex(0);
             }}
-            className="h-9 px-3 border border-slate-200 rounded-lg bg-white text-sm text-foreground font-medium focus:outline-none focus:ring-2 focus:ring-[#1C5181] transition-colors"
+            className="h-9 px-3 border border-border rounded-lg bg-card text-sm text-foreground font-medium focus:outline-none focus:ring-2 focus:ring-ring transition-colors"
           >
             {MONTHS.map((month, index) => (
               <option key={month} value={index}>
@@ -489,12 +511,13 @@ const MonthlyReportsTab = () => {
           </select>
 
           <select
+            aria-label="Year"
             value={selectedYear}
             onChange={(e) => {
               setSelectedYear(Number(e.target.value));
               setSelectedWeekIndex(0);
             }}
-            className="h-9 px-3 border border-slate-200 rounded-lg bg-white text-sm text-foreground font-medium focus:outline-none focus:ring-2 focus:ring-[#1C5181] transition-colors"
+            className="h-9 px-3 border border-border rounded-lg bg-card text-sm text-foreground font-medium focus:outline-none focus:ring-2 focus:ring-ring transition-colors"
           >
             {YEAR_OPTIONS.map((year) => (
               <option key={year} value={Number(year)}>
@@ -505,9 +528,10 @@ const MonthlyReportsTab = () => {
 
           {reportView === "weekly" && (
             <select
-              value={selectedWeekIndex}
+              aria-label="Week"
+            value={selectedWeekIndex}
               onChange={(e) => setSelectedWeekIndex(Number(e.target.value))}
-              className="h-9 px-3 border border-slate-200 rounded-lg bg-white text-sm text-foreground font-medium focus:outline-none focus:ring-2 focus:ring-[#1C5181] transition-colors"
+              className="h-9 px-3 border border-border rounded-lg bg-card text-sm text-foreground font-medium focus:outline-none focus:ring-2 focus:ring-ring transition-colors"
             >
               {weekOptions.map((week) => (
                 <option key={week.value} value={week.value}>
@@ -522,49 +546,57 @@ const MonthlyReportsTab = () => {
           <h3 className="text-xl sm:text-2xl font-bold text-foreground">
             {periodLabel}
           </h3>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-muted-foreground mt-1">
             {periodStartLabel} – {periodEndLabel}
           </p>
         </div>
 
-        <div className="hidden print:block text-center pb-1">
-          <h3 className="text-xl font-bold text-foreground">{periodLabel}</h3>
-          <p className="text-sm text-slate-500 mt-1">
-            {periodStartLabel} – {periodEndLabel}
-          </p>
-        </div>
+        <div className="report-keep-together report-stat-grid grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+          {statCards.map(({ label, value, icon, cls, note }, index) => {
+            const featured = label === "End Balance";
+            const iconTone = label === "Total Expenses" || cls === "text-destructive"
+              ? "bg-destructive-soft text-destructive"
+              : label === "Balance Ratio"
+                ? "bg-warning-soft text-warning"
+                : label === "Total Income" || label === "Net Change"
+                  ? "bg-success-soft text-success"
+                  : "bg-secondary text-primary";
 
-        <div className="report-keep-together grid grid-cols-2 xl:grid-cols-6 gap-3 sm:gap-4 print:grid-cols-6">
-          {statCards.map(({ label, value, icon, cls, border = "border border-slate-200", note }) => (
-            <div key={label} className={`bg-white rounded-xl p-4 sm:p-5 ${border} shadow-sm`}>
-              <div className="flex items-center gap-2 text-slate-400 mb-2">
-                {icon}
-                <p className="text-[10px] sm:text-xs font-semibold uppercase tracking-wide">{label}</p>
+            return (
+              <div
+                key={label}
+                style={{ "--delay": `${index * 60}ms` }}
+                className={`report-stat-card min-w-0 p-5 animate-card-enter ${featured ? "balance-card" : "surface-card"}`}
+              >
+                <div className={`flex size-10 items-center justify-center rounded-xl mb-4 ${featured ? "bg-white/15 text-white" : iconTone}`}>
+                  {icon}
+                </div>
+                <p className={`text-sm font-medium ${featured ? "text-white/80" : "text-muted-foreground"}`}>{label}</p>
+                <p className={`financial-value break-words text-2xl mt-2 ${featured ? "text-white" : cls}`}>{value}</p>
+                <p className={`text-xs mt-2 leading-relaxed ${featured ? "text-white/80" : "text-muted-foreground"}`}>{note}</p>
               </div>
-              <p className={`text-xl sm:text-2xl font-bold ${cls}`}>{value}</p>
-              <p className="text-[10px] text-slate-400 mt-2 leading-snug">{note}</p>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         <div className="report-breakdown-grid grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <div className="report-table-card rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm flex flex-col">
-            <div className="bg-[#1C5181] text-white px-5 py-3.5">
+          <div className="report-table-card rounded-xl border border-border overflow-hidden bg-card shadow-card flex flex-col">
+            <div className="bg-success-soft text-success px-5 py-3.5">
               <h3 className="text-sm font-semibold tracking-wide">Income Breakdown ({allIncome.length})</h3>
             </div>
             <div className="flex flex-1 flex-col">
-              <div className="divide-y divide-slate-100 flex-1">
+              <div className="divide-y divide-border flex-1">
                 {allIncome.length === 0 ? (
-                  <div className="px-6 py-8 text-center text-slate-400 text-sm">No income recorded</div>
+                  <div className="px-6 py-8 text-center text-muted-foreground text-sm">No income recorded</div>
                 ) : (
                   allIncome.map((income) => (
-                    <div key={income.id} className="report-row px-5 py-3.5 hover:bg-blue-50/20 transition-colors">
+                    <div key={income.id} className="report-row px-5 py-3.5 hover:bg-accent/40 transition-colors">
                       <div className="flex justify-between items-start gap-4">
                         <div>
-                          <p className="font-semibold text-slate-800 text-sm">{income.description}</p>
-                          <p className="text-xs text-slate-400 mt-0.5">{formatDate(income.date)}</p>
+                          <p className="font-semibold text-foreground text-sm">{income.description}</p>
+                          <p className="text-xs text-muted-foreground mt-0.5">{formatDate(income.date)}</p>
                         </div>
-                        <p className="font-bold text-[#166534] text-sm whitespace-nowrap">
+                        <p className="font-bold text-success text-sm whitespace-nowrap">
                           {formatSignedCurrency(income.amount)}
                         </p>
                       </div>
@@ -572,33 +604,33 @@ const MonthlyReportsTab = () => {
                   ))
                 )}
               </div>
-              <div className="px-5 py-3.5 bg-[#f0f4f9] border-t-2 border-[#c8d9ec] mt-auto">
+              <div className="px-5 py-3.5 bg-success-soft border-t-2 border-success/20 mt-auto">
                 <div className="flex justify-between items-center">
-                  <p className="font-semibold text-[#1C5181] text-sm">Total Income</p>
-                  <p className="text-sm font-bold text-[#1C5181] tabular-nums">{formatCurrency(totalIncome)}</p>
+                  <p className="font-semibold text-primary text-sm">Total Income</p>
+                  <p className="text-sm font-bold text-primary tabular-nums">{formatCurrency(totalIncome)}</p>
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="report-table-card rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm flex flex-col">
-            <div className="bg-[#7f1d1d] text-white px-5 py-3.5">
+          <div className="report-table-card rounded-xl border border-border overflow-hidden bg-card shadow-card flex flex-col">
+            <div className="bg-destructive-soft text-destructive px-5 py-3.5">
               <h3 className="text-sm font-semibold tracking-wide">Expense Breakdown ({allExpenses.length})</h3>
             </div>
             <div className="flex flex-1 flex-col">
-              <div className="divide-y divide-slate-100 flex-1">
+              <div className="divide-y divide-border flex-1">
                 {allExpenses.length === 0 ? (
-                  <div className="px-6 py-8 text-center text-slate-400 text-sm">No expenses recorded</div>
+                  <div className="px-6 py-8 text-center text-muted-foreground text-sm">No expenses recorded</div>
                 ) : (
                   allExpenses.map((expense) => (
-                    <div key={expense.id} className="report-row px-5 py-3.5 hover:bg-rose-50/20 transition-colors">
+                    <div key={expense.id} className="report-row px-5 py-3.5 hover:bg-destructive-soft/40 transition-colors">
                       <div className="flex justify-between items-start gap-4">
                         <div>
-                          <p className="font-semibold text-slate-800 text-sm">{expense.description}</p>
-                          <p className="text-xs text-slate-400 mt-0.5">Approved by {expense.approvedBy}</p>
-                          <p className="text-xs text-slate-400">{formatDate(expense.date)}</p>
+                          <p className="font-semibold text-foreground text-sm">{expense.description}</p>
+                          <p className="text-xs text-muted-foreground mt-0.5">Approved by {expense.approvedBy}</p>
+                          <p className="text-xs text-muted-foreground">{formatDate(expense.date)}</p>
                         </div>
-                        <p className="font-bold text-[#991b1b] text-sm whitespace-nowrap">
+                        <p className="font-bold text-destructive text-sm whitespace-nowrap">
                           {formatSignedCurrency(-expense.amount)}
                         </p>
                       </div>
@@ -606,44 +638,44 @@ const MonthlyReportsTab = () => {
                   ))
                 )}
               </div>
-              <div className="px-5 py-3.5 bg-rose-50 border-t-2 border-rose-200 mt-auto">
+              <div className="px-5 py-3.5 bg-destructive-soft border-t-2 border-destructive/20 mt-auto">
                 <div className="flex justify-between items-center">
-                  <p className="font-semibold text-[#7f1d1d] text-sm">Total Expenses</p>
-                  <p className="text-sm font-bold text-[#7f1d1d] tabular-nums">{formatCurrency(totalExpense)}</p>
+                  <p className="font-semibold text-destructive text-sm">Total Expenses</p>
+                  <p className="text-sm font-bold text-destructive tabular-nums">{formatCurrency(totalExpense)}</p>
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        <div className="report-keep-together rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm">
-          <div className="bg-[#1C5181] text-white px-5 py-3.5">
+        <div className="report-keep-together rounded-xl border border-border overflow-hidden bg-card shadow-card">
+          <div className="bg-secondary text-secondary-foreground px-5 py-3.5">
             <h3 className="text-sm font-semibold tracking-wide">Summary</h3>
           </div>
           <div className="px-6 py-5 space-y-4">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div>
-                <p className="text-xs text-slate-400 uppercase tracking-wide">Services Held</p>
+                <p className="text-xs text-muted-foreground uppercase tracking-wide">Services Held</p>
                 <p className="text-2xl font-bold text-foreground mt-1">{servicesInPeriod.length}</p>
               </div>
               <div>
-                <p className="text-xs text-slate-400 uppercase tracking-wide">Transactions</p>
+                <p className="text-xs text-muted-foreground uppercase tracking-wide">Transactions</p>
                 <p className="text-2xl font-bold text-foreground mt-1">{periodTransactions.length}</p>
               </div>
               <div>
-                <p className="text-xs text-slate-400 uppercase tracking-wide">Expense Count</p>
-                <p className="text-2xl font-bold text-[#991b1b] mt-1">{allExpenses.length}</p>
+                <p className="text-xs text-muted-foreground uppercase tracking-wide">Expense Count</p>
+                <p className="text-2xl font-bold text-destructive mt-1">{allExpenses.length}</p>
               </div>
               <div>
-                <p className="text-xs text-slate-400 uppercase tracking-wide">Income Count</p>
-                <p className="text-2xl font-bold text-[#166534] mt-1">{allIncome.length}</p>
+                <p className="text-xs text-muted-foreground uppercase tracking-wide">Income Count</p>
+                <p className="text-2xl font-bold text-success mt-1">{allIncome.length}</p>
               </div>
             </div>
-            <div className="border-t border-slate-100 pt-4">
-              <p className="text-xs text-slate-400 uppercase tracking-wide">
-                {reportView === "monthly" ? "Month-end Balance" : "Week-end Balance"}
+            <div className="border-t border-border pt-4">
+              <p className="text-xs text-muted-foreground uppercase tracking-wide">
+                {reportView === "monthly" ? "Monthly Net Change" : "Weekly Net Change"}
               </p>
-              <p className={`text-3xl font-bold mt-2 ${netBalance >= 0 ? "text-[#166534]" : "text-[#991b1b]"}`}>
+              <p className={`text-3xl font-bold mt-2 ${netBalance >= 0 ? "text-success" : "text-destructive"}`}>
                 {formatSignedCurrency(netBalance)}
               </p>
             </div>
