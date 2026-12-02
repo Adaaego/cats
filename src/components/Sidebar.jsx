@@ -11,8 +11,7 @@ import {
   BarChart3,
   PiggyBank,
   ChevronLeft,
-  ChevronRight,
-  ArrowLeftRight,
+  BookOpen,
 } from "lucide-react";
 
 import { useEffect, useState } from "react";
@@ -28,47 +27,29 @@ import { doSignOut } from "../firebase/authMethods";
 
 // Sidebar navigation items
 
-const tabs = [
+const navigationGroups = [
   {
-    id: "entries",
-    label: "New Entries",
-    Icon: FilePen,
-    badge: 3,
+    label: "Administration",
+    items: [
+      { id: "entries", label: "New Entries", Icon: FilePen, badge: 3 },
+      { id: "records", label: "Service Records", Icon: FileText },
+    ],
   },
   {
-    id: "balances",
-    label: "Wallets & Balances",
-    Icon: Wallet,
+    label: "Finance",
+    items: [
+      { id: "balances", label: "Wallets & Balances", Icon: Wallet },
+      { id: "income-expense", label: "Financial Ledger", Icon: BookOpen },
+      { id: "budget-management", label: "Budget Management", Icon: PiggyBank },
+      { id: "monthly-reports", label: "Financial Reports", Icon: BarChart3 },
+    ],
   },
   {
-    id: "records",
-    label: "Records",
-    Icon: FileText,
-  },
-  {
-    id: "income-expense",
-    label: "Income & Expense",
-    Icon: ArrowLeftRight,
-  },
-  {
-    id: "budget-management",
-    label: "Budget Management",
-    Icon: PiggyBank,
-  },
-  {
-    id: "monthly-reports",
-    label: "Financial Reports",
-    Icon: BarChart3,
-  },
-  {
-    id: "members",
-    label: "Members",
-    Icon: Users,
-  },
-  {
-    id: "attendance",
-    label: "Attendance",
-    Icon: CalendarCheck,
+    label: "Congregation",
+    items: [
+      { id: "members", label: "Members", Icon: Users },
+      { id: "attendance", label: "Attendance", Icon: CalendarCheck },
+    ],
   },
 ];
 
@@ -205,24 +186,6 @@ export default function Sidebar({
           )}
         </div>
 
-        {/* Navigation section label */}
-
-        <div className="flex h-12 shrink-0 items-end overflow-hidden px-5 pb-3">
-          <motion.p
-            initial={false}
-            animate={{
-              opacity: collapsed ? 0 : 1,
-            }}
-            transition={{
-              duration: reduceMotion ? 0 : 0.2,
-            }}
-            className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.14em] text-sidebar-muted"
-            aria-hidden={collapsed}
-          >
-            Main Menu
-          </motion.p>
-        </div>
-
         {/* Navigation items */}
 
         <nav
@@ -231,9 +194,30 @@ export default function Sidebar({
               ? "Mobile navigation"
               : "Main navigation"
           }
-          className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overflow-x-hidden px-3 pb-4"
+          className="min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-3 py-4"
         >
-          {tabs.map(({ id, label, Icon, badge }) => {
+          {navigationGroups.map((group, index) => (
+            <section key={group.label} aria-label={group.label} className="space-y-1">
+              <motion.div
+                initial={false}
+                animate={{ height: collapsed ? 8 : 26 }}
+                transition={transition}
+                className="relative flex items-center overflow-hidden px-2"
+              >
+                <motion.span
+                  initial={false}
+                  animate={{ opacity: collapsed ? 0 : 1 }}
+                  transition={transition}
+                  aria-hidden={collapsed}
+                  className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.14em] text-sidebar-muted"
+                >
+                  {group.label}
+                </motion.span>
+                {collapsed && index > 0 && (
+                  <span aria-hidden="true" className="absolute inset-x-2 top-1/2 border-t border-sidebar-border" />
+                )}
+              </motion.div>
+              {group.items.map(({ id, label, Icon, badge }) => {
             const isActive = activeTab === id;
 
             return (
@@ -246,7 +230,7 @@ export default function Sidebar({
                 aria-current={
                   isActive ? "page" : undefined
                 }
-                className={`relative isolate flex h-11 w-full items-center gap-3 rounded-lg px-3 text-left transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring ${
+                className={`relative isolate flex h-11 w-full items-center rounded-lg text-left transition-colors duration-200 ${collapsed ? "justify-center gap-0 px-0" : "gap-3 px-3"} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring ${
                   isActive
                     ? "text-sidebar-primary-foreground"
                     : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
@@ -340,7 +324,9 @@ export default function Sidebar({
                 )}
               </button>
             );
-          })}
+              })}
+            </section>
+          ))}
         </nav>
 
         {/* Sidebar footer */}
@@ -351,7 +337,7 @@ export default function Sidebar({
             onClick={handleSignOut}
             title={collapsed ? "Sign Out" : undefined}
             aria-label="Sign Out"
-            className="flex h-11 w-full items-center gap-3 rounded-lg px-3 text-sidebar-muted transition-colors duration-200 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            className={`flex h-11 w-full items-center rounded-lg text-sidebar-muted transition-colors duration-200 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground ${collapsed ? "justify-center gap-0 px-0" : "gap-3 px-3"}`}
           >
             <LogOut
               size={18}
