@@ -631,26 +631,27 @@ export default function BudgetForm({ onBack }) {
       ];
 
   return (
-    <div className="max-w-3xl mx-auto space-y-5">
+    <div className="max-w-3xl mx-auto min-w-0 space-y-5 animate-page-enter">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-2xl sm:text-3xl font-bold text-foreground">Create Budget Item</h2>
-          <p className="text-sm sm:text-base text-muted-foreground mt-1">
+          <p className="eyebrow mb-2 text-primary">Financial planning</p>
+          <h2 className="page-heading">Create Budget Item</h2>
+          <p className="page-description mt-2">
             Fill in the details below to add a new budget item.
           </p>
         </div>
-        <div className="hidden sm:flex w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-600 items-center justify-center shrink-0">
+        <div className="hidden sm:flex w-12 h-12 rounded-2xl bg-secondary text-primary items-center justify-center shrink-0">
           <PiggyBank size={24} strokeWidth={1.8} />
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-card shadow-sm p-5 sm:p-6">
+      <div className="surface-card animate-card-enter p-5 sm:p-6">
         <div className="flex items-center gap-3 mb-5">
-          <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-secondary text-primary flex items-center justify-center shrink-0">
             <CalendarDays size={18} strokeWidth={1.8} />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-foreground">Budget Period</h3>
+            <h3 className="section-heading">Budget Period</h3>
             <p className="text-xs text-muted-foreground">Choose the period this budget applies to.</p>
           </div>
         </div>
@@ -662,6 +663,7 @@ export default function BudgetForm({ onBack }) {
               <button
                 type="button"
                 onClick={() => setPeriodData((p) => ({ ...p, budgetFor: 'year' }))}
+                aria-pressed={periodData.budgetFor === 'year'}
                 className={`flex-1 h-10 text-sm font-semibold transition-colors ${
                   periodData.budgetFor === 'year'
                     ? 'bg-primary text-primary-foreground'
@@ -673,6 +675,7 @@ export default function BudgetForm({ onBack }) {
               <button
                 type="button"
                 onClick={() => setPeriodData((p) => ({ ...p, budgetFor: 'month' }))}
+                aria-pressed={periodData.budgetFor === 'month'}
                 className={`flex-1 h-10 text-sm font-semibold transition-colors ${
                   periodData.budgetFor === 'month'
                     ? 'bg-primary text-primary-foreground'
@@ -689,9 +692,10 @@ export default function BudgetForm({ onBack }) {
               <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Month</label>
               <div className="relative">
                 <select
+                  aria-label="Budget month"
                   value={periodData.month}
                   onChange={(e) => setPeriodData((p) => ({ ...p, month: e.target.value }))}
-                  className="w-full h-10 pl-3 pr-9 border border-border rounded-xl bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary appearance-none"
+                  className="w-full h-10 pl-3 pr-9 border border-border rounded-xl bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary appearance-none"
                 >
                   {MONTHS.map((m) => (
                     <option key={m} value={m}>
@@ -708,9 +712,10 @@ export default function BudgetForm({ onBack }) {
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Year</label>
             <div className="relative">
               <select
-                value={periodData.year}
+                aria-label="Budget year"
+                  value={periodData.year}
                 onChange={(e) => setPeriodData((p) => ({ ...p, year: e.target.value }))}
-                className="w-full h-10 pl-3 pr-9 border border-border rounded-xl bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary appearance-none"
+                className="w-full h-10 pl-3 pr-9 border border-border rounded-xl bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary appearance-none"
               >
                 {YEAR_OPTIONS.map((y) => (
                   <option key={y} value={y}>
@@ -724,8 +729,8 @@ export default function BudgetForm({ onBack }) {
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-card shadow-sm p-5 sm:p-6">
-        <h3 className="text-sm font-bold text-foreground mb-1">Budget Category</h3>
+      <div className="surface-card animate-card-enter p-5 sm:p-6">
+        <h3 className="section-heading mb-1">Budget Category</h3>
         <p className="text-xs text-muted-foreground mb-4">Is this budget item for income or an expense?</p>
         <div className="grid grid-cols-2 gap-3">
           <button
@@ -737,14 +742,15 @@ export default function BudgetForm({ onBack }) {
               setCustomItemLabel('');
               setErrorMsg('');
             }}
-            className={`rounded-xl p-4 border text-left transition-all ${
+            aria-pressed={selectedCategory === 'income'}
+                className={`rounded-xl p-4 border text-left transition-all ${
               selectedCategory === 'income'
-                ? 'border-emerald-400 bg-emerald-50/60 shadow-sm'
-                : 'border-border bg-background hover:border-emerald-300 hover:bg-emerald-50/20'
+                ? 'border-success bg-success-soft shadow-sm'
+                : 'border-border bg-background hover:border-success/50 hover:bg-success-soft/40'
             }`}
           >
-            <p className={`text-sm font-bold ${selectedCategory === 'income' ? 'text-emerald-700' : 'text-foreground'}`}>Income</p>
-            <p className={`text-xs mt-0.5 ${selectedCategory === 'income' ? 'text-emerald-700/70' : 'text-muted-foreground'}`}>Regular, special, fundraising, designated</p>
+            <p className={`text-sm font-bold ${selectedCategory === 'income' ? 'text-success' : 'text-foreground'}`}>Income</p>
+            <p className={`text-xs mt-0.5 ${selectedCategory === 'income' ? 'text-success' : 'text-muted-foreground'}`}>Regular, special, fundraising, designated</p>
           </button>
 
           <button
@@ -756,27 +762,28 @@ export default function BudgetForm({ onBack }) {
               setCustomItemLabel('');
               setErrorMsg('');
             }}
-            className={`rounded-xl p-4 border text-left transition-all ${
+            aria-pressed={selectedCategory === 'expense'}
+                className={`rounded-xl p-4 border text-left transition-all ${
               selectedCategory === 'expense'
-                ? 'border-rose-400 bg-rose-50/60 shadow-sm'
-                : 'border-border bg-background hover:border-rose-300 hover:bg-rose-50/20'
+                ? 'border-destructive bg-destructive-soft shadow-sm'
+                : 'border-border bg-background hover:border-destructive/50 hover:bg-destructive-soft/40'
             }`}
           >
-            <p className={`text-sm font-bold ${selectedCategory === 'expense' ? 'text-rose-700' : 'text-foreground'}`}>Expense</p>
-            <p className={`text-xs mt-0.5 ${selectedCategory === 'expense' ? 'text-rose-700/70' : 'text-muted-foreground'}`}>Administration, ministry, programs, savings</p>
+            <p className={`text-sm font-bold ${selectedCategory === 'expense' ? 'text-destructive' : 'text-foreground'}`}>Expense</p>
+            <p className={`text-xs mt-0.5 ${selectedCategory === 'expense' ? 'text-destructive' : 'text-muted-foreground'}`}>Administration, ministry, programs, savings</p>
           </button>
         </div>
       </div>
 
       {selectedCategory && (
-        <div className="rounded-2xl border border-border bg-card shadow-sm p-5 sm:p-6">
+        <div className="surface-card animate-card-enter p-5 sm:p-6">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-sm font-bold text-foreground">Item Category</h3>
+              <h3 className="section-heading">Item Category</h3>
               <p className="text-xs text-muted-foreground mt-0.5">Select the category this budget item belongs to.</p>
             </div>
             <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
-              selectedCategory === 'income' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
+              selectedCategory === 'income' ? 'bg-success-soft text-success' : 'bg-destructive-soft text-destructive'
             }`}>
               {selectedCategory === 'income' ? 'Income' : 'Expense'}
             </span>
@@ -793,9 +800,10 @@ export default function BudgetForm({ onBack }) {
                   setCustomItemLabel('');
                   setErrorMsg('');
                 }}
+                aria-pressed={selectedItemCategory === category}
                 className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
                   selectedItemCategory === category
-                    ? 'border-primary bg-primary/5 text-primary shadow-sm'
+                    ? 'border-primary bg-secondary text-primary shadow-sm'
                     : 'border-border bg-background text-foreground hover:border-primary/40 hover:bg-muted/30'
                 }`}
               >
@@ -807,10 +815,10 @@ export default function BudgetForm({ onBack }) {
       )}
 
       {selectedCategory && selectedItemCategory && (
-        <div className="rounded-2xl border border-border bg-card shadow-sm p-5 sm:p-6">
+        <div className="surface-card animate-card-enter p-5 sm:p-6">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-sm font-bold text-foreground">Item Type</h3>
+              <h3 className="section-heading">Item Type</h3>
               <p className="text-xs text-muted-foreground mt-0.5">Select the specific budget line item.</p>
             </div>
             <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-muted text-foreground">
@@ -830,9 +838,10 @@ export default function BudgetForm({ onBack }) {
                   }
                   setErrorMsg('');
                 }}
+                aria-pressed={selectedType === item.value}
                 className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
                   selectedType === item.value
-                    ? 'border-primary bg-primary/5 text-primary shadow-sm'
+                    ? 'border-primary bg-secondary text-primary shadow-sm'
                     : 'border-border bg-background text-foreground hover:border-primary/40 hover:bg-muted/30'
                 }`}
               >
@@ -861,9 +870,9 @@ export default function BudgetForm({ onBack }) {
 
       {selectedCategory && selectedItemCategory && selectedType && selectedItemLabel && (
         <form onSubmit={handleSubmit} className="space-y-5">
-          <div className="rounded-2xl border border-border bg-card shadow-sm p-5 sm:p-6 space-y-4">
+          <div className="surface-card animate-card-enter p-5 sm:p-6 space-y-4">
             <div>
-              <h3 className="text-sm font-bold text-foreground">Budget Item Setup</h3>
+              <h3 className="section-heading">Budget Item Setup</h3>
               <p className="text-xs text-muted-foreground mt-0.5">Set the type of item, when it happens, and how yearly values should flow into monthly projections.</p>
             </div>
 
@@ -878,9 +887,10 @@ export default function BudgetForm({ onBack }) {
                       setItemSetup((prev) => ({ ...prev, itemNature: type }));
                       setErrorMsg('');
                     }}
-                    className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
+                    aria-pressed={itemSetup.itemNature === type}
+                className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
                       itemSetup.itemNature === type
-                        ? 'border-primary bg-primary/5 text-primary shadow-sm'
+                        ? 'border-primary bg-secondary text-primary shadow-sm'
                         : 'border-border bg-background text-foreground hover:border-primary/40 hover:bg-muted/30'
                     }`}
                   >
@@ -908,9 +918,10 @@ export default function BudgetForm({ onBack }) {
                           setItemSetup((prev) => ({ ...prev, whenType: option.value }));
                           setErrorMsg('');
                         }}
-                        className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
+                        aria-pressed={itemSetup.whenType === option.value}
+                className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
                           itemSetup.whenType === option.value
-                            ? 'border-primary bg-primary/5 text-primary shadow-sm'
+                            ? 'border-primary bg-secondary text-primary shadow-sm'
                             : 'border-border bg-background text-foreground hover:border-primary/40 hover:bg-muted/30'
                         }`}
                       >
@@ -925,12 +936,13 @@ export default function BudgetForm({ onBack }) {
                     <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Month</label>
                     <div className="relative">
                       <select
-                        value={itemSetup.singleMonth}
+                        aria-label="Occurrence month"
+                  value={itemSetup.singleMonth}
                         onChange={(e) => {
                           setItemSetup((prev) => ({ ...prev, singleMonth: e.target.value }));
                           setErrorMsg('');
                         }}
-                        className="w-full h-10 pl-3 pr-9 border border-border rounded-xl bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary appearance-none"
+                        className="w-full h-10 pl-3 pr-9 border border-border rounded-xl bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary appearance-none"
                       >
                         {MONTHS.map((m) => (
                           <option key={m} value={m}>
@@ -952,9 +964,10 @@ export default function BudgetForm({ onBack }) {
                           key={month}
                           type="button"
                           onClick={() => toggleMultipleMonth(month)}
-                          className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
+                          aria-pressed={itemSetup.multipleMonths.includes(month)}
+                className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
                             itemSetup.multipleMonths.includes(month)
-                              ? 'border-primary bg-primary/5 text-primary shadow-sm'
+                              ? 'border-primary bg-secondary text-primary shadow-sm'
                               : 'border-border bg-background text-foreground hover:border-primary/40 hover:bg-muted/30'
                           }`}
                         >
@@ -988,9 +1001,10 @@ export default function BudgetForm({ onBack }) {
                         setItemSetup((prev) => ({ ...prev, spreadMethod: 'evenly' }));
                         setErrorMsg('');
                       }}
-                      className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
+                      aria-pressed={itemSetup.spreadMethod === 'evenly'}
+                className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
                         itemSetup.spreadMethod === 'evenly'
-                          ? 'border-primary bg-primary/5 text-primary shadow-sm'
+                          ? 'border-primary bg-secondary text-primary shadow-sm'
                           : 'border-border bg-background text-foreground hover:border-primary/40 hover:bg-muted/30'
                       }`}
                     >
@@ -1002,9 +1016,10 @@ export default function BudgetForm({ onBack }) {
                         setItemSetup((prev) => ({ ...prev, spreadMethod: 'custom-values' }));
                         setErrorMsg('');
                       }}
-                      className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
+                      aria-pressed={itemSetup.spreadMethod === 'custom-values'}
+                className={`rounded-xl px-3 py-2.5 border text-sm font-medium text-left transition-all ${
                         itemSetup.spreadMethod === 'custom-values'
-                          ? 'border-primary bg-primary/5 text-primary shadow-sm'
+                          ? 'border-primary bg-secondary text-primary shadow-sm'
                           : 'border-border bg-background text-foreground hover:border-primary/40 hover:bg-muted/30'
                       }`}
                     >
@@ -1019,15 +1034,15 @@ export default function BudgetForm({ onBack }) {
             )}
 
             {periodData.budgetFor === 'month' && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              <div className="rounded-xl border border-warning/25 bg-warning-soft px-4 py-3 text-sm text-warning">
                 You are setting a monthly override for {periodData.month}. This monthly value should overwrite the yearly derived value for this month.
               </div>
             )}
           </div>
 
-          <div className="rounded-2xl border border-border bg-card shadow-sm p-5 sm:p-6">
+          <div className="surface-card animate-card-enter p-5 sm:p-6">
             <div className="flex items-center justify-between mb-1">
-              <h3 className="text-sm font-bold text-foreground">Selected Item Summary</h3>
+              <h3 className="section-heading">Selected Item Summary</h3>
               <span className="text-xs text-muted-foreground bg-muted px-2.5 py-1 rounded-full font-medium">{periodLabel}</span>
             </div>
             <p className="text-base font-semibold text-foreground mt-1">
@@ -1036,7 +1051,7 @@ export default function BudgetForm({ onBack }) {
             <p className="text-sm text-muted-foreground mt-1">{selectedItemCategory}</p>
             <div className="mt-3 pt-3 border-t border-border flex items-center justify-between">
               <span className="text-xs text-muted-foreground">{comparisonPeriod.label}</span>
-              <span className="text-sm font-bold text-foreground">
+              <span className="section-heading">
                 {loadingPreviousPeriod
                   ? 'Loading...'
                   : hasPreviousPeriodRecord
@@ -1046,20 +1061,20 @@ export default function BudgetForm({ onBack }) {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-border bg-card shadow-sm p-5 sm:p-6 space-y-4">
+          <div className="surface-card animate-card-enter p-5 sm:p-6 space-y-4">
             <div>
-              <h3 className="text-sm font-bold text-foreground">Budget Assignment Method</h3>
+              <h3 className="section-heading">Budget Assignment Method</h3>
               <p className="text-xs text-muted-foreground mt-0.5">Choose how the {amountLabel.toLowerCase()} is calculated.</p>
             </div>
 
             {!loadingPreviousPeriod && !hasPreviousPeriodRecord && formData.valueMethod !== 'manual' && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              <div className="rounded-xl border border-warning/25 bg-warning-soft px-4 py-3 text-sm text-warning">
                 No previous comparison value was found for this item, so only manual input is available.
               </div>
             )}
 
             {!loadingPreviousPeriod && !hasPreviousPeriodRecord && formData.valueMethod === 'manual' && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              <div className="rounded-xl border border-warning/25 bg-warning-soft px-4 py-3 text-sm text-warning">
                 No previous comparison value was found for this item, so only manual input is available.
               </div>
             )}
@@ -1070,9 +1085,10 @@ export default function BudgetForm({ onBack }) {
                   key={opt.value}
                   type="button"
                   onClick={() => handleValueMethodChange(opt.value)}
-                  className={`w-full text-left rounded-xl border px-4 py-3 transition-all flex items-start gap-3 ${
+                  aria-pressed={formData.valueMethod === opt.value}
+                className={`w-full text-left rounded-xl border px-4 py-3 transition-all flex items-start gap-3 ${
                     formData.valueMethod === opt.value
-                      ? 'border-primary bg-primary/5 shadow-sm'
+                      ? 'border-primary bg-secondary shadow-sm'
                       : 'border-border bg-background hover:border-primary/30 hover:bg-muted/20'
                   }`}
                 >
@@ -1125,10 +1141,10 @@ export default function BudgetForm({ onBack }) {
             )}
           </div>
 
-          <div className="rounded-2xl border border-border bg-card shadow-sm p-5 sm:p-6 space-y-4">
+          <div className="surface-card animate-card-enter p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2">
               <TrendingUp size={16} className="text-primary" />
-              <h3 className="text-sm font-bold text-foreground">Calculation Preview</h3>
+              <h3 className="section-heading">Calculation Preview</h3>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1136,9 +1152,9 @@ export default function BudgetForm({ onBack }) {
                 <p className="text-xs text-muted-foreground mb-1">Reason</p>
                 <p className="text-sm font-semibold text-foreground">{reason || '—'}</p>
               </div>
-              <div className="rounded-xl bg-primary/5 border border-primary/20 px-4 py-3">
-                <p className="text-xs text-muted-foreground mb-1">{amountLabel}</p>
-                <p className="text-sm font-bold text-primary">GHS {calculatedBudgetAmount.toFixed(2)}</p>
+              <div className="balance-card px-5 py-4">
+                <p className="text-xs text-white/80 mb-1">{amountLabel}</p>
+                <p className="financial-value text-2xl text-white">GHS {calculatedBudgetAmount.toFixed(2)}</p>
               </div>
             </div>
 
@@ -1160,7 +1176,7 @@ export default function BudgetForm({ onBack }) {
                   {occurrenceMonths.map((month) => (
                     <div key={month} className="flex items-center justify-between rounded-lg bg-background border border-border px-3 py-2">
                       <span className="text-sm text-foreground">{month}</span>
-                      <span className="text-sm font-semibold text-foreground">
+                      <span className="text-sm financial-value text-foreground">
                         GHS {Number(monthlyProjectionMap[month] || 0).toFixed(2)}
                       </span>
                     </div>
@@ -1180,11 +1196,11 @@ export default function BudgetForm({ onBack }) {
           </div>
 
           {errorMsg && (
-            <p className="text-sm font-medium text-red-600 px-1">{errorMsg}</p>
+            <p role="alert" className="text-sm font-medium text-destructive bg-destructive-soft border border-destructive/20 rounded-xl px-4 py-3">{errorMsg}</p>
           )}
 
           {successMsg && (
-            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-700 text-sm font-medium">
+            <div role="status" className="flex items-center gap-2 rounded-xl border border-success/25 bg-success-soft px-4 py-3 text-success text-sm font-medium">
               <CheckCircle2 size={18} />
               {successMsg}
             </div>
@@ -1210,7 +1226,7 @@ export default function BudgetForm({ onBack }) {
         </form>
       )}
 
-      {!selectedCategory && (
+      {!(selectedCategory && selectedItemCategory && selectedType && selectedItemLabel) && (
         <button
           type="button"
           onClick={onBack}
