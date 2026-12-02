@@ -17,6 +17,12 @@ import { subscribeToServiceRecords } from "../Lib/serviceRecords";
 
 const ITEMS_PER_PAGE = 20;
 
+// Treat legacy placeholder strings as missing metadata.
+const cleanMetadata = (value) => {
+  const text = typeof value === "string" ? value.trim() : "";
+  return ["undefined", "null", "unclassified", "not recorded", "-"].includes(text.toLowerCase()) ? "" : text;
+};
+
 const MONTH_NAMES = [
   "January",
   "February",
@@ -48,6 +54,10 @@ const IncomeAndExpenseTab = () => {
   const [filterType, setFilterType] = useState("all");
 
   const [currentPage, setCurrentPage] = useState(1);
+  const [search, setSearch] = useState("");
+  const [transactionType, setTransactionType] = useState("all");
+  const [category, setCategory] = useState("");
+  const [wallet, setWallet] = useState("");
 
   const now = new Date();
 
@@ -146,6 +156,7 @@ const IncomeAndExpenseTab = () => {
   useEffect(() => {
     setCurrentPage(1);
   }, [
+    search, transactionType, category, wallet,
     filterType,
     selectedMonth,
     selectedYear,
@@ -231,7 +242,7 @@ const IncomeAndExpenseTab = () => {
     const value = Number(amount) || 0;
 
     return `GH₵${value.toLocaleString("en-US", {
-      minimumFractionDigits: 0,
+      minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })}`;
   };
@@ -240,12 +251,6 @@ const IncomeAndExpenseTab = () => {
    * Service income is the combined amount received through offerings,
    * children's offerings, contributions and tithe.
    */
-  const getServiceIncomeAmount = (record) =>
-    Number(record.offering || 0) +
-    Number(record.childrenOffering || 0) +
-    Number(record.contributions || 0) +
-    Number(record.tithe || 0);
-
   /*
    * Convert the different financial data sources into one common
    * transaction structure before filtering and displaying them.
@@ -253,23 +258,21 @@ const IncomeAndExpenseTab = () => {
   const serviceTransactions = useMemo(() => {
     return serviceRecords
       .filter((record) => parseDate(record.date))
-      .map((record) => {
-        const isSunday =
-          record.type === "sunday-service" ||
-          record.serviceType === "sunday";
-
-        return {
-          id: `service-${record.id}`,
-          type: "income",
-          source: "service",
-          date: record.date,
-          amount: getServiceIncomeAmount(record),
-          description: isSunday
-            ? "Sunday Service Offering"
-            : "Midweek Service Offering",
-          approvedBy: "Service Record",
-          timestamp: record.timestamp || null,
-        };
+      .flatMap((record) => {
+        const isSunday = record.type === "sunday-service" || record.serviceType === "sunday";
+        const items = [
+          ["offering", isSunday ? "Sunday Service Offering" : "Other Services & Events", record.offering],
+          ["children", "Children's Offering", record.childrenOffering],
+          ["contributions", "Contributions", record.contributions],
+          ["tithe", "Tithes", record.tithe],
+        ];
+        return items.filter(([, , amount]) => Number(amount || 0) !== 0).map(([key, label, amount]) => ({
+          id: `service-${record.id}-${key}`,
+          type: "income", source: "service", date: record.date,
+          amount: Number(amount), description: label, category: label,
+          wallet: cleanMetadata(record.sourceWalletName), 
+          approvedBy: "Service Record", timestamp: record.timestamp || null,
+        }));
       });
   }, [serviceRecords]);
 
@@ -282,7 +285,10 @@ const IncomeAndExpenseTab = () => {
         source: "income",
         date: income.date,
         amount: Number(income.amount) || 0,
-        description: income.description || "Income",
+        description: income.description || income.incomeType || "Income",
+        category: cleanMetadata(income.itemCategory) || cleanMetadata(income.incomeType) || "Unclassified",
+        wallet: cleanMetadata(income.sourceWalletName),
+        
         approvedBy: income.approvedBy || "-",
         timestamp: income.timestamp || null,
       }));
@@ -297,7 +303,10 @@ const IncomeAndExpenseTab = () => {
         source: "expense",
         date: expense.date,
         amount: Number(expense.amount) || 0,
-        description: expense.description || "Expense",
+        description: expense.description || expense.expenseType || "Expense",
+        category: cleanMetadata(expense.itemCategory) || cleanMetadata(expense.expenseType) || "Unclassified",
+        wallet: cleanMetadata(expense.sourceWalletName),
+        
         approvedBy: expense.approvedBy || "-",
         timestamp: expense.timestamp || null,
       }));
@@ -338,6 +347,8 @@ const IncomeAndExpenseTab = () => {
    * Apply the active period filter before calculating filtered totals
    * and pagination so every part of the page shows matching information.
    */
+  const categories = [...new Set(allTransactions.map(t => t.category))].sort();
+  const wallets = [...new Set(allTransactions.map(t => t.wallet).filter(Boolean))].sort();
   const filteredTransactions = useMemo(() => {
     const today = new Date();
 
@@ -348,6 +359,10 @@ const IncomeAndExpenseTab = () => {
     );
 
     return allTransactions.filter((transaction) => {
+      if (transactionType !== "all" && transaction.type !== transactionType) return false;
+      if (category && transaction.category !== category) return false;
+      if (wallet && transaction.wallet !== wallet) return false;
+      if (search.trim() && ![transaction.description, transaction.category, transaction.wallet, transaction.approvedBy].join(" ").toLowerCase().includes(search.trim().toLowerCase())) return false;
       const transDate = parseDate(transaction.date);
 
       if (!transDate) {
@@ -363,7 +378,7 @@ const IncomeAndExpenseTab = () => {
 
         case "week": {
           const weekAgo = new Date(normalizedToday);
-          weekAgo.setDate(weekAgo.getDate() - 7);
+          weekAgo.setDate(weekAgo.getDate() - 6);
 
           return (
             transDate >= weekAgo &&
@@ -373,7 +388,7 @@ const IncomeAndExpenseTab = () => {
 
         case "month": {
           const monthAgo = new Date(normalizedToday);
-          monthAgo.setDate(monthAgo.getDate() - 30);
+          monthAgo.setDate(monthAgo.getDate() - 29);
 
           return (
             transDate >= monthAgo &&
@@ -425,6 +440,7 @@ const IncomeAndExpenseTab = () => {
     });
   }, [
     allTransactions,
+    search, transactionType, category, wallet,
     filterType,
     selectedMonth,
     selectedYear,
@@ -514,32 +530,10 @@ const IncomeAndExpenseTab = () => {
    * Export only the transactions matching the current filter.
    */
   const exportTransactionsToCSV = (transactions) => {
-    const headers = [
-      "Date",
-      "Type",
-      "Description",
-      "Approved By",
-      "Amount",
-    ];
-
-    const rows = transactions.map(
-      (transaction) => [
-        transaction.date || "",
-        transaction.type || "",
-        `"${String(
-          transaction.description || ""
-        ).replace(/"/g, '""')}"`,
-        `"${String(
-          transaction.approvedBy || ""
-        ).replace(/"/g, '""')}"`,
-        formatCurrency(transaction.amount),
-      ]
-    );
-
-    const csvContent = [
-      headers.join(","),
-      ...rows.map((row) => row.join(",")),
-    ].join("\n");
+    const headers = ["Date", "Description", "Category", "Wallet", "Approved By", "Income (GHS)", "Expense (GHS)"];
+    const escapeCSV = value => `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const rows = transactions.map(t => [t.date, t.description, t.category, t.wallet, t.approvedBy, t.type === "income" ? t.amount.toFixed(2) : "", t.type === "expense" ? t.amount.toFixed(2) : ""]);
+    const csvContent = [headers, ...rows].map(row => row.map(escapeCSV).join(",")).join("\n");
 
     const blob = new Blob([csvContent], {
       type: "text/csv;charset=utf-8;",
@@ -556,7 +550,7 @@ const IncomeAndExpenseTab = () => {
 
     link.setAttribute(
       "download",
-      `income_expense_records_${stamp}.csv`
+      `financial_ledger_${stamp}.csv`
     );
 
     document.body.appendChild(link);
@@ -593,12 +587,11 @@ const IncomeAndExpenseTab = () => {
         <div>
           <p className="eyebrow mb-2 text-primary">Parish Finances</p>
           <h2 className="text-[26px] sm:text-[30px] font-semibold tracking-[-0.02em] text-foreground">
-            Income & Expense Records
+            Financial Ledger
           </h2>
 
           <p className="mt-2 text-[15px] sm:text-base text-muted-foreground leading-relaxed">
-            Complete history of all income and
-            expense transactions
+            Review recorded income and expenditure across parish accounts.
           </p>
         </div>
 
@@ -818,7 +811,7 @@ const IncomeAndExpenseTab = () => {
                   strokeWidth={1.8}
                 />
               ),
-              label: "Current Balance",
+              label: "Recorded Net Movement",
               detail: "All-time income less expenses",
               iconClass: "bg-white/15 text-white",
               value:
@@ -871,7 +864,7 @@ const IncomeAndExpenseTab = () => {
                   strokeWidth={1.8}
                 />
               ),
-              label: "Net Balance",
+              label: "Period Net Movement",
               detail: "Income less expenses for period",
               iconClass: "bg-secondary text-primary",
               value:
@@ -918,246 +911,32 @@ const IncomeAndExpenseTab = () => {
         </div>
       )}
 
-      <div>
-        <h3 className="text-lg font-semibold text-foreground">Transaction history</h3>
-        <p className="mt-1 text-sm text-muted-foreground">Income and expense activity for the selected period.</p>
-      </div>
-
-      {/* Desktop transaction table */}
-      <div className="hidden md:block overflow-x-auto bg-card rounded-2xl border border-border">
-        <table className="w-full min-w-[680px]">
-          
-          <thead>
-            <tr className="bg-secondary border-y border-border">
-              {[
-                {
-                  label: "Date",
-                  align: "left",
-                },
-                {
-                  label: "Type",
-                  align: "left",
-                },
-                {
-                  label: "Description",
-                  align: "left",
-                },
-                {
-                  label: "Approved By",
-                  align: "left",
-                },
-                {
-                  label: "Amount",
-                  align: "right",
-                },
-              ].map(
-                ({ label, align }) => (
-                  <th
-                    key={label}
-                    className={`px-6 py-4 text-[13px] font-semibold text-foreground whitespace-nowrap ${
-                      align === "right"
-                        ? "text-right"
-                        : "text-left"
-                    }`}
-                  >
-                    {label}
-                  </th>
-                )
-              )}
-            </tr>
-          </thead>
-
-          <tbody>
-            {paginatedTransactions.length ===
-            0 ? (
-              <tr>
-                <td
-                  colSpan={5}
-                  className="px-6 py-16 text-center text-[14px] text-muted-foreground"
-                >
-                  {allTransactions.length ===
-                  0
-                    ? "No financial records yet."
-                    : "No transactions match the selected filter."}
-                </td>
-              </tr>
-            ) : (
-              paginatedTransactions.map(
-                (transaction) => (
-                  <tr
-                    key={transaction.id}
-                    className="border-b last:border-b-0 border-border even:bg-muted/20 hover:bg-secondary/40 transition-colors"
-                  >
-                    <td className="px-6 py-4 text-[14px] font-medium text-foreground whitespace-nowrap">
-                      {formatDate(
-                        transaction.date
-                      )}
-                    </td>
-
-                    <td className="px-6 py-4 text-[14px]">
-                      {/*
-                       * These are functional colours rather than decoration.
-                       * The muted backgrounds make income and expense easy
-                       * to distinguish without creating visual noise.
-                       */}
-                      {transaction.type ===
-                      "income" ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium bg-success-soft text-success">
-                          <TrendingUp
-                            size={11}
-                            strokeWidth={
-                              1.8
-                            }
-                          />
-
-                          Income
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium bg-destructive-soft text-destructive">
-                          <TrendingDown
-                            size={11}
-                            strokeWidth={
-                              1.8
-                            }
-                          />
-
-                          Expense
-                        </span>
-                      )}
-                    </td>
-
-                    <td className="px-6 py-4 text-[14px] text-foreground">
-                      {transaction.description ||
-                        "-"}
-                    </td>
-
-                    <td className="px-6 py-4 text-[14px] text-muted-foreground">
-                      {transaction.approvedBy ||
-                        "-"}
-                    </td>
-
-                    <td
-                      className={`px-6 py-4 text-right text-[14px] font-semibold tabular-nums ${
-                        transaction.type ===
-                        "income"
-                          ? "text-success"
-                          : "text-destructive"
-                      }`}
-                    >
-                      {transaction.type ===
-                      "income"
-                        ? "+"
-                        : "-"}
-
-                      {formatCurrency(
-                        transaction.amount
-                      )}
-                    </td>
-                  </tr>
-                )
-              )
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Mobile transaction cards */}
-      <div className="md:hidden space-y-3">
-        {paginatedTransactions.length ===
-        0 ? (
-          <div className="rounded-2xl border border-border bg-card px-5 py-12 text-center text-[14px] text-muted-foreground">
-            {allTransactions.length === 0
-              ? "No financial records yet."
-              : "No transactions match the selected filter."}
+      {/* Ledger filters and accounting register */}
+      <section className="surface-card overflow-hidden">
+        <div className="p-4 sm:p-5 space-y-4">
+          <div><h3 className="section-heading">Transaction register</h3><p className="page-description">{filteredTransactions.length} entries · amounts in GHS</p></div>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <label className="text-xs font-medium">Search<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Description or category" className="mt-1 block w-full rounded-lg border border-input bg-card px-3 py-2 text-sm" /></label>
+            <label className="text-xs font-medium">Transaction type<select value={transactionType} onChange={e => setTransactionType(e.target.value)} className="mt-1 block w-full rounded-lg border border-input bg-card px-3 py-2 text-sm"><option value="all">All transactions</option><option value="income">Income</option><option value="expense">Expense</option></select></label>
+            <label className="text-xs font-medium">Category<select value={category} onChange={e => setCategory(e.target.value)} className="mt-1 block w-full rounded-lg border border-input bg-card px-3 py-2 text-sm"><option value="">All categories</option>{categories.map(c => <option key={c}>{c}</option>)}</select></label>
+            <label className="text-xs font-medium">Wallet<select value={wallet} onChange={e => setWallet(e.target.value)} className="mt-1 block w-full rounded-lg border border-input bg-card px-3 py-2 text-sm"><option value="">All wallets</option>{wallets.map(w => <option key={w}>{w}</option>)}</select></label>
           </div>
-        ) : (
-          paginatedTransactions.map(
-            (transaction) => (
-              <div
-                key={transaction.id}
-                className="rounded-2xl border border-border bg-card p-5 space-y-4"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[14px] font-semibold text-foreground">
-                    {formatDateShort(
-                      transaction.date
-                    )}
-                  </p>
-
-                  {transaction.type ===
-                  "income" ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-success-soft text-success">
-                      <TrendingUp
-                        size={10}
-                        strokeWidth={1.8}
-                      />
-
-                      Income
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-destructive-soft text-destructive">
-                      <TrendingDown
-                        size={10}
-                        strokeWidth={1.8}
-                      />
-
-                      Expense
-                    </span>
-                  )}
-                </div>
-
-                <div>
-                  <p className="text-[12px] text-muted-foreground">
-                    Description
-                  </p>
-
-                  <p className="text-[14px] font-medium text-foreground leading-relaxed mt-1">
-                    {transaction.description ||
-                      "-"}
-                  </p>
-                </div>
-
-                <div className="flex items-end justify-between gap-3 pt-3 border-t border-border">
-                  <div>
-                    <p className="text-[12px] text-muted-foreground">
-                      Approved By
-                    </p>
-
-                    <p className="text-[13px] font-medium text-foreground mt-1">
-                      {transaction.approvedBy ||
-                        "-"}
-                    </p>
-                  </div>
-
-                  <div className="text-right">
-                    <p className="text-[12px] text-muted-foreground">
-                      Amount
-                    </p>
-
-                    <p
-                      className={`text-[15px] font-semibold tabular-nums mt-1 ${
-                        transaction.type ===
-                        "income"
-                          ? "text-success"
-                          : "text-destructive"
-                      }`}
-                    >
-                      {transaction.type ===
-                      "income"
-                        ? "+"
-                        : "-"}
-
-                      {formatCurrency(
-                        transaction.amount
-                      )}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )
-          )
-        )}
-      </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[800px] text-sm">
+            <thead className="bg-secondary text-foreground"><tr>{["Date", "Description / Category", "Wallet", "Approved by", "Income", "Expense"].map((label, i) => <th key={label} scope="col" className={`px-4 py-3 font-semibold whitespace-nowrap ${i >= 4 ? "text-right" : "text-left"}`}>{label}</th>)}</tr></thead>
+            <tbody>{paginatedTransactions.length ? paginatedTransactions.map(t => <tr key={t.id} className="border-b border-border even:bg-muted/20 hover:bg-secondary/40">
+              <td className="px-4 py-3 whitespace-nowrap">{formatDateShort(t.date)}</td>
+              <td className="px-4 py-3"><p className="font-medium">{t.description}</p><p className="text-xs text-muted-foreground">{t.category}</p></td>
+              <td className="px-4 py-3">{t.wallet || "—"}</td>
+              <td className="px-4 py-3 text-muted-foreground">{t.approvedBy}</td>
+              <td className="px-4 py-3 text-right tabular-nums font-medium text-success whitespace-nowrap">{t.type === "income" ? formatCurrency(t.amount) : "—"}</td>
+              <td className="px-4 py-3 text-right tabular-nums font-medium text-destructive whitespace-nowrap">{t.type === "expense" ? formatCurrency(t.amount) : "—"}</td>
+            </tr>) : <tr><td colSpan={6} className="p-12 text-center text-muted-foreground">No transactions match the selected filters.</td></tr>}</tbody>
+            <tfoot className="bg-secondary font-semibold"><tr><td colSpan={4} className="px-4 py-3">Filtered totals (all pages)</td><td className="px-4 py-3 text-right tabular-nums text-success whitespace-nowrap">{formatCurrency(totals.income)}</td><td className="px-4 py-3 text-right tabular-nums text-destructive whitespace-nowrap">{formatCurrency(totals.expense)}</td></tr></tfoot>
+          </table>
+        </div>
+      </section>
 
       {/* Pagination */}
       {filteredTransactions.length >
