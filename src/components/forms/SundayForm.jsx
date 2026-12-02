@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CheckCircle, ChevronDown } from "lucide-react";
+import { ArrowLeft, CheckCircle, ChevronDown, Sun, CalendarDays, Wallet, Users } from "lucide-react";
 import {
   collection,
   doc,
@@ -258,41 +258,42 @@ export default function SundayForm({ onBack }) {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center px-4 py-10">
+    <div className="w-full flex flex-col items-center px-2 py-4 sm:px-4 sm:py-6 animate-page-enter">
       <div className="w-full max-w-3xl mb-4">
         <button
           onClick={onBack}
           className="inline-flex items-center gap-1.5 text-primary hover:text-primary/80 font-semibold text-sm transition-colors"
         >
-          <ArrowLeft size={15} /> Go Back
+          <ArrowLeft size={15} /> Back to entries
         </button>
       </div>
 
-      <div className="w-full max-w-3xl bg-card rounded-xl p-8 border border-border shadow-sm">
-        <h2 className="text-3xl font-bold text-foreground mb-1">
+      <div className="w-full max-w-3xl surface-card p-4 sm:p-8">
+        <div className="flex items-center justify-between gap-4 mb-6"><div><p className="eyebrow mb-2">Worship &amp; fellowship</p><h2 className="page-heading">
           Sunday Service Entry
         </h2>
-        <p className="text-muted-foreground text-sm mb-8">
-          Record offerings, attendance, and source
-        </p>
+        <p className="page-description mt-2">
+          Record service offerings and congregation attendance.
+        </p></div><span className="icon-container bg-warning-soft text-warning shrink-0"><Sun size={24} /></span></div>
 
         <form onSubmit={handleSubmit} className="space-y-8">
+          <div className="space-y-4"><h3 className="section-heading flex items-center gap-3"><span className="icon-container bg-warning-soft text-warning"><CalendarDays size={20} /></span>Service details</h3>
           <FormField
-            label="Date"
+            label="Service Date"
             type="date"
             name="date"
             value={formData.date}
             onChange={handleInputChange}
             required
-          />
+          /></div>
 
-          <div>
-            <h3 className="text-base font-semibold text-foreground mb-4 pb-2 border-b border-border">
-              Financial Information
+          <div className="border-t border-border pt-6">
+            <h3 className="section-heading flex items-center gap-3 mb-4"><span className="icon-container bg-success-soft text-success"><Wallet size={20} /></span>
+              Financial information
             </h3>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField
-                label="Offering"
+                label="Offering (GHS)"
                 type="number"
                 name="offering"
                 value={formData.offering}
@@ -300,7 +301,7 @@ export default function SundayForm({ onBack }) {
                 placeholder="0.00"
               />
               <FormField
-                label="Children's Offering"
+                label="Children's Offering (GHS)"
                 type="number"
                 name="childrenOffering"
                 value={formData.childrenOffering}
@@ -308,9 +309,9 @@ export default function SundayForm({ onBack }) {
                 placeholder="0.00"
               />
             </div>
-            <div className="grid grid-cols-2 gap-4 mt-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
               <FormField
-                label="Contributions"
+                label="Contributions (GHS)"
                 type="number"
                 name="contributions"
                 value={formData.contributions}
@@ -318,7 +319,7 @@ export default function SundayForm({ onBack }) {
                 placeholder="0.00"
               />
               <FormField
-                label="Tithe"
+                label="Tithe (GHS)"
                 type="number"
                 name="tithe"
                 value={formData.tithe}
@@ -326,16 +327,17 @@ export default function SundayForm({ onBack }) {
                 placeholder="0.00"
               />
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+            <div className="space-y-4 mt-4">
               <div className="space-y-1.5">
-                <label className="text-sm font-medium text-foreground">Source</label>
+                <label htmlFor="sunday-wallet" className="text-sm font-medium text-foreground">Destination Wallet</label>
                 <div className="relative">
                   <select
+                    id="sunday-wallet"
                     name="sourceWalletId"
                     value={formData.sourceWalletId}
                     onChange={handleInputChange}
                     disabled={isLoading || loadingWallets || walletList.length === 0}
-                    className="w-full h-11 px-4 pr-10 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary appearance-none"
+                    className="w-full h-11 px-4 pr-10 border border-input rounded-lg bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary appearance-none text-sm transition-colors disabled:opacity-50"
                     required
                   >
                     <option value="">
@@ -343,7 +345,7 @@ export default function SundayForm({ onBack }) {
                         ? "Loading wallets..."
                         : walletList.length === 0
                         ? "No wallets available"
-                        : "Select source"}
+                        : "Select destination wallet"}
                     </option>
                     {walletList.map((wallet) => (
                       <option key={wallet.id} value={wallet.id}>
@@ -358,21 +360,19 @@ export default function SundayForm({ onBack }) {
                 </div>
               </div>
 
-              <FormField
-                label="Total Money Recorded"
-                type="number"
-                name="totalAmount"
-                value={totalAmount}
-                readOnly
-              />
+              <div className="balance-card p-5 sm:p-6" aria-live="polite">
+                <div className="flex items-center justify-between gap-3"><p className="text-xs font-semibold uppercase tracking-wider text-white/80">Total money recorded</p><Wallet size={20} /></div>
+                <p className="financial-value text-2xl sm:text-3xl mt-2 break-words">GHS {totalAmount.toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                <p className="text-sm text-white/80 mt-2">{selectedWallet ? `Funds will be added to ${selectedWallet.name} when saved.` : "Select a destination wallet to allocate these funds."}</p>
+              </div>
             </div>
           </div>
 
-          <div>
-            <h3 className="text-base font-semibold text-foreground mb-4 pb-2 border-b border-border">
+          <div className="border-t border-border pt-6">
+            <h3 className="section-heading flex items-center gap-3 mb-4"><span className="icon-container bg-warning-soft text-warning"><Users size={20} /></span>
               Attendance
             </h3>
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField
                 label="Number of Children"
                 type="number"
@@ -387,30 +387,28 @@ export default function SundayForm({ onBack }) {
                 value={formData.numberAdults}
                 onChange={handleInputChange}
               />
-              <FormField
-                label="Total Attendance"
-                type="number"
-                name="totalAttendance"
-                value={totalAttendance}
-                readOnly
-              />
+              <div className="sm:col-span-2 flex items-center gap-3 rounded-xl bg-secondary p-4 text-secondary-foreground" aria-live="polite">
+                <span className="icon-container bg-accent text-primary shrink-0"><Users size={22} /></span>
+                <div className="flex-1"><p className="text-xs font-semibold uppercase tracking-wide">Total attendance</p><p className="text-xs text-muted-foreground mt-1">Children and adults combined</p></div>
+                <p className="financial-value text-2xl sm:text-3xl">{totalAttendance.toLocaleString("en-GH")}</p>
+              </div>
             </div>
           </div>
 
           {errorMsg && (
-            <div className="p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm font-medium">
+            <div role="alert" className="p-4 bg-destructive-soft border border-destructive/20 rounded-lg text-destructive text-sm font-medium">
               {errorMsg}
             </div>
           )}
 
           {successMsg && (
-            <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 text-sm font-medium">
+            <div role="status" className="flex items-center gap-3 p-4 bg-success-soft border border-success/20 rounded-lg text-success text-sm font-medium">
               <CheckCircle size={18} className="flex-shrink-0" />
               {successMsg}
             </div>
           )}
 
-          <div className="flex gap-3 pt-2">
+          <div className="flex flex-col-reverse sm:flex-row gap-3 border-t border-border pt-6">
             <button
               type="button"
               onClick={onBack}
@@ -421,7 +419,7 @@ export default function SundayForm({ onBack }) {
             <button
               type="submit"
               disabled={isLoading || loadingWallets || walletList.length === 0}
-              className="flex-1 px-4 py-3 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+              className="flex-[2] px-4 py-3 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
             >
               {isLoading ? "Saving..." : "Save Entry"}
             </button>
