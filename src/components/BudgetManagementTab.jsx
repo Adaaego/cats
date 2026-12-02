@@ -575,12 +575,12 @@ const FragmentSection = ({
 }) => {
   const accentLine =
     accent === 'income'
-      ? 'bg-[#7EA6BA]'
-      : 'bg-[#BF8585]';
+      ? 'bg-success'
+      : 'bg-destructive';
 
   return (
     <>
-      <tr className="bg-white border-t border-[#E6E6E6]">
+      <tr className="bg-card border-t border-border">
         <td
           colSpan={colSpan}
           className="px-4 pt-4 pb-2.5"
@@ -590,7 +590,7 @@ const FragmentSection = ({
               className={`w-[3px] h-4 rounded-full flex-shrink-0 ${accentLine}`}
             />
 
-            <span className="text-[11px] font-semibold uppercase tracking-[0.055em] text-[#666666]">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.055em] text-muted-foreground">
               {categoryLabel}
             </span>
           </div>
@@ -618,21 +618,21 @@ const DeleteConfirmModal = ({
   return createPortal(
     <div className="fixed inset-0 z-[200]">
       <div
-        className="absolute inset-0 bg-black/40"
+        className="absolute inset-0 bg-brand-deep/50 backdrop-blur-sm"
         onClick={
           isDeleting ? undefined : onCancel
         }
       />
 
       <div className="relative min-h-screen flex items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-2xl bg-white border border-[#E5E5E5] shadow-xl p-6">
-          <h3 className="text-[18px] font-semibold text-[#1F1F1F]">
+        <div className="w-full max-w-md surface-card shadow-xl p-6 animate-fade-enter">
+          <h3 className="text-[18px] font-semibold text-foreground">
             Delete budget item?
           </h3>
 
-          <p className="mt-2 text-[14px] leading-relaxed text-[#707070]">
+          <p className="mt-2 text-[14px] leading-relaxed text-muted-foreground">
             Are you sure you want to delete{' '}
-            <span className="font-semibold text-[#1F1F1F]">
+            <span className="font-semibold text-foreground">
               {item.type}
             </span>
             ? This action will remove it from both the frontend and Firestore.
@@ -643,7 +643,7 @@ const DeleteConfirmModal = ({
               type="button"
               onClick={onCancel}
               disabled={isDeleting}
-              className="px-4 py-2.5 rounded-xl border border-[#DADADA] text-[14px] font-medium text-[#444444] hover:bg-[#F6F6F6] disabled:opacity-50 transition-colors"
+              className="px-4 py-2.5 rounded-xl border border-border text-[14px] font-medium text-foreground hover:bg-accent disabled:opacity-50 transition-colors"
             >
               Cancel
             </button>
@@ -652,7 +652,7 @@ const DeleteConfirmModal = ({
               type="button"
               onClick={onConfirm}
               disabled={isDeleting}
-              className="px-4 py-2.5 rounded-xl bg-[#A34444] text-white text-[14px] font-medium hover:bg-[#8E3737] disabled:opacity-50 transition-colors"
+              className="px-4 py-2.5 rounded-xl bg-destructive text-primary-foreground text-[14px] font-medium hover:bg-destructive/90 disabled:opacity-50 transition-colors"
             >
               {isDeleting
                 ? 'Deleting...'
@@ -670,10 +670,10 @@ const EmptyTableRow = ({
   colSpan,
   text,
 }) => (
-  <tr className="bg-white">
+  <tr className="bg-card">
     <td
       colSpan={colSpan}
-      className="px-4 py-10 text-center text-[14px] text-[#888888]"
+      className="px-4 py-10 text-center text-[14px] text-muted-foreground"
     >
       {text}
     </td>
@@ -1284,14 +1284,14 @@ const BudgetManagementTab = () => {
   });
 
   /*
-   * The column header is intentionally the strongest gray surface
-   * inside the table. Category rows below it stay white.
+   * The column header is intentionally the strongest sage surface
+   * inside the table. Category rows below it use the card surface.
    */
   const thCls =
-    'px-4 py-2.5 font-semibold border-r border-[#E5E5E5] last:border-r-0 bg-[#F0F0F0] text-[#555555] text-[11px] uppercase tracking-[0.04em]';
+    'px-4 py-2.5 font-semibold border-r border-border last:border-r-0 bg-secondary text-secondary-foreground text-[11px] uppercase tracking-[0.04em]';
 
   const tdCls =
-    'px-4 py-3 border-r border-[#EEEEEE] last:border-r-0 align-top text-sm';
+    'px-4 py-3 border-r border-border last:border-r-0 align-top text-sm';
 
   const YearlyTable = ({
     items,
@@ -1304,13 +1304,13 @@ const BudgetManagementTab = () => {
 
     const accentDot =
       isIncome
-        ? 'bg-[#7EA6BA]'
-        : 'bg-[#BF8585]';
+        ? 'bg-success'
+        : 'bg-destructive';
 
     const accentText =
       isIncome
-        ? 'text-[#466D82]'
-        : 'text-[#8B5555]';
+        ? 'text-success'
+        : 'text-destructive';
 
     const totalProjected =
       items.reduce(
@@ -1332,9 +1332,9 @@ const BudgetManagementTab = () => {
       groupByParentCategory(items);
 
     return (
-      <div className="rounded-2xl border border-[#DEDEDE] overflow-hidden bg-white budget-table-card">
+      <div className="surface-card overflow-hidden budget-table-card">
         {/* Income / Expense section title */}
-        <div className="bg-white border-b border-[#E5E5E5] px-5 py-3.5 flex items-center gap-2.5">
+        <div className="bg-card border-b border-border px-5 py-3.5 flex items-center gap-2.5">
           <span
             className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${accentDot}`}
           />
@@ -1345,7 +1345,7 @@ const BudgetManagementTab = () => {
             {title}
           </h3>
 
-          <span className="ml-auto text-[12px] font-medium text-[#8A8A8A] no-print">
+          <span className="ml-auto text-[12px] font-medium text-muted-foreground no-print">
             {items.length}{' '}
             {items.length === 1
               ? 'item'
@@ -1373,7 +1373,7 @@ const BudgetManagementTab = () => {
             </colgroup>
 
             <thead>
-              <tr className="border-b border-[#DEDEDE]">
+              <tr className="border-b border-border">
                 <th className={`${thCls} text-left`}>
                   Budget Item
                 </th>
@@ -1444,7 +1444,7 @@ const BudgetManagementTab = () => {
                         (item) => (
                           <tr
                             key={item.id}
-                            className="budget-row bg-white border-b border-[#EEEEEE] last:border-b-0 hover:bg-[#FAFAFA] transition-colors"
+                            className="budget-row bg-card border-b border-border last:border-b-0 hover:bg-muted/40 transition-colors"
                           >
                             {/*
                              * Budget items are slightly indented so
@@ -1452,13 +1452,13 @@ const BudgetManagementTab = () => {
                              * category heading is immediately visible.
                              */}
                             <td
-                              className={`${tdCls} pl-7 font-medium text-[#333333]`}
+                              className={`${tdCls} pl-7 font-medium text-foreground`}
                             >
                               {item.type}
                             </td>
 
                             <td
-                              className={`${tdCls} text-center text-[#666666] tabular-nums`}
+                              className={`${tdCls} text-center text-muted-foreground tabular-nums`}
                             >
                               {formatCurrency(
                                 item.previousYearActual
@@ -1466,7 +1466,7 @@ const BudgetManagementTab = () => {
                             </td>
 
                             <td
-                              className={`${tdCls} text-center font-medium text-[#333333] tabular-nums`}
+                              className={`${tdCls} text-center font-medium text-foreground tabular-nums`}
                             >
                               {formatCurrency(
                                 item.proposedAmount
@@ -1474,7 +1474,7 @@ const BudgetManagementTab = () => {
                             </td>
 
                             <td
-                              className={`${tdCls} text-center font-medium text-[#333333] tabular-nums`}
+                              className={`${tdCls} text-center font-medium text-foreground tabular-nums`}
                             >
                               {formatCurrency(
                                 item.actualYtd
@@ -1482,7 +1482,7 @@ const BudgetManagementTab = () => {
                             </td>
 
                             <td
-                              className={`${tdCls} text-[#6F6F6F] text-xs leading-relaxed`}
+                              className={`${tdCls} text-muted-foreground text-xs leading-relaxed`}
                             >
                               {getReasonLabel(
                                 item
@@ -1490,7 +1490,7 @@ const BudgetManagementTab = () => {
                             </td>
 
                             <td
-                              className={`${tdCls} text-[#6F6F6F] text-xs`}
+                              className={`${tdCls} text-muted-foreground text-xs`}
                             >
                               {item.budgetType
                                 ? toTitleCase(
@@ -1500,14 +1500,14 @@ const BudgetManagementTab = () => {
                             </td>
 
                             <td
-                              className={`${tdCls} text-[#6F6F6F] text-xs`}
+                              className={`${tdCls} text-muted-foreground text-xs`}
                             >
                               {item.approvedBy ||
                                 '—'}
                             </td>
 
                             <td
-                              className={`${tdCls} text-[#6F6F6F] text-xs`}
+                              className={`${tdCls} text-muted-foreground text-xs`}
                             >
                               {getOccursInLabel(
                                 item
@@ -1524,7 +1524,7 @@ const BudgetManagementTab = () => {
                                       item
                                     )
                                   }
-                                  className="p-1.5 text-[#B7B7B7] hover:text-[#A34444] hover:bg-[#FBEEEE] rounded-md transition-colors"
+                                  className="p-1.5 text-muted-foreground hover:text-destructive hover:bg-destructive-soft rounded-md transition-colors"
                                   title="Delete"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
@@ -1550,7 +1550,7 @@ const BudgetManagementTab = () => {
          * clearly belong to its section without adding another
          * coloured background.
          */}
-        <div className="px-5 py-3.5 bg-[#FAFAFA] border-t border-[#E5E5E5]">
+        <div className="px-5 py-3.5 bg-muted/40 border-t border-border">
           <div className="flex justify-between items-center flex-wrap gap-3">
             <p
               className={`font-semibold text-[14px] ${accentText}`}
@@ -1600,13 +1600,13 @@ const BudgetManagementTab = () => {
 
     const accentDot =
       isIncome
-        ? 'bg-[#7EA6BA]'
-        : 'bg-[#BF8585]';
+        ? 'bg-success'
+        : 'bg-destructive';
 
     const accentText =
       isIncome
-        ? 'text-[#466D82]'
-        : 'text-[#8B5555]';
+        ? 'text-success'
+        : 'text-destructive';
 
     const projTotal =
       rows.reduce(
@@ -1631,8 +1631,8 @@ const BudgetManagementTab = () => {
       groupByParentCategory(rows);
 
     return (
-      <div className="rounded-2xl border border-[#DEDEDE] overflow-hidden bg-white budget-table-card">
-        <div className="bg-white border-b border-[#E5E5E5] px-5 py-3.5 flex items-center gap-2.5">
+      <div className="surface-card overflow-hidden budget-table-card">
+        <div className="bg-card border-b border-border px-5 py-3.5 flex items-center gap-2.5">
           <span
             className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${accentDot}`}
           />
@@ -1643,7 +1643,7 @@ const BudgetManagementTab = () => {
             {title}
           </h3>
 
-          <span className="ml-auto text-[12px] font-medium text-[#8A8A8A] no-print">
+          <span className="ml-auto text-[12px] font-medium text-muted-foreground no-print">
             {rows.length}{' '}
             {rows.length === 1
               ? 'item'
@@ -1667,7 +1667,7 @@ const BudgetManagementTab = () => {
             </colgroup>
 
             <thead>
-              <tr className="border-b border-[#DEDEDE]">
+              <tr className="border-b border-border">
                 <th className={`${thCls} text-left`}>
                   Budget Item
                 </th>
@@ -1726,16 +1726,16 @@ const BudgetManagementTab = () => {
                           return (
                             <tr
                               key={item.id}
-                              className="budget-row bg-white border-b border-[#EEEEEE] last:border-b-0 hover:bg-[#FAFAFA] transition-colors"
+                              className="budget-row bg-card border-b border-border last:border-b-0 hover:bg-muted/40 transition-colors"
                             >
                               <td
-                                className={`${tdCls} pl-7 font-medium text-[#333333]`}
+                                className={`${tdCls} pl-7 font-medium text-foreground`}
                               >
                                 {item.type}
                               </td>
 
                               <td
-                                className={`${tdCls} text-center text-[#666666] tabular-nums`}
+                                className={`${tdCls} text-center text-muted-foreground tabular-nums`}
                               >
                                 {formatCurrency(
                                   item.projection
@@ -1743,7 +1743,7 @@ const BudgetManagementTab = () => {
                               </td>
 
                               <td
-                                className={`${tdCls} text-center text-[#333333] font-medium tabular-nums`}
+                                className={`${tdCls} text-center text-foreground font-medium tabular-nums`}
                               >
                                 {formatCurrency(
                                   item.actual
@@ -1756,8 +1756,8 @@ const BudgetManagementTab = () => {
                                 <span
                                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium tabular-nums ${
                                     surplus
-                                      ? 'bg-[#EEF7F1] text-[#367A52]'
-                                      : 'bg-[#FBEEEE] text-[#A34444]'
+                                      ? 'bg-success-soft text-success'
+                                      : 'bg-destructive-soft text-destructive'
                                   }`}
                                 >
                                   {surplus
@@ -1781,7 +1781,7 @@ const BudgetManagementTab = () => {
                                         item
                                       )
                                     }
-                                    className="p-1.5 text-[#B7B7B7] hover:text-[#A34444] hover:bg-[#FBEEEE] rounded-md transition-colors"
+                                    className="p-1.5 text-muted-foreground hover:text-destructive hover:bg-destructive-soft rounded-md transition-colors"
                                     title="Delete"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -1800,7 +1800,7 @@ const BudgetManagementTab = () => {
           </table>
         </div>
 
-        <div className="px-5 py-3.5 bg-[#FAFAFA] border-t border-[#E5E5E5]">
+        <div className="px-5 py-3.5 bg-muted/40 border-t border-border">
           <div className="flex justify-between items-center flex-wrap gap-3">
             <p
               className={`font-semibold text-[14px] ${accentText}`}
@@ -1834,8 +1834,8 @@ const BudgetManagementTab = () => {
               <span
                 className={`font-semibold tabular-nums ${
                   varTotal >= 0
-                    ? 'text-[#367A52]'
-                    : 'text-[#A34444]'
+                    ? 'text-success'
+                    : 'text-destructive'
                 }`}
               >
                 {varTotal >= 0
@@ -1853,8 +1853,7 @@ const BudgetManagementTab = () => {
   };
 
   /*
-   * Summary cards stay neutral. Their labels already explain
-   * what each number represents, so they do not need more colour.
+   * Summary cards use semantic icon accents and a featured balance surface.
    */
   const yearlyStatCards = [
     {
@@ -2068,6 +2067,20 @@ const BudgetManagementTab = () => {
             background: white !important;
           }
 
+          .budget-print-root, .budget-print-root * {
+            animation: none !important;
+            transition: none !important;
+          }
+
+          .budget-featured, .budget-featured * {
+            background: white !important;
+            color: black !important;
+          }
+
+          .budget-featured::before, .budget-featured::after {
+            display: none !important;
+          }
+
           .budget-stat-grid {
             display: grid !important;
             grid-template-columns: repeat(3, 1fr) !important;
@@ -2099,14 +2112,15 @@ const BudgetManagementTab = () => {
         }
       `}</style>
 
-      <div className="budget-print-root space-y-6">
+      <div className="budget-print-root space-y-6 animate-page-enter">
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
           <div>
-            <h2 className="text-[26px] sm:text-[30px] font-semibold tracking-[-0.02em] text-[#1F1F1F]">
+            <p className="eyebrow text-primary mb-2">Financial planning</p>
+            <h2 className="page-heading">
               Budget Management
             </h2>
 
-            <p className="mt-2 text-[15px] text-[#6F6F6F]">
+            <p className="mt-2 page-description">
               {viewType === 'yearly'
                 ? `${selectedYear} Annual Budget — income and expense projections`
                 : `${monthLabel} — monthly performance vs projection`}
@@ -2115,7 +2129,7 @@ const BudgetManagementTab = () => {
 
           <button
             onClick={handlePrint}
-            className="no-print inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#1F1F1F] hover:bg-black text-white rounded-xl font-medium text-[14px] transition-colors self-start shrink-0"
+            className="no-print inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl font-medium text-[14px] transition-colors self-start shrink-0"
           >
             <Printer
               size={15}
@@ -2126,8 +2140,8 @@ const BudgetManagementTab = () => {
           </button>
         </div>
 
-        <div className="no-print flex flex-col sm:flex-row sm:items-center gap-3">
-          <div className="inline-flex rounded-xl border border-[#DDDDDD] bg-white p-1 gap-1 self-start">
+        <div className="no-print surface-card p-3 flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="inline-flex rounded-xl border border-border bg-card p-1 gap-1 self-start">
             {[
               'yearly',
               'monthly',
@@ -2139,8 +2153,8 @@ const BudgetManagementTab = () => {
                 }
                 className={`px-4 py-2 rounded-lg text-[14px] font-medium transition-all duration-200 ${
                   viewType === value
-                    ? 'bg-[#1F1F1F] text-white'
-                    : 'text-[#666666] hover:bg-[#F6F6F6]'
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:bg-accent'
                 }`}
               >
                 {value === 'yearly'
@@ -2153,28 +2167,28 @@ const BudgetManagementTab = () => {
           <div className="inline-flex items-center gap-2">
             <button
               onClick={navigatePrev}
-              className="px-3 py-2 rounded-lg border border-[#DADADA] bg-white text-[14px] font-medium text-[#555555] hover:bg-[#F6F6F6] transition-colors"
+              className="px-3 py-2 rounded-lg border border-border bg-card text-[14px] font-medium text-secondary-foreground hover:bg-accent transition-colors"
             >
               Prev
             </button>
 
             <span
               key={`${viewType}-${displayLabel}-${displayMotionKey}`}
-              className="date-label-enter text-[14px] font-semibold text-[#1F1F1F] min-w-[130px] text-center"
+              className="date-label-enter text-[14px] font-semibold text-foreground min-w-[130px] text-center"
             >
               {displayLabel}
             </span>
 
             <button
               onClick={navigateNext}
-              className="px-3 py-2 rounded-lg border border-[#DADADA] bg-white text-[14px] font-medium text-[#555555] hover:bg-[#F6F6F6] transition-colors"
+              className="px-3 py-2 rounded-lg border border-border bg-card text-[14px] font-medium text-secondary-foreground hover:bg-accent transition-colors"
             >
               Next
             </button>
           </div>
 
           {isRefreshing && (
-            <span className="no-print text-[12px] text-[#888888]">
+            <span className="no-print text-[12px] text-muted-foreground">
               Updating...
             </span>
           )}
@@ -2194,24 +2208,25 @@ const BudgetManagementTab = () => {
                 value,
                 icon,
                 note,
-              }) => (
+              }, index) => (
                 <div
                   key={label}
-                  className="bg-white rounded-2xl border border-[#E5E5E5] p-5"
+                  style={{ '--delay': `${index * 60}ms` }}
+                  className={`p-5 min-w-0 animate-card-enter ${index === 2 ? 'balance-card budget-featured' : 'surface-card'}`}
                 >
-                  <div className="w-9 h-9 rounded-lg bg-[#F6F6F6] text-black flex items-center justify-center mb-4">
+                  <div className={`icon-container mb-4 ${index === 2 ? 'bg-white/15 text-white' : index === 1 && viewType === 'yearly' ? 'bg-destructive-soft text-destructive' : 'bg-success-soft text-success'}`}>
                     {icon}
                   </div>
 
-                  <p className="text-[11px] font-medium uppercase tracking-[0.07em] text-[#777777]">
+                  <p className={`eyebrow ${index === 2 ? 'text-white/80' : ''}`}>
                     {label}
                   </p>
 
-                  <p className="text-[23px] sm:text-[26px] font-semibold tracking-[-0.02em] text-[#1F1F1F] mt-1.5">
+                  <p className={`financial-value text-xl lg:text-2xl break-words mt-1.5 ${index === 2 ? 'text-white' : 'text-foreground'}`}>
                     {value}
                   </p>
 
-                  <p className="text-[12px] text-[#888888] mt-1.5 leading-snug">
+                  <p className={`text-xs mt-1.5 leading-snug ${index === 2 ? 'text-white/80' : 'text-muted-foreground'}`}>
                     {note}
                   </p>
                 </div>
