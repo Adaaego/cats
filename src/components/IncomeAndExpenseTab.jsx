@@ -568,7 +568,7 @@ const IncomeAndExpenseTab = () => {
 
   if (loading) {
     return (
-      <div className="bg-white border border-[#E5E5E5] rounded-2xl py-12 text-center text-[15px] text-[#777777]">
+      <div className="bg-card border border-border rounded-2xl py-12 text-center text-[15px] text-muted-foreground">
         Loading financial records...
       </div>
     );
@@ -587,15 +587,16 @@ const IncomeAndExpenseTab = () => {
   ];
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-7 animate-page-enter">
       {/* Page heading and export action */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-[26px] sm:text-[30px] font-semibold tracking-[-0.02em] text-[#1F1F1F]">
+          <p className="eyebrow mb-2 text-primary">Parish Finances</p>
+          <h2 className="text-[26px] sm:text-[30px] font-semibold tracking-[-0.02em] text-foreground">
             Income & Expense Records
           </h2>
 
-          <p className="mt-2 text-[15px] sm:text-base text-[#6F6F6F] leading-relaxed">
+          <p className="mt-2 text-[15px] sm:text-base text-muted-foreground leading-relaxed">
             Complete history of all income and
             expense transactions
           </p>
@@ -615,11 +616,11 @@ const IncomeAndExpenseTab = () => {
             px-4
             py-2.5
             rounded-xl
-            bg-[#1F1F1F]
-            text-white
+            bg-primary
+            text-primary-foreground
             text-[14px]
             font-medium
-            hover:bg-black
+            hover:bg-primary/90
             transition-colors
             self-start
           "
@@ -640,17 +641,21 @@ const IncomeAndExpenseTab = () => {
       </div>
 
       {/* Period filters */}
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+        <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground"><CalendarDays size={16} className="text-primary" />Reporting period</div>
+        <div className="flex flex-wrap items-center gap-2.5">
         {filters.map((filter) => (
           <button
             key={filter.id}
+              type="button"
+              aria-pressed={filterType === filter.id}
             onClick={() =>
               setFilterType(filter.id)
             }
             className={`h-10 px-4 rounded-xl font-medium text-[14px] transition-colors ${
               filterType === filter.id
-                ? "bg-[#1F1F1F] text-white"
-                : "bg-white border border-[#DDDDDD] text-[#444444] hover:bg-[#F1F1F1]"
+                ? "bg-primary text-primary-foreground"
+                : "bg-card border border-border text-foreground hover:bg-secondary"
             }`}
           >
             {filter.label}
@@ -658,9 +663,11 @@ const IncomeAndExpenseTab = () => {
         ))}
       </div>
 
+      </div>
+
       {/* Month navigation */}
       {filterType === "monthly" && (
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#E5E5E5] bg-white px-4 py-3">
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
           <button
             type="button"
             onClick={() => {
@@ -678,7 +685,7 @@ const IncomeAndExpenseTab = () => {
                 );
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#DADADA] bg-white text-[14px] font-medium text-[#444444] hover:bg-[#F6F6F6] transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border bg-card text-[14px] font-medium text-foreground hover:bg-secondary transition-colors"
           >
             <ChevronLeft
               size={14}
@@ -688,8 +695,8 @@ const IncomeAndExpenseTab = () => {
             Previous
           </button>
 
-          <div className="inline-flex items-center gap-2 text-[14px] font-semibold text-[#333333]">
-            <div className="w-8 h-8 rounded-lg bg-[#F6F6F6] flex items-center justify-center text-black">
+          <div className="inline-flex items-center gap-2 text-[14px] font-semibold text-foreground">
+            <div className="w-8 h-8 rounded-lg bg-secondary flex items-center justify-center text-primary">
               <CalendarDays
                 size={15}
                 strokeWidth={1.8}
@@ -717,7 +724,7 @@ const IncomeAndExpenseTab = () => {
                 );
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#DADADA] bg-white text-[14px] font-medium text-[#444444] hover:bg-[#F6F6F6] transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border bg-card text-[14px] font-medium text-foreground hover:bg-secondary transition-colors"
           >
             Next
 
@@ -731,7 +738,7 @@ const IncomeAndExpenseTab = () => {
 
       {/* Quarter navigation */}
       {filterType === "quarterly" && (
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#E5E5E5] bg-white px-4 py-3">
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
           <button
             type="button"
             onClick={() => {
@@ -749,7 +756,7 @@ const IncomeAndExpenseTab = () => {
                 );
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#DADADA] bg-white text-[14px] font-medium text-[#444444] hover:bg-[#F6F6F6] transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border bg-card text-[14px] font-medium text-foreground hover:bg-secondary transition-colors"
           >
             <ChevronLeft
               size={14}
@@ -759,8 +766,8 @@ const IncomeAndExpenseTab = () => {
             Previous
           </button>
 
-          <div className="inline-flex items-center gap-2 text-[14px] font-semibold text-[#333333]">
-            <div className="w-8 h-8 rounded-lg bg-[#F6F6F6] flex items-center justify-center text-black">
+          <div className="inline-flex items-center gap-2 text-[14px] font-semibold text-foreground">
+            <div className="w-8 h-8 rounded-lg bg-secondary flex items-center justify-center text-primary">
               <CalendarDays
                 size={15}
                 strokeWidth={1.8}
@@ -788,7 +795,7 @@ const IncomeAndExpenseTab = () => {
                 );
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#DADADA] bg-white text-[14px] font-medium text-[#444444] hover:bg-[#F6F6F6] transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border bg-card text-[14px] font-medium text-foreground hover:bg-secondary transition-colors"
           >
             Next
 
@@ -802,7 +809,7 @@ const IncomeAndExpenseTab = () => {
 
       {/* Financial summary */}
       {allTransactions.length > 0 && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
           {[
             {
               icon: (
@@ -812,14 +819,16 @@ const IncomeAndExpenseTab = () => {
                 />
               ),
               label: "Current Balance",
+              detail: "All-time income less expenses",
+              iconClass: "bg-white/15 text-white",
               value:
                 formatCurrency(
                   currentBalance
                 ),
               valueClass:
                 currentBalance < 0
-                  ? "text-[#A34444]"
-                  : "text-[#1F1F1F]",
+                  ? "text-destructive"
+                  : "text-foreground",
             },
             {
               icon: (
@@ -829,12 +838,14 @@ const IncomeAndExpenseTab = () => {
                 />
               ),
               label: "Total Income",
+              detail: "Selected reporting period",
+              iconClass: "bg-success-soft text-success",
               value:
                 formatCurrency(
                   totals.income
                 ),
               valueClass:
-                "text-[#367A52]",
+                "text-success",
             },
             {
               icon: (
@@ -844,12 +855,14 @@ const IncomeAndExpenseTab = () => {
                 />
               ),
               label: "Total Expenses",
+              detail: "Selected reporting period",
+              iconClass: "bg-destructive-soft text-destructive",
               value:
                 formatCurrency(
                   totals.expense
                 ),
               valueClass:
-                "text-[#A34444]",
+                "text-destructive",
             },
             {
               icon: (
@@ -859,14 +872,16 @@ const IncomeAndExpenseTab = () => {
                 />
               ),
               label: "Net Balance",
+              detail: "Income less expenses for period",
+              iconClass: "bg-secondary text-primary",
               value:
                 formatCurrency(
                   netBalance
                 ),
               valueClass:
                 netBalance < 0
-                  ? "text-[#A34444]"
-                  : "text-[#1F1F1F]",
+                  ? "text-destructive"
+                  : "text-foreground",
             },
           ].map(
             ({
@@ -874,44 +889,46 @@ const IncomeAndExpenseTab = () => {
               label,
               value,
               valueClass,
-            }) => (
+              detail,
+              iconClass,
+            }, index) => (
               <div
                 key={label}
-                className="bg-white rounded-2xl p-4 sm:p-5 border border-[#E5E5E5]"
+                style={{ animationDelay: `${index * 60}ms` }}
+                className={`min-w-0 rounded-2xl p-4 sm:p-5 border animate-card-enter shadow-card ${index === 0 ? "bg-gradient-to-br from-[#123C42] to-[#217A80] border-transparent text-white" : "bg-card border-border"}`}
               >
-                {/*
-                 * Icon surfaces remain neutral. Green and red are used
-                 * only on financial values where the colour communicates
-                 * actual income, expense or negative-balance meaning.
-                 */}
-                <div className="w-9 h-9 rounded-lg bg-[#F6F6F6] text-black flex items-center justify-center mb-4">
+                
+                <div className={`w-9 h-9 rounded-lg flex items-center justify-center mb-4 ${iconClass}`}>
                   {icon}
                 </div>
 
-                <p className="text-[11px] sm:text-[12px] font-medium uppercase tracking-[0.07em] text-[#777777]">
+                <p className={`text-[11px] sm:text-[12px] font-medium uppercase tracking-[0.07em] ${index === 0 ? "text-white/90" : "text-muted-foreground"}`}>
                   {label}
                 </p>
 
                 <p
-                  className={`text-[21px] sm:text-[25px] font-semibold tracking-[-0.02em] mt-1.5 ${valueClass}`}
+                  className={`financial-value break-words text-[21px] sm:text-[25px] font-semibold tracking-[-0.02em] mt-1.5 ${index === 0 ? (currentBalance < 0 ? "text-red-200" : "text-white") : valueClass}`}
                 >
                   {value}
                 </p>
+                <p className={`mt-2 text-xs ${index === 0 ? "text-white/90" : "text-muted-foreground"}`}>{detail}</p>
               </div>
             )
           )}
         </div>
       )}
 
+      <div>
+        <h3 className="text-lg font-semibold text-foreground">Transaction history</h3>
+        <p className="mt-1 text-sm text-muted-foreground">Income and expense activity for the selected period.</p>
+      </div>
+
       {/* Desktop transaction table */}
-      <div className="hidden md:block overflow-x-auto bg-white rounded-2xl border border-[#DDDDDD]">
-        <table className="w-full">
-          {/*
-           * The header uses #EFEFEF plus visible borders so it remains
-           * clearly distinguishable from the #F6F6F6 dashboard background.
-           */}
+      <div className="hidden md:block overflow-x-auto bg-card rounded-2xl border border-border">
+        <table className="w-full min-w-[680px]">
+          
           <thead>
-            <tr className="bg-[#EFEFEF] border-y border-[#DEDEDE]">
+            <tr className="bg-secondary border-y border-border">
               {[
                 {
                   label: "Date",
@@ -937,7 +954,7 @@ const IncomeAndExpenseTab = () => {
                 ({ label, align }) => (
                   <th
                     key={label}
-                    className={`px-6 py-4 text-[13px] font-semibold text-[#444444] whitespace-nowrap ${
+                    className={`px-6 py-4 text-[13px] font-semibold text-foreground whitespace-nowrap ${
                       align === "right"
                         ? "text-right"
                         : "text-left"
@@ -956,7 +973,7 @@ const IncomeAndExpenseTab = () => {
               <tr>
                 <td
                   colSpan={5}
-                  className="px-6 py-16 text-center text-[14px] text-[#777777]"
+                  className="px-6 py-16 text-center text-[14px] text-muted-foreground"
                 >
                   {allTransactions.length ===
                   0
@@ -969,9 +986,9 @@ const IncomeAndExpenseTab = () => {
                 (transaction) => (
                   <tr
                     key={transaction.id}
-                    className="border-b last:border-b-0 border-[#EEEEEE] hover:bg-[#FAFAFA] transition-colors"
+                    className="border-b last:border-b-0 border-border even:bg-muted/20 hover:bg-secondary/40 transition-colors"
                   >
-                    <td className="px-6 py-4 text-[14px] font-medium text-[#333333] whitespace-nowrap">
+                    <td className="px-6 py-4 text-[14px] font-medium text-foreground whitespace-nowrap">
                       {formatDate(
                         transaction.date
                       )}
@@ -985,7 +1002,7 @@ const IncomeAndExpenseTab = () => {
                        */}
                       {transaction.type ===
                       "income" ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium bg-[#EEF7F1] text-[#367A52]">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium bg-success-soft text-success">
                           <TrendingUp
                             size={11}
                             strokeWidth={
@@ -996,7 +1013,7 @@ const IncomeAndExpenseTab = () => {
                           Income
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium bg-[#FBEEEE] text-[#A34444]">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium bg-destructive-soft text-destructive">
                           <TrendingDown
                             size={11}
                             strokeWidth={
@@ -1009,12 +1026,12 @@ const IncomeAndExpenseTab = () => {
                       )}
                     </td>
 
-                    <td className="px-6 py-4 text-[14px] text-[#333333]">
+                    <td className="px-6 py-4 text-[14px] text-foreground">
                       {transaction.description ||
                         "-"}
                     </td>
 
-                    <td className="px-6 py-4 text-[14px] text-[#666666]">
+                    <td className="px-6 py-4 text-[14px] text-muted-foreground">
                       {transaction.approvedBy ||
                         "-"}
                     </td>
@@ -1023,8 +1040,8 @@ const IncomeAndExpenseTab = () => {
                       className={`px-6 py-4 text-right text-[14px] font-semibold tabular-nums ${
                         transaction.type ===
                         "income"
-                          ? "text-[#367A52]"
-                          : "text-[#A34444]"
+                          ? "text-success"
+                          : "text-destructive"
                       }`}
                     >
                       {transaction.type ===
@@ -1048,7 +1065,7 @@ const IncomeAndExpenseTab = () => {
       <div className="md:hidden space-y-3">
         {paginatedTransactions.length ===
         0 ? (
-          <div className="rounded-2xl border border-[#E5E5E5] bg-white px-5 py-12 text-center text-[14px] text-[#777777]">
+          <div className="rounded-2xl border border-border bg-card px-5 py-12 text-center text-[14px] text-muted-foreground">
             {allTransactions.length === 0
               ? "No financial records yet."
               : "No transactions match the selected filter."}
@@ -1058,10 +1075,10 @@ const IncomeAndExpenseTab = () => {
             (transaction) => (
               <div
                 key={transaction.id}
-                className="rounded-2xl border border-[#E5E5E5] bg-white p-5 space-y-4"
+                className="rounded-2xl border border-border bg-card p-5 space-y-4"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-[14px] font-semibold text-[#1F1F1F]">
+                  <p className="text-[14px] font-semibold text-foreground">
                     {formatDateShort(
                       transaction.date
                     )}
@@ -1069,7 +1086,7 @@ const IncomeAndExpenseTab = () => {
 
                   {transaction.type ===
                   "income" ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#EEF7F1] text-[#367A52]">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-success-soft text-success">
                       <TrendingUp
                         size={10}
                         strokeWidth={1.8}
@@ -1078,7 +1095,7 @@ const IncomeAndExpenseTab = () => {
                       Income
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#FBEEEE] text-[#A34444]">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-destructive-soft text-destructive">
                       <TrendingDown
                         size={10}
                         strokeWidth={1.8}
@@ -1090,30 +1107,30 @@ const IncomeAndExpenseTab = () => {
                 </div>
 
                 <div>
-                  <p className="text-[12px] text-[#777777]">
+                  <p className="text-[12px] text-muted-foreground">
                     Description
                   </p>
 
-                  <p className="text-[14px] font-medium text-[#333333] leading-relaxed mt-1">
+                  <p className="text-[14px] font-medium text-foreground leading-relaxed mt-1">
                     {transaction.description ||
                       "-"}
                   </p>
                 </div>
 
-                <div className="flex items-end justify-between gap-3 pt-3 border-t border-[#EEEEEE]">
+                <div className="flex items-end justify-between gap-3 pt-3 border-t border-border">
                   <div>
-                    <p className="text-[12px] text-[#777777]">
+                    <p className="text-[12px] text-muted-foreground">
                       Approved By
                     </p>
 
-                    <p className="text-[13px] font-medium text-[#444444] mt-1">
+                    <p className="text-[13px] font-medium text-foreground mt-1">
                       {transaction.approvedBy ||
                         "-"}
                     </p>
                   </div>
 
                   <div className="text-right">
-                    <p className="text-[12px] text-[#777777]">
+                    <p className="text-[12px] text-muted-foreground">
                       Amount
                     </p>
 
@@ -1121,8 +1138,8 @@ const IncomeAndExpenseTab = () => {
                       className={`text-[15px] font-semibold tabular-nums mt-1 ${
                         transaction.type ===
                         "income"
-                          ? "text-[#367A52]"
-                          : "text-[#A34444]"
+                          ? "text-success"
+                          : "text-destructive"
                       }`}
                     >
                       {transaction.type ===
@@ -1145,16 +1162,16 @@ const IncomeAndExpenseTab = () => {
       {/* Pagination */}
       {filteredTransactions.length >
         ITEMS_PER_PAGE && (
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-[#E5E5E5] bg-white px-4 py-3">
-          <p className="text-[14px] text-[#777777]">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+          <p className="text-[14px] text-muted-foreground">
             Showing{" "}
-            <span className="font-medium text-[#333333]">
+            <span className="font-medium text-foreground">
               {(currentPage - 1) *
                 ITEMS_PER_PAGE +
                 1}
             </span>{" "}
             to{" "}
-            <span className="font-medium text-[#333333]">
+            <span className="font-medium text-foreground">
               {Math.min(
                 currentPage *
                   ITEMS_PER_PAGE,
@@ -1162,7 +1179,7 @@ const IncomeAndExpenseTab = () => {
               )}
             </span>{" "}
             of{" "}
-            <span className="font-medium text-[#333333]">
+            <span className="font-medium text-foreground">
               {
                 filteredTransactions.length
               }
@@ -1183,7 +1200,7 @@ const IncomeAndExpenseTab = () => {
                 )
               }
               disabled={currentPage === 1}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-[#DADADA] bg-white text-[14px] font-medium text-[#444444] disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[#F6F6F6] transition-colors"
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-border bg-card text-[14px] font-medium text-foreground disabled:opacity-40 disabled:cursor-not-allowed hover:bg-secondary transition-colors"
             >
               <ChevronLeft
                 size={14}
@@ -1193,7 +1210,7 @@ const IncomeAndExpenseTab = () => {
               Previous
             </button>
 
-            <span className="text-[14px] text-[#444444] font-medium px-2">
+            <span className="text-[14px] text-foreground font-medium px-2">
               Page {currentPage} of{" "}
               {totalPages}
             </span>
@@ -1212,7 +1229,7 @@ const IncomeAndExpenseTab = () => {
               disabled={
                 currentPage === totalPages
               }
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-[#DADADA] bg-white text-[14px] font-medium text-[#444444] disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[#F6F6F6] transition-colors"
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-border bg-card text-[14px] font-medium text-foreground disabled:opacity-40 disabled:cursor-not-allowed hover:bg-secondary transition-colors"
             >
               Next
 
