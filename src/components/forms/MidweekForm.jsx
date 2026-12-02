@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CheckCircle, ChevronDown } from "lucide-react";
+import { ArrowLeft, CheckCircle, ChevronDown, CalendarDays, Wallet, Users } from "lucide-react";
 import {
   collection,
   doc,
@@ -11,10 +11,7 @@ import { db } from "../../firebase/firebase";
 import FormField from "./FormField";
 
 const createMonthKey = (dateString) => {
-  const date = new Date(dateString);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  return `${year}-${month}`;
+  return dateString.slice(0, 7);
 };
 
 const normalizeWallet = (id, data) => ({
@@ -30,7 +27,6 @@ export default function MidweekForm({ onBack }) {
 
   const [formData, setFormData] = useState({
     date: new Date().toISOString().split("T")[0],
-    serviceDay: "Wednesday",
     offering: "",
     numberChildren: "",
     numberAdults: "",
@@ -39,6 +35,12 @@ export default function MidweekForm({ onBack }) {
 
   const [isLoading, setIsLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+
+  const serviceDay = formData.date
+    ? new Date(`${formData.date}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" })
+    : "";
+  const offeringAmount = parseFloat(formData.offering) || 0;
 
   useEffect(() => {
     const unsubscribe = onSnapshot(
@@ -73,17 +75,23 @@ export default function MidweekForm({ onBack }) {
   const handleInputChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
+    if (errorMsg) setErrorMsg("");
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setIsLoading(true);
     setSuccessMsg("");
+    setErrorMsg("");
 
     try {
       const numberChildren = parseInt(formData.numberChildren, 10) || 0;
       const numberAdults = parseInt(formData.numberAdults, 10) || 0;
       const offeringAmount = parseFloat(formData.offering) || 0;
+
+      if (!serviceDay || serviceDay === "Invalid Date") {
+        throw new Error("Please select a valid service or event date");
+      }
 
       if (!selectedWallet) {
         throw new Error("Selected wallet does not exist");
@@ -114,11 +122,12 @@ export default function MidweekForm({ onBack }) {
 
         const serviceData = {
           date: formData.date,
-          serviceDay: formData.serviceDay,
+          serviceDay: serviceDay,
           offering: offeringAmount,
           numberChildren,
           numberAdults,
           totalAttendance,
+          // Keep legacy identifiers for existing reports and budget mappings.
           serviceType: "midweek",
           type: "mid-week-service",
           sourceWalletId: selectedWallet.id,
@@ -137,7 +146,7 @@ export default function MidweekForm({ onBack }) {
           sourceCollection: "service-records",
           sourceRecordId: serviceRecordRef.id,
           serviceType: "midweek",
-          serviceDay: formData.serviceDay,
+          serviceDay: serviceDay,
           timestamp: serverTimestamp(),
         };
 
@@ -151,11 +160,10 @@ export default function MidweekForm({ onBack }) {
         });
       });
 
-      setSuccessMsg("Mid-week entry recorded successfully!");
+      setSuccessMsg("Service / event recorded successfully!");
       setFormData({
         date: new Date().toISOString().split("T")[0],
-        serviceDay: "Wednesday",
-        offering: "",
+            offering: "",
         numberChildren: "",
         numberAdults: "",
         sourceWalletId: "",
@@ -164,82 +172,69 @@ export default function MidweekForm({ onBack }) {
       setTimeout(() => onBack(), 1500);
     } catch (error) {
       console.error("Error saving data:", error);
+      setErrorMsg(error?.message || "Failed to save entry");
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center px-4">
-      <div className="w-full max-w-2xl mb-4">
+    <div className="w-full flex flex-col items-center px-2 py-4 sm:px-4 sm:py-6 animate-page-enter">
+      <div className="w-full max-w-3xl mb-4">
         <button
           onClick={onBack}
           className="inline-flex items-center gap-1.5 text-primary hover:text-primary/80 font-semibold text-sm transition-colors"
         >
-          <ArrowLeft size={15} /> Go Back
+          <ArrowLeft size={15} /> Back to entries
         </button>
       </div>
 
-      <div className="w-full max-w-2xl bg-card rounded-xl p-8 border border-border shadow-sm">
-        <h2 className="text-3xl font-bold text-foreground mb-1">
-          Mid-Week Service Entry
+      <div className="w-full max-w-3xl surface-card p-4 sm:p-8">
+        <div className="flex items-center justify-between gap-4 mb-6"><div><p className="eyebrow mb-2">Worship &amp; fellowship</p><h2 className="page-heading">
+          Service &amp; Event Entry
         </h2>
-        <p className="text-muted-foreground text-sm mb-8">
-          Record offerings, attendance, and source
-        </p>
+        <p className="page-description mt-2">
+          Record offerings and attendance for other church services and events.
+        </p></div><span className="icon-container bg-[#E8E5F2] text-[#6F6295] dark:bg-[#393349] dark:text-[#C2B4E5] shrink-0"><CalendarDays size={24} /></span></div>
 
         <form onSubmit={handleSubmit} className="space-y-8">
+          <div className="space-y-4"><h3 className="section-heading flex items-center gap-3"><span className="icon-container bg-[#E8E5F2] text-[#6F6295] dark:bg-[#393349] dark:text-[#C2B4E5]"><CalendarDays size={20} /></span>Service &amp; event details</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormField
-            label="Date"
+            label="Service / Event Date"
             type="date"
             name="date"
             value={formData.date}
             onChange={handleInputChange}
             required
           />
+          <div className="space-y-1.5"><p className="text-sm font-medium">Day of the week</p><div className="flex h-11 items-center gap-2 rounded-lg bg-secondary px-4 text-sm font-semibold text-secondary-foreground"><CalendarDays size={16} />{serviceDay || "Select a date"}</div><p className="text-xs text-muted-foreground">Automatically determined from the date.</p></div>
+          </div></div>
 
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium text-foreground">Service Day</label>
-            <div className="relative">
-              <select
-                name="serviceDay"
-                value={formData.serviceDay}
-                onChange={handleInputChange}
-                className="w-full h-11 px-4 pr-10 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary appearance-none"
-              >
-                <option value="Wednesday">Wednesday</option>
-                <option value="Friday">Friday</option>
-              </select>
-              <ChevronDown
-                size={16}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
-              />
-            </div>
-          </div>
-
-          <div>
-            <h3 className="text-base font-semibold text-foreground mb-4 pb-2 border-b border-border">
-              Financial Information
+          <div className="border-t border-border pt-6">
+            <h3 className="section-heading flex items-center gap-3 mb-4"><span className="icon-container bg-success-soft text-success"><Wallet size={20} /></span>
+              Financial information
             </h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField
-                label="Offering"
+                label="Offering (GHS)"
                 type="number"
                 name="offering"
                 value={formData.offering}
                 onChange={handleInputChange}
                 placeholder="0.00"
+                step="0.01"
               />
-
               <div className="space-y-1.5">
-                <label className="text-sm font-medium text-foreground">Source</label>
+                <label htmlFor="event-wallet" className="text-sm font-medium text-foreground">Destination Wallet</label>
                 <div className="relative">
                   <select
+                    id="event-wallet"
                     name="sourceWalletId"
                     value={formData.sourceWalletId}
                     onChange={handleInputChange}
-                    disabled={isLoading || loadingWallets || walletList.length === 0}
-                    className="w-full h-11 px-4 pr-10 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary appearance-none"
+                    disabled={isLoading || !!successMsg || loadingWallets || walletList.length === 0}
+                    className="w-full h-11 px-4 pr-10 border border-input rounded-lg bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary appearance-none text-sm transition-colors disabled:opacity-50"
                     required
                   >
                     <option value="">
@@ -247,7 +242,7 @@ export default function MidweekForm({ onBack }) {
                         ? "Loading wallets..."
                         : walletList.length === 0
                         ? "No wallets available"
-                        : "Select source"}
+                        : "Select destination wallet"}
                     </option>
                     {walletList.map((wallet) => (
                       <option key={wallet.id} value={wallet.id}>
@@ -261,14 +256,20 @@ export default function MidweekForm({ onBack }) {
                   />
                 </div>
               </div>
-            </div>
+
+              </div>
+              <div className="balance-card mt-4 p-5 sm:p-6" aria-live="polite">
+                <div className="flex items-center justify-between gap-3"><p className="text-xs font-semibold uppercase tracking-wider text-white/80">Total offering</p><Wallet size={20} /></div>
+                <p className="financial-value text-2xl sm:text-3xl mt-2 break-words">GHS {offeringAmount.toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                <p className="text-sm text-white/80 mt-2">{selectedWallet ? `Funds will be added to ${selectedWallet.name} when saved.` : "Select a destination wallet to allocate these funds."}</p>
+              </div>
           </div>
 
-          <div>
-            <h3 className="text-base font-semibold text-foreground mb-4 pb-2 border-b border-border">
+          <div className="border-t border-border pt-6">
+            <h3 className="section-heading flex items-center gap-3 mb-4"><span className="icon-container bg-[#E8E5F2] text-[#6F6295] dark:bg-[#393349] dark:text-[#C2B4E5]"><Users size={20} /></span>
               Attendance
             </h3>
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField
                 label="Number of Children"
                 type="number"
@@ -283,24 +284,28 @@ export default function MidweekForm({ onBack }) {
                 value={formData.numberAdults}
                 onChange={handleInputChange}
               />
-              <FormField
-                label="Total Attendance"
-                type="number"
-                name="totalAttendance"
-                value={totalAttendance}
-                readOnly
-              />
+              <div className="sm:col-span-2 flex items-center gap-3 rounded-xl bg-secondary p-4 text-secondary-foreground" aria-live="polite">
+                <span className="icon-container bg-accent text-primary shrink-0"><Users size={22} /></span>
+                <div className="flex-1"><p className="text-xs font-semibold uppercase tracking-wide">Total attendance</p><p className="text-xs text-muted-foreground mt-1">Children and adults combined</p></div>
+                <p className="financial-value text-2xl sm:text-3xl">{totalAttendance.toLocaleString("en-GH")}</p>
+              </div>
             </div>
           </div>
 
+          {errorMsg && (
+            <div role="alert" className="p-4 bg-destructive-soft border border-destructive/20 rounded-lg text-destructive text-sm font-medium">
+              {errorMsg}
+            </div>
+          )}
+
           {successMsg && (
-            <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 text-sm font-medium">
+            <div role="status" className="flex items-center gap-3 p-4 bg-success-soft border border-success/20 rounded-lg text-success text-sm font-medium">
               <CheckCircle size={18} className="flex-shrink-0" />
               {successMsg}
             </div>
           )}
 
-          <div className="flex gap-3 pt-2">
+          <div className="flex flex-col-reverse sm:flex-row gap-3 border-t border-border pt-6">
             <button
               type="button"
               onClick={onBack}
@@ -310,8 +315,8 @@ export default function MidweekForm({ onBack }) {
             </button>
             <button
               type="submit"
-              disabled={isLoading || loadingWallets || walletList.length === 0}
-              className="flex-1 px-4 py-3 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+              disabled={isLoading || !!successMsg || loadingWallets || walletList.length === 0}
+              className="flex-[2] px-4 py-3 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
             >
               {isLoading ? "Saving..." : "Save Entry"}
             </button>
