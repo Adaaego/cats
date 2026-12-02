@@ -1,131 +1,654 @@
-
-@import "tailwindcss";
+@import 'tailwindcss';
 @import 'tw-animate-css';
-
+@import '@fontsource-variable/plus-jakarta-sans';
 
 @custom-variant dark (&:is(.dark *));
 
-body {
-  font-family: "Roboto", sans-serif;
-}
+
+/* ========================================
+   LIGHT THEME
+======================================== */
 
 :root {
-  --background: oklch(0.99 0.001 0);
-  --foreground: oklch(0.2 0.01 240);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.2 0.01 240);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.2 0.01 240);
-  --primary: oklch(0.35 0.12 243);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.68 0.15 60);
-  --secondary-foreground: oklch(0.2 0.01 240);
-  --muted: oklch(0.92 0.01 240);
-  --muted-foreground: oklch(0.5 0.02 240);
-  --accent: oklch(0.55 0.08 160);
-  --accent-foreground: oklch(0.99 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.577 0.245 27.325);
-  --border: oklch(0.93 0.01 240);
-  --input: oklch(0.95 0.01 240);
-  --ring: oklch(0.35 0.12 243);
-  --chart-1: oklch(0.68 0.15 60);
-  --chart-2: oklch(0.35 0.12 243);
-  --chart-3: oklch(0.55 0.08 160);
-  --chart-4: oklch(0.45 0.1 40);
-  --chart-5: oklch(0.6 0.1 200);
-  --radius: 0.5rem;
-  --sidebar: oklch(0.35 0.12 243);
-  --sidebar-foreground: oklch(0.99 0 0);
-  --sidebar-primary: oklch(0.68 0.15 60);
-  --sidebar-primary-foreground: oklch(0.2 0.01 240);
-  --sidebar-accent: oklch(0.55 0.08 160);
-  --sidebar-accent-foreground: oklch(0.99 0 0);
-  --sidebar-border: oklch(0.4 0.1 243);
-  --sidebar-ring: oklch(0.68 0.15 60);
+  color-scheme: light;
+
+  /* Brand colours */
+
+  --brand-deep: #123C42;
+  --brand-primary: #217A80;
+  --brand-soft: #C9DFDA;
+  --brand-sand: #F5F1E8;
+
+  /* Application surfaces */
+
+  --background: #F5F1E8;
+  --foreground: #233538;
+
+  --card: #FFFDF9;
+  --card-foreground: #233538;
+
+  --popover: #FFFDF9;
+  --popover-foreground: #233538;
+
+  /* Primary actions */
+
+  --primary: #217A80;
+  --primary-foreground: #FFFFFF;
+
+  /* Secondary actions */
+
+  --secondary: #E3EEEB;
+  --secondary-foreground: #123C42;
+
+  /* Muted elements */
+
+  --muted: #EDEAE2;
+  --muted-foreground: #596B68;
+
+  /* Selected and highlighted elements */
+
+  --accent: #DCEBE7;
+  --accent-foreground: #123C42;
+
+  /* Financial and semantic colours */
+
+  --success: #287A53;
+  --success-foreground: #FFFFFF;
+  --success-soft: #E3F0E7;
+
+  --destructive: #B94B4B;
+  --destructive-foreground: #FFFFFF;
+  --destructive-soft: #F7E5E2;
+
+  --warning: #946A25;
+  --warning-foreground: #FFFFFF;
+  --warning-soft: #F5EBD5;
+
+  --info: #4676A1;
+  --info-foreground: #FFFFFF;
+  --info-soft: #E4EDF5;
+
+  /* Borders and form controls */
+
+  --border: #E0DDD4;
+  --input: #D5DCD6;
+  --ring: #217A80;
+
+  /* Financial chart colours */
+
+  --chart-1: #217A80;
+  --chart-2: #B68A3C;
+  --chart-3: #568C72;
+  --chart-4: #6F729F;
+  --chart-5: #C47B65;
+
+  /* Border radius */
+
+  --radius: 0.75rem;
+
+  /* Sidebar */
+
+  --sidebar: #123C42;
+  --sidebar-foreground: #E4EFED;
+
+  --sidebar-primary: #C9DFDA;
+  --sidebar-primary-foreground: #123C42;
+
+  --sidebar-accent: #24535A;
+  --sidebar-accent-foreground: #FFFFFF;
+
+  --sidebar-border: #2D555B;
+  --sidebar-ring: #8EBBB7;
+
+  --sidebar-muted: #A8C5C4;
+
+  /* Shadows */
+
+  --shadow-card:
+    0 1px 2px rgb(18 60 66 / 0.03),
+    0 3px 8px rgb(18 60 66 / 0.03);
+
+  --shadow-card-hover:
+    0 4px 12px rgb(18 60 66 / 0.06),
+    0 12px 24px rgb(18 60 66 / 0.05);
+
+  --shadow-dropdown:
+    0 8px 24px rgb(18 60 66 / 0.12);
 }
+
+
+/* ========================================
+   DARK THEME
+======================================== */
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.145 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.145 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.985 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.396 0.141 25.723);
-  --destructive-foreground: oklch(0.637 0.237 25.331);
-  --border: oklch(0.269 0 0);
-  --input: oklch(0.269 0 0);
-  --ring: oklch(0.439 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(0.269 0 0);
-  --sidebar-ring: oklch(0.439 0 0);
+  color-scheme: dark;
+
+  /* Brand colours */
+
+  --brand-deep: #123C42;
+  --brand-primary: #69B7B8;
+  --brand-soft: #294C4B;
+  --brand-sand: #142326;
+
+  /* Application surfaces */
+
+  --background: #142326;
+  --foreground: #E5EFED;
+
+  --card: #1B2E32;
+  --card-foreground: #E5EFED;
+
+  --popover: #203438;
+  --popover-foreground: #E5EFED;
+
+  /* Primary actions */
+
+  --primary: #69B7B8;
+  --primary-foreground: #102C30;
+
+  /* Secondary actions */
+
+  --secondary: #294347;
+  --secondary-foreground: #DCEBE7;
+
+  /* Muted elements */
+
+  --muted: #25383B;
+  --muted-foreground: #A7BAB7;
+
+  /* Selected and highlighted elements */
+
+  --accent: #2D4D50;
+  --accent-foreground: #E0EFEB;
+
+  /* Financial and semantic colours */
+
+  --success: #78C99D;
+  --success-foreground: #123D29;
+  --success-soft: #203D30;
+
+  --destructive: #EF9292;
+  --destructive-foreground: #461C1C;
+  --destructive-soft: #42292B;
+
+  --warning: #E1BB70;
+  --warning-foreground: #392A12;
+  --warning-soft: #423824;
+
+  --info: #8BB9DF;
+  --info-foreground: #17364C;
+  --info-soft: #263E50;
+
+  /* Borders and form controls */
+
+  --border: #304549;
+  --input: #3B5155;
+  --ring: #69B7B8;
+
+  /* Financial chart colours */
+
+  --chart-1: #69B7B8;
+  --chart-2: #D4AD63;
+  --chart-3: #80B99A;
+  --chart-4: #A29DCE;
+  --chart-5: #DB9983;
+
+  /* Sidebar */
+
+  --sidebar: #10292D;
+  --sidebar-foreground: #DCEBE7;
+
+  --sidebar-primary: #69B7B8;
+  --sidebar-primary-foreground: #102C30;
+
+  --sidebar-accent: #234348;
+  --sidebar-accent-foreground: #FFFFFF;
+
+  --sidebar-border: #294449;
+  --sidebar-ring: #69B7B8;
+
+  --sidebar-muted: #9BB7B5;
+
+  /* Shadows */
+
+  --shadow-card:
+    0 2px 6px rgb(0 0 0 / 0.12);
+
+  --shadow-card-hover:
+    0 6px 20px rgb(0 0 0 / 0.2);
+
+  --shadow-dropdown:
+    0 8px 24px rgb(0 0 0 / 0.3);
 }
 
+
+/* ========================================
+   TAILWIND THEME MAPPING
+======================================== */
+
 @theme inline {
-  --font-sans: 'Geist', 'Geist Fallback';
-  --font-mono: 'Geist Mono', 'Geist Mono Fallback';
+  /* Typography */
+
+  --font-sans:
+    'Plus Jakarta Sans Variable',
+    'Plus Jakarta Sans',
+    sans-serif;
+
+  --font-mono:
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    monospace;
+
+  /* Brand colours */
+
+  --color-brand-deep: var(--brand-deep);
+  --color-brand-primary: var(--brand-primary);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-sand: var(--brand-sand);
+
+  /* Application colours */
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
+
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
+
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
+
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+
+  /* Semantic colours */
+
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-soft: var(--success-soft);
+
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-soft: var(--destructive-soft);
+
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-soft: var(--warning-soft);
+
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-soft: var(--info-soft);
+
+  /* Borders and inputs */
+
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+
+  /* Chart colours */
+
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+
+  /* Border radius */
+
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+
+  /* Sidebar colours */
+
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
+
   --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary-foreground:
+    var(--sidebar-primary-foreground);
+
   --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent-foreground:
+    var(--sidebar-accent-foreground);
+
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-muted: var(--sidebar-muted);
 }
+
+
+/* ========================================
+   GLOBAL BASE STYLES
+======================================== */
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans;
+
+    margin: 0;
+    min-width: 320px;
+    min-height: 100dvh;
+
+    font-optical-sizing: auto;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    letter-spacing: -0.025em;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  ::selection {
+    background: var(--brand-soft);
+    color: var(--brand-deep);
+  }
+}
+
+
+/* ========================================
+   REUSABLE LAYOUT UTILITIES
+======================================== */
+
+@utility page-container {
+  width: 100%;
+  padding: 1rem;
+
+  @media (width >= 640px) {
+    padding: 1.5rem;
+  }
+
+  @media (width >= 1024px) {
+    padding: 2rem;
+  }
+}
+
+@utility page-heading {
+  font-size: clamp(1.5rem, 2vw, 1.875rem);
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.035em;
+}
+
+@utility page-description {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
+
+@utility section-heading {
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+@utility eyebrow {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+
+/* ========================================
+   CARD UTILITIES
+======================================== */
+
+@utility surface-card {
+  background: var(--card);
+  color: var(--card-foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
+}
+
+@utility interactive-card {
+  transition:
+    transform 220ms ease,
+    border-color 220ms ease,
+    box-shadow 220ms ease;
+
+  @media (hover: hover) {
+    &:hover {
+      transform: translateY(-3px);
+      border-color: var(--primary);
+      box-shadow: var(--shadow-card-hover);
+    }
+  }
+
+  &:active {
+    transform: translateY(0) scale(0.99);
+  }
+}
+
+@utility balance-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+
+  background: linear-gradient(
+    120deg,
+    #123C42 0%,
+    #217A80 100%
+  );
+
+  color: #FFFFFF;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
+
+  &::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    top: -100px;
+    right: -60px;
+    width: 280px;
+    height: 280px;
+    border: 1px solid rgb(255 255 255 / 0.1);
+    border-radius: 50%;
+    background: rgb(255 255 255 / 0.04);
+    pointer-events: none;
+  }
+
+  &::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    top: -50px;
+    right: 60px;
+    width: 240px;
+    height: 240px;
+    border: 1px solid rgb(255 255 255 / 0.08);
+    border-radius: 50%;
+    pointer-events: none;
+  }
+}
+
+
+/* ========================================
+   FINANCIAL TYPOGRAPHY
+======================================== */
+
+@utility financial-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@utility income-value {
+  color: var(--success);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+@utility expense-value {
+  color: var(--destructive);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+
+/* ========================================
+   ICON UTILITIES
+======================================== */
+
+@utility icon-container {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+
+  width: 2.75rem;
+  height: 2.75rem;
+
+  border-radius: 0.75rem;
+  background: var(--secondary);
+  color: var(--primary);
+}
+
+
+/* ========================================
+   SCROLLBAR STYLING
+======================================== */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--input) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--input);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted-foreground);
+}
+
+
+/* ========================================
+   ANIMATIONS
+======================================== */
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fade-enter {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@utility animate-page-enter {
+  animation: page-enter 350ms
+    cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@utility animate-fade-enter {
+  animation: fade-enter 250ms ease both;
+}
+
+@utility animate-card-enter {
+  animation: card-enter 450ms
+    cubic-bezier(0.22, 1, 0.36, 1) both;
+
+  animation-delay: var(--delay, 0ms);
+}
+
+
+/* ========================================
+   REDUCED MOTION ACCESSIBILITY
+======================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
   }
 }
