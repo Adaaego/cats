@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, ArrowDownLeft, TrendingUp, Wallet, CheckCircle } from "lucide-react";
 import {
   collection,
   doc,
@@ -240,174 +241,176 @@ const IncomeForm = ({ onBack }) => {
   };
 
   return (
-    <div className="w-full flex justify-center px-4 py-6">
-      <div className="w-full max-w-3xl space-y-8">
-        <div>
-          <button
-            onClick={onBack}
-            className="text-sm font-semibold text-primary hover:text-primary/80 transition-colors mb-4"
-          >
-            ← Back to Entries
-          </button>
-          <h2 className="text-3xl font-bold text-foreground">
-            Record Income Entry
-          </h2>
-          <p className="text-muted-foreground mt-2">
-            Record church income by category, type, and source
-          </p>
-        </div>
-
-        {successMsg && (
-          <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-lg">
-            <p className="text-emerald-800 font-semibold text-sm">
-              {successMsg}
-            </p>
-          </div>
-        )}
-
-        {errorMsg && (
-          <div className="p-4 bg-red-50 border border-red-200 rounded-lg">
-            <p className="text-red-800 font-semibold text-sm">{errorMsg}</p>
-          </div>
-        )}
-
-        <form
-          onSubmit={handleSubmit}
-          className="bg-card rounded-xl border border-border p-8 space-y-6 shadow-sm"
+    <div className="w-full flex justify-center animate-page-enter">
+      <div className="w-full max-w-3xl">
+        <button
+          type="button"
+          onClick={onBack}
+          className="mb-5 text-primary hover:text-primary/80 font-semibold text-sm flex items-center gap-2"
         >
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <FormField
-              label="Date"
-              type="date"
-              name="date"
-              value={formData.date}
-              onChange={handleInputChange}
-              required
-              disabled={isLoading}
-            />
+          <ArrowLeft size={15} />
+          Back to entries
+        </button>
 
-            <div className="space-y-2">
-              <label className="block text-sm font-semibold text-foreground">
-                Income Category
-              </label>
-              <select
-                name="itemCategory"
-                value={formData.itemCategory}
+        <div className="flex items-center justify-between gap-4 mb-6">
+          <div><p className="eyebrow text-primary mb-2">Parish finances</p>
+          <h2 className="page-heading">Record Income Entry</h2>
+          <p className="page-description mt-2">Record and allocate church income.</p></div>
+          <div className="icon-container bg-success-soft text-success shrink-0"><TrendingUp size={24} /></div>
+        </div>
+        <div className="surface-card p-5 sm:p-8">
+
+          {successMsg && (
+            <div role="status" className="flex items-center gap-3 p-4 mb-6 bg-success-soft border border-success/20 rounded-xl text-success text-sm font-medium">
+              <CheckCircle size={18} className="flex-shrink-0" />
+              {successMsg}
+            </div>
+          )}
+
+          {errorMsg && (
+            <div role="alert" className="p-4 mb-6 bg-destructive-soft border border-destructive/20 rounded-xl">
+              <p className="text-destructive font-semibold text-sm">{errorMsg}</p>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-6">
+            <div className="flex items-center gap-3"><div className="icon-container bg-success-soft text-success"><TrendingUp size={20} /></div><div><h3 className="section-heading">Income details</h3><p className="text-xs text-muted-foreground">Provide the transaction information.</p></div></div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <FormField
+                label="Date"
+                type="date"
+                name="date"
+                value={formData.date}
                 onChange={handleInputChange}
+                required
                 disabled={isLoading}
-                className="w-full h-11 px-4 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent transition-all text-sm"
-                required
-              >
-                <option value="">Select income category</option>
-                {incomeCategories.map((category) => (
-                  <option key={category} value={category}>
-                    {category}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+              />
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="space-y-2">
-              <label className="block text-sm font-semibold text-foreground">
-                Income Type
-              </label>
-              <select
-                name="incomeType"
-                value={formData.incomeType}
-                onChange={handleInputChange}
-                disabled={isLoading || !formData.itemCategory}
-                className="w-full h-11 px-4 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent transition-all text-sm"
-                required
-              >
-                <option value="">Select income type</option>
-                {incomeTypes.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
+              <div className="space-y-2">
+                <label htmlFor="income-itemCategory" className="block text-sm font-semibold text-foreground">
+                  Income Category
+                </label>
+                <select
+                  id="income-itemCategory"
+                  name="itemCategory"
+                  value={formData.itemCategory}
+                  onChange={handleInputChange}
+                  disabled={isLoading}
+                  className="w-full h-11 px-4 border border-border rounded-xl bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors text-sm disabled:opacity-60 disabled:cursor-not-allowed"
+                  required
+                >
+                  <option value="">Select income category</option>
+                  {incomeCategories.map((category) => (
+                    <option key={category} value={category}>
+                      {category}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            <FormField
-              label="Amount"
-              type="number"
-              name="amount"
-              value={formData.amount}
-              onChange={handleInputChange}
-              placeholder="Enter amount"
-              step="0.01"
-              required
-              disabled={isLoading}
-            />
-          </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="space-y-2">
+                <label htmlFor="income-incomeType" className="block text-sm font-semibold text-foreground">
+                  Income Type
+                </label>
+                <select
+                  id="income-incomeType"
+                  name="incomeType"
+                  value={formData.incomeType}
+                  onChange={handleInputChange}
+                  disabled={isLoading || !formData.itemCategory}
+                  className="w-full h-11 px-4 border border-border rounded-xl bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors text-sm disabled:opacity-60 disabled:cursor-not-allowed"
+                  required
+                >
+                  <option value="">Select income type</option>
+                  {incomeTypes.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="space-y-2">
-              <label className="block text-sm font-semibold text-foreground">
-                Source
-              </label>
-              <select
-                name="sourceWalletId"
-                value={formData.sourceWalletId}
+              <FormField
+                label="Amount (GHS)"
+                type="number"
+                name="amount"
+                value={formData.amount}
                 onChange={handleInputChange}
+                placeholder="0.00"
+                step="0.01"
+                required
+                disabled={isLoading}
+              />
+            </div>
+
+            <div className="flex items-center gap-3 border-t border-border pt-6"><div className="icon-container"><Wallet size={20} /></div><div><h3 className="section-heading">Wallet &amp; approval</h3><p className="text-xs text-muted-foreground">Allocate the income and record the approving authority.</p></div></div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="space-y-2">
+                <label htmlFor="income-sourceWalletId" className="block text-sm font-semibold text-foreground">
+                  Destination Wallet
+                </label>
+                <select
+                  id="income-sourceWalletId"
+                  name="sourceWalletId"
+                  value={formData.sourceWalletId}
+                  onChange={handleInputChange}
+                  disabled={isLoading || loadingWallets || walletList.length === 0}
+                  className="w-full h-11 px-4 border border-border rounded-xl bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors text-sm disabled:opacity-60 disabled:cursor-not-allowed"
+                  required
+                >
+                  <option value="">
+                    {loadingWallets
+                      ? "Loading wallets..."
+                      : walletList.length === 0
+                      ? "No wallets available"
+                      : "Select destination wallet"}
+                  </option>
+                  {walletList.map((wallet) => (
+                    <option key={wallet.id} value={wallet.id}>
+                      {wallet.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <FormField
+                label="Approved By"
+                type="text"
+                name="approvedBy"
+                value={formData.approvedBy}
+                onChange={handleInputChange}
+                placeholder="Enter approver name or committee"
+                required
+                disabled={isLoading}
+              />
+            </div>
+
+            <div className="rounded-xl border border-success/15 bg-success-soft p-4" aria-live="polite">
+              <div className="flex items-center gap-2 text-success"><ArrowDownLeft size={18} /><span className="text-xs font-semibold uppercase tracking-wide">Income amount</span></div>
+              <p className="financial-value text-2xl text-success mt-2">+GHS {(Number.isFinite(Number(formData.amount)) ? Number(formData.amount) : 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+              <p className="text-xs text-muted-foreground mt-2">{selectedWallet ? `This amount will be added to ${selectedWallet.name} when saved.` : "Select a destination wallet to allocate this income."}</p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3 pt-5 border-t border-border">
+              <button
+                type="button"
+                onClick={onBack}
+                disabled={isLoading}
+                className="flex-1 px-4 py-3 border border-border rounded-xl text-foreground hover:bg-muted transition-colors font-semibold text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
                 disabled={isLoading || loadingWallets || walletList.length === 0}
-                className="w-full h-11 px-4 border border-border rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent transition-all text-sm"
-                required
+                className="flex-[2] px-4 py-3 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
               >
-                <option value="">
-                  {loadingWallets
-                    ? "Loading wallets..."
-                    : walletList.length === 0
-                    ? "No wallets available"
-                    : "Select source"}
-                </option>
-                {walletList.map((wallet) => (
-                  <option key={wallet.id} value={wallet.id}>
-                    {wallet.name}
-                  </option>
-                ))}
-              </select>
+                {isLoading ? "Recording..." : "Record Income"}
+              </button>
             </div>
-
-            <FormField
-              label="Approved By"
-              type="text"
-              name="approvedBy"
-              value={formData.approvedBy}
-              onChange={handleInputChange}
-              placeholder="Enter approver name or committee"
-              required
-              disabled={isLoading}
-            />
-          </div>
-
-          <div className="flex gap-4 pt-6">
-            <button
-              type="submit"
-              disabled={isLoading || loadingWallets || walletList.length === 0}
-              className="flex-1 px-6 py-3 text-white rounded-lg font-semibold transition-colors disabled:opacity-50"
-              style={{ backgroundColor: "#1C5181" }}
-              onMouseEnter={(e) => {
-                if (!isLoading) e.currentTarget.style.backgroundColor = "#17456d";
-              }}
-              onMouseLeave={(e) => {
-                if (!isLoading) e.currentTarget.style.backgroundColor = "#1C5181";
-              }}
-            >
-              {isLoading ? "Recording..." : "Record Income"}
-            </button>
-            <button
-              type="button"
-              onClick={onBack}
-              disabled={isLoading}
-              className="flex-1 px-6 py-3 bg-muted text-foreground hover:bg-muted/80 rounded-lg font-semibold transition-colors"
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
+          </form>
+        </div>
       </div>
     </div>
   );
