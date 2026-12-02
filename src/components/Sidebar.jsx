@@ -12,36 +12,87 @@ import {
   PiggyBank,
   ChevronLeft,
   ChevronRight,
+  ArrowLeftRight,
 } from "lucide-react";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+
+import {
+  AnimatePresence,
+  motion,
+  useReducedMotion,
+} from "motion/react";
+
 import { doSignOut } from "../firebase/authMethods";
 
-export default function Sidebar({ activeTab, onTabChange }) {
+// Sidebar navigation items
+
+const tabs = [
+  {
+    id: "entries",
+    label: "New Entries",
+    Icon: FilePen,
+    badge: 3,
+  },
+  {
+    id: "balances",
+    label: "Wallets & Balances",
+    Icon: Wallet,
+  },
+  {
+    id: "records",
+    label: "Records",
+    Icon: FileText,
+  },
+  {
+    id: "income-expense",
+    label: "Income & Expense",
+    Icon: ArrowLeftRight,
+  },
+  {
+    id: "budget-management",
+    label: "Budget Management",
+    Icon: PiggyBank,
+  },
+  {
+    id: "monthly-reports",
+    label: "Financial Reports",
+    Icon: BarChart3,
+  },
+  {
+    id: "members",
+    label: "Members",
+    Icon: Users,
+  },
+  {
+    id: "attendance",
+    label: "Attendance",
+    Icon: CalendarCheck,
+  },
+];
+
+// Shared animation configuration
+
+const easing = [0.22, 1, 0.36, 1];
+
+export default function Sidebar({
+  activeTab,
+  onTabChange,
+}) {
   const navigate = useNavigate();
+  const reduceMotion = useReducedMotion();
 
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] =
+    useState(false);
 
-  const tabs = [
-    { id: "entries", label: "New Entries", Icon: FilePen, badge: 3 },
-    { id: "balances", label: "Wallets & Balances", Icon: Wallet },
-    { id: "records", label: "Records", Icon: FileText },
-    { id: "income-expense", label: "Income & Expense", Icon: Wallet },
-    {
-      id: "budget-management",
-      label: "Budget Management",
-      Icon: PiggyBank,
-    },
-    {
-      id: "monthly-reports",
-      label: "Financial Reports",
-      Icon: BarChart3,
-    },
-    { id: "members", label: "Members", Icon: Users },
-    { id: "attendance", label: "Attendance", Icon: CalendarCheck },
-  ];
+  const transition = {
+    duration: reduceMotion ? 0 : 0.35,
+    ease: easing,
+  };
+
+  // Sign out
 
   const handleSignOut = async () => {
     try {
@@ -52,6 +103,8 @@ export default function Sidebar({ activeTab, onTabChange }) {
     }
   };
 
+  // Navigation
+
   const handleTabChange = (id) => {
     if (activeTab !== id) {
       onTabChange(id);
@@ -60,124 +113,267 @@ export default function Sidebar({ activeTab, onTabChange }) {
     setMobileOpen(false);
   };
 
+  // Close mobile navigation using Escape
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setMobileOpen(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      window.removeEventListener(
+        "keydown",
+        handleKeyDown
+      );
+    };
+  }, [mobileOpen]);
+
+  // Close mobile navigation when switching to desktop
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia(
+      "(min-width: 1024px)"
+    );
+
+    const handleResize = (event) => {
+      if (event.matches) {
+        setMobileOpen(false);
+      }
+    };
+
+    mediaQuery.addEventListener("change", handleResize);
+
+    return () => {
+      mediaQuery.removeEventListener(
+        "change",
+        handleResize
+      );
+    };
+  }, []);
+
+  // Shared sidebar content
+
   const renderSidebarContent = (isMobile = false) => {
     const collapsed = !isMobile && sidebarCollapsed;
 
     return (
       <>
-        <div
-          className={`flex items-center border-b border-[#E5E5E5] ${
-            collapsed
-              ? "justify-center px-3 py-5"
-              : "justify-between px-5 py-5"
-          }`}
-        >
-          <div
-            className={`flex items-center ${
-              collapsed ? "justify-center" : "gap-3"
-            }`}
+        {/* Parish branding */}
+
+        <div className="relative flex h-20 shrink-0 items-center gap-3 border-b border-sidebar-border px-4">
+
+          <ParishLogo />
+
+          <motion.div
+            initial={false}
+            animate={{
+              opacity: collapsed ? 0 : 1,
+              width: collapsed ? 0 : "auto",
+              x: collapsed && !reduceMotion ? -8 : 0,
+            }}
+            transition={{
+              duration: reduceMotion ? 0 : 0.2,
+              ease: easing,
+            }}
+            className="min-w-0 overflow-hidden whitespace-nowrap"
+            aria-hidden={collapsed}
           >
-            <div className="w-9 h-9 rounded-lg bg-black flex items-center justify-center flex-shrink-0">
-              <Church size={18} strokeWidth={1.8} color="white" />
-            </div>
+            <h1 className="text-sm font-bold tracking-tight text-sidebar-foreground">
+              St. Monica
+            </h1>
 
-            {!collapsed && (
-              <div>
-                <h1 className="text-[14px] font-semibold text-black leading-tight">
-                  St. Monica
-                </h1>
-
-                <p className="text-[11px] text-[#8A8A8A] mt-0.5">
-                  Baatsona Parish
-                </p>
-              </div>
-            )}
-          </div>
+            <p className="mt-1 text-[11px] text-sidebar-muted">
+              Baatsona Parish
+            </p>
+          </motion.div>
 
           {isMobile && (
             <button
+              type="button"
               onClick={() => setMobileOpen(false)}
-              className="w-8 h-8 flex items-center justify-center rounded-lg text-[#666666] hover:bg-[#F1F1F1] hover:text-black transition-colors"
+              aria-label="Close navigation"
+              className="ml-auto grid size-8 shrink-0 place-items-center rounded-lg text-sidebar-muted transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
             >
-              <X size={17} strokeWidth={1.8} />
+              <X size={18} strokeWidth={1.8} />
             </button>
           )}
         </div>
 
-        {!collapsed && (
-          <div className="px-5 pt-6 pb-2">
-            <p className="text-[10px] uppercase tracking-[0.12em] font-medium text-[#A3A3A3]">
-              Main Menu
-            </p>
-          </div>
-        )}
+        {/* Navigation section label */}
 
-        {collapsed && <div className="h-4" />}
+        <div className="flex h-12 shrink-0 items-end overflow-hidden px-5 pb-3">
+          <motion.p
+            initial={false}
+            animate={{
+              opacity: collapsed ? 0 : 1,
+            }}
+            transition={{
+              duration: reduceMotion ? 0 : 0.2,
+            }}
+            className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.14em] text-sidebar-muted"
+            aria-hidden={collapsed}
+          >
+            Main Menu
+          </motion.p>
+        </div>
 
-        <nav className="flex-1 px-3 space-y-1">
+        {/* Navigation items */}
+
+        <nav
+          aria-label={
+            isMobile
+              ? "Mobile navigation"
+              : "Main navigation"
+          }
+          className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overflow-x-hidden px-3 pb-4"
+        >
           {tabs.map(({ id, label, Icon, badge }) => {
             const isActive = activeTab === id;
 
             return (
               <button
                 key={id}
+                type="button"
                 onClick={() => handleTabChange(id)}
                 title={collapsed ? label : undefined}
-                className={`relative w-full flex items-center rounded-lg transition-colors duration-150 ${
-                  collapsed
-                    ? "justify-center px-2 py-2.5"
-                    : "gap-3 px-3 py-2.5"
-                } ${
+                aria-label={label}
+                aria-current={
+                  isActive ? "page" : undefined
+                }
+                className={`relative isolate flex h-11 w-full items-center gap-3 rounded-lg px-3 text-left transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring ${
                   isActive
-                    ? "bg-[#F1F1F1] text-black"
-                    : "text-[#666666] hover:bg-[#F7F7F7] hover:text-black"
+                    ? "text-sidebar-primary-foreground"
+                    : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                 }`}
               >
-                <Icon
-                  size={17}
-                  strokeWidth={1.8}
-                  className="flex-shrink-0"
-                />
+                {/* Animated active navigation background */}
 
-                {!collapsed && (
-                  <>
-                    <span className="text-[13px] font-medium whitespace-nowrap">
-                      {label}
-                    </span>
-
-                    {badge && (
-                      <span className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full bg-black text-white text-[10px] font-medium flex items-center justify-center">
-                        {badge}
-                      </span>
-                    )}
-                  </>
+                {isActive && (
+                  <motion.span
+                    layoutId={
+                      isMobile
+                        ? "mobile-active-tab"
+                        : "desktop-active-tab"
+                    }
+                    className="absolute inset-0 -z-10 rounded-lg bg-sidebar-primary"
+                    transition={
+                      reduceMotion
+                        ? { duration: 0 }
+                        : {
+                            type: "spring",
+                            stiffness: 380,
+                            damping: 32,
+                          }
+                    }
+                  />
                 )}
 
+                {/* Navigation icon */}
+
+                <Icon
+                  size={18}
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                  className={`shrink-0 transition-colors duration-200 ${
+                    isActive
+                      ? "text-sidebar-primary-foreground"
+                      : "text-sidebar-muted"
+                  }`}
+                />
+
+                {/* Navigation label and badge */}
+
+                <motion.div
+                  initial={false}
+                  animate={{
+                    opacity: collapsed ? 0 : 1,
+                    width: collapsed ? 0 : "auto",
+                  }}
+                  transition={{
+                    duration: reduceMotion ? 0 : 0.2,
+                    ease: easing,
+                  }}
+                  className={`flex min-w-0 items-center gap-2 overflow-hidden ${
+                    collapsed ? "flex-none" : "flex-1"
+                  }`}
+                  aria-hidden={collapsed}
+                >
+                  <span
+                    className={`whitespace-nowrap text-[12px] ${
+                      isActive
+                        ? "font-semibold"
+                        : "font-medium"
+                    }`}
+                  >
+                    {label}
+                  </span>
+
+                  {badge && (
+                    <span
+                      className={`ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[10px] font-semibold ${
+                        isActive
+                          ? "bg-sidebar-primary-foreground text-sidebar-primary"
+                          : "bg-white/15 text-white"
+                      }`}
+                    >
+                      {badge}
+                    </span>
+                  )}
+                </motion.div>
+
+                {/* Collapsed notification indicator */}
+
                 {collapsed && badge && (
-                  <span className="absolute top-[6px] right-[8px] w-2 h-2 rounded-full bg-black" />
+                  <span
+                    className={`absolute right-1.5 top-1.5 size-2 rounded-full ${
+                      isActive
+                        ? "bg-sidebar-primary-foreground"
+                        : "bg-sidebar-primary"
+                    }`}
+                  />
                 )}
               </button>
             );
           })}
         </nav>
 
-        <div className="px-3 py-4 border-t border-[#E5E5E5]">
+        {/* Sidebar footer */}
+
+        <div className="shrink-0 border-t border-sidebar-border px-3 py-4">
           <button
+            type="button"
             onClick={handleSignOut}
             title={collapsed ? "Sign Out" : undefined}
-            className={`w-full flex items-center rounded-lg text-[#666666] hover:bg-[#F7F7F7] hover:text-black transition-colors duration-150 ${
-              collapsed
-                ? "justify-center px-2 py-2.5"
-                : "gap-3 px-3 py-2.5"
-            }`}
+            aria-label="Sign Out"
+            className="flex h-11 w-full items-center gap-3 rounded-lg px-3 text-sidebar-muted transition-colors duration-200 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
           >
-            <LogOut size={17} strokeWidth={1.8} />
+            <LogOut
+              size={18}
+              strokeWidth={1.8}
+              className="shrink-0"
+              aria-hidden="true"
+            />
 
-            {!collapsed && (
-              <span className="text-[13px] font-medium">
-                Sign Out
-              </span>
-            )}
+            <motion.span
+              initial={false}
+              animate={{
+                opacity: collapsed ? 0 : 1,
+                width: collapsed ? 0 : "auto",
+              }}
+              transition={{
+                duration: reduceMotion ? 0 : 0.2,
+              }}
+              className="overflow-hidden whitespace-nowrap text-[13px] font-medium"
+              aria-hidden={collapsed}
+            >
+              Sign Out
+            </motion.span>
           </button>
         </div>
       </>
@@ -186,72 +382,168 @@ export default function Sidebar({ activeTab, onTabChange }) {
 
   return (
     <>
-      <aside
-        className={`hidden lg:flex ${
-          sidebarCollapsed ? "w-[72px]" : "w-[240px]"
-        } flex-col h-screen bg-white border-r border-[#E5E5E5] relative flex-shrink-0 transition-all duration-300`}
+      {/* Desktop sidebar */}
+
+      <motion.aside
+        initial={false}
+        animate={{
+          width: sidebarCollapsed ? 72 : 256,
+        }}
+        transition={transition}
+        className="relative hidden h-screen shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground lg:flex"
       >
+        {/* Sidebar collapse toggle */}
+
         <button
-          onClick={() => setSidebarCollapsed((current) => !current)}
-          className="absolute top-[26px] -right-3 z-30 w-6 h-6 rounded-md bg-white border border-[#DCDCDC] flex items-center justify-center text-[#777777] hover:text-black hover:bg-[#F7F7F7] transition-colors shadow-sm"
+          type="button"
+          onClick={() =>
+            setSidebarCollapsed((current) => !current)
+          }
+          aria-expanded={!sidebarCollapsed}
+          aria-label={
+            sidebarCollapsed
+              ? "Expand sidebar"
+              : "Collapse sidebar"
+          }
           title={
             sidebarCollapsed
               ? "Expand sidebar"
               : "Collapse sidebar"
           }
+          className="absolute -right-3 top-7 z-30 grid size-6 place-items-center rounded-full border border-sidebar-border bg-sidebar text-sidebar-foreground shadow-sm transition-colors duration-200 hover:bg-sidebar-accent"
         >
-          {sidebarCollapsed ? (
-            <ChevronRight size={14} strokeWidth={1.8} />
-          ) : (
-            <ChevronLeft size={14} strokeWidth={1.8} />
-          )}
+          <motion.span
+            initial={false}
+            animate={{
+              rotate: sidebarCollapsed ? 180 : 0,
+            }}
+            transition={transition}
+            className="flex items-center justify-center"
+          >
+            <ChevronLeft
+              size={14}
+              strokeWidth={2}
+              aria-hidden="true"
+            />
+          </motion.span>
         </button>
 
-        <div className="flex flex-col h-full overflow-hidden">
+        {/* Desktop navigation content */}
+
+        <div className="flex h-full min-h-0 flex-col overflow-hidden">
           {renderSidebarContent(false)}
         </div>
-      </aside>
+      </motion.aside>
 
-      <header className="lg:hidden fixed top-0 left-0 right-0 z-40 h-14 bg-white border-b border-[#E5E5E5] flex items-center justify-between px-4">
+      {/* Mobile header */}
+
+      <header className="fixed inset-x-0 top-0 z-40 flex h-14 items-center justify-between border-b border-sidebar-border bg-sidebar px-4 text-sidebar-foreground lg:hidden">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-black flex items-center justify-center">
-            <Church size={16} strokeWidth={1.8} color="white" />
-          </div>
+          <ParishLogo compact />
 
           <div>
-            <p className="text-[13px] font-semibold text-black leading-tight">
+            <p className="text-[13px] font-bold leading-tight">
               St. Monica
             </p>
 
-            <p className="text-[10px] text-[#8A8A8A]">
+            <p className="mt-0.5 text-[10px] text-sidebar-muted">
               Baatsona Parish
             </p>
           </div>
         </div>
 
-        <button
+        {/* Mobile menu toggle */}
+
+        <motion.button
+          type="button"
+          whileTap={
+            reduceMotion ? undefined : { scale: 0.92 }
+          }
           onClick={() => setMobileOpen(true)}
-          className="w-9 h-9 flex items-center justify-center rounded-lg text-[#555555] hover:bg-[#F1F1F1] hover:text-black transition-colors"
+          aria-label="Open navigation"
+          aria-expanded={mobileOpen}
+          aria-controls={
+            mobileOpen ? "mobile-sidebar" : undefined
+          }
+          className="grid size-9 place-items-center rounded-lg border border-white/10 text-sidebar-foreground transition-colors hover:bg-sidebar-accent"
         >
-          <Menu size={19} strokeWidth={1.8} />
-        </button>
+          <Menu size={20} strokeWidth={1.8} />
+        </motion.button>
       </header>
 
-      {mobileOpen && (
-        <div
-          className="lg:hidden fixed inset-0 z-50 flex"
-          onClick={() => setMobileOpen(false)}
-        >
-          <div className="absolute inset-0 bg-black/20" />
+      {/* Animated mobile navigation drawer */}
 
-          <aside
-            className="relative w-[260px] h-full bg-white flex flex-col shadow-xl"
-            onClick={(e) => e.stopPropagation()}
+      <AnimatePresence>
+        {mobileOpen && (
+          <motion.div
+            key="mobile-navigation"
+            initial="closed"
+            animate="open"
+            exit="closed"
+            variants={{
+              open: {
+                opacity: 1,
+                transition: {
+                  duration: reduceMotion ? 0 : 0.2,
+                },
+              },
+              closed: {
+                opacity: 0,
+                transition: {
+                  duration: reduceMotion ? 0 : 0.3,
+                },
+              },
+            }}
+            className="fixed inset-0 z-50 lg:hidden"
           >
-            {renderSidebarContent(true)}
-          </aside>
-        </div>
-      )}
+            {/* Mobile drawer backdrop */}
+
+            <motion.button
+              type="button"
+              onClick={() => setMobileOpen(false)}
+              aria-label="Close navigation"
+              className="absolute inset-0 h-full w-full bg-black/35 backdrop-blur-[2px]"
+            />
+
+            {/* Mobile sidebar panel */}
+
+            <motion.aside
+              id="mobile-sidebar"
+              variants={{
+                open: {
+                  x: 0,
+                },
+                closed: {
+                  x: reduceMotion ? 0 : "-100%",
+                },
+              }}
+              transition={transition}
+              className="relative flex h-full w-[280px] max-w-[85vw] flex-col overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground shadow-2xl"
+            >
+              {renderSidebarContent(true)}
+            </motion.aside>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </>
+  );
+}
+
+// Reusable parish branding icon
+
+function ParishLogo({ compact = false }) {
+  return (
+    <div
+      className={`flex shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10 ${
+        compact ? "size-8" : "size-10"
+      }`}
+    >
+      <Church
+        size={compact ? 17 : 21}
+        strokeWidth={1.7}
+        className="text-[#D9C39A]"
+        aria-hidden="true"
+      />
+    </div>
   );
 }
