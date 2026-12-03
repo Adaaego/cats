@@ -3,7 +3,7 @@ import { addDoc, collection, getDocs, limit, query, where } from 'firebase/fires
 import { ArrowLeft, CalendarDays, CheckCircle2, ChevronDown, PiggyBank, TrendingUp } from 'lucide-react';
 import { db } from '../../firebase/firebase';
 import FormField from './FormField';
-import { createBudgetItems } from '../../Lib/budgetItems';
+import { initializeAccounts, subscribeToAccounts, getAccountOptions, createCategory, createItem } from '../../Lib/accountService';
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -73,6 +73,14 @@ const buildMonthlyProjectionMap = (months, totalAmount, spreadMethod) => {
 export default function BudgetForm({ onBack }) {
   const currentYear = String(new Date().getFullYear());
 
+  const [accounts, setAccounts] = useState({ categories: [], items: [] });
+  const [accountsReady, setAccountsReady] = useState(false);
+  const [accountsError, setAccountsError] = useState('');
+  const [retryAccounts, setRetryAccounts] = useState(0);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [showNewCategory, setShowNewCategory] = useState(false);
+  const [categoryError, setCategoryError] = useState('');
+  const [savingCategory, setSavingCategory] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedItemCategory, setSelectedItemCategory] = useState('');
   const [selectedType, setSelectedType] = useState('');
@@ -106,7 +114,53 @@ export default function BudgetForm({ onBack }) {
     approvedBy: 'Finance Committee',
   });
 
-  const budgetItems = useMemo(() => createBudgetItems(periodData.year), [periodData.year]);
+  // Initialise defaults and subscribe to the shared accounting configuration.
+  useEffect(() => {
+    let active = true;
+    let unsubscribe;
+    setAccountsReady(false);
+    setAccountsError('');
+    const fail = (error) => {
+      if (!active) return;
+      setAccountsReady(false);
+      setAccountsError(error.message || 'Unable to load accounting configuration.');
+    };
+    initializeAccounts().then(() => {
+      if (!active) return;
+      unsubscribe = subscribeToAccounts((data) => {
+        if (!active) return;
+        setAccounts(data);
+        setAccountsReady(true);
+        setAccountsError('');
+      }, fail);
+    }).catch(fail);
+    return () => { active = false; unsubscribe?.(); };
+  }, [retryAccounts]);
+
+  const budgetItems = useMemo(() => getAccountOptions(accounts, periodData.year), [accounts, periodData.year]);
+  const categoryDefinition = accounts.categories.find(category =>
+    category.isActive && category.type === selectedCategory && category.name === selectedItemCategory
+  );
+
+  const handleCreateCategory = async () => {
+    if (!newCategoryName.trim() || savingCategory || !accountsReady) return;
+    setSavingCategory(true);
+    setCategoryError('');
+    try {
+      const name = newCategoryName.trim();
+      await createCategory({ name, type: selectedCategory });
+      setSelectedItemCategory(name);
+      setSelectedType('');
+      setCustomItemLabel('');
+      setNewCategoryName('');
+      setShowNewCategory(false);
+      setErrorMsg('');
+    } catch (error) {
+      setCategoryError(error.message || 'Unable to create category.');
+    } finally {
+      setSavingCategory(false);
+    }
+  };
 
   const selectedCategories = useMemo(() => {
     if (!selectedCategory) {
@@ -133,12 +187,12 @@ export default function BudgetForm({ onBack }) {
 
   const selectedItemLabel =
     selectedType === ADD_NEW_ITEM_VALUE
-      ? customItemLabel.trim()
+      ? (accounts.items.find(item => item.type === selectedCategory && item.categoryId === categoryDefinition?.id && item.code === customItemLabel.trim().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') && item.isActive)?.name || customItemLabel.trim())
       : selectedItemDefinition?.label || '';
 
   const selectedItemKey =
     selectedType === ADD_NEW_ITEM_VALUE
-      ? customItemLabel.trim().toLowerCase()
+      ? customItemLabel.trim().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
       : selectedItemDefinition?.value || '';
 
   const comparisonPeriod = useMemo(() => {
@@ -471,6 +525,12 @@ export default function BudgetForm({ onBack }) {
     const rawInput = formData.budgetInput.trim();
     const numericInput = sanitizeNumber(formData.budgetInput);
 
+    if (!accountsReady || !categoryDefinition || !selectedItemKey || (selectedType !== ADD_NEW_ITEM_VALUE && !selectedItemDefinition?.accountItemId)) {
+      setErrorMsg('Select a valid active accounting category and item.');
+      setIsLoading(false);
+      return;
+    }
+
     if (!selectedCategory || !selectedItemCategory || !selectedType) {
       setErrorMsg('Please select a budget category, item category, and item type.');
       setIsLoading(false);
@@ -556,7 +616,22 @@ export default function BudgetForm({ onBack }) {
     }
 
     try {
+      // Register a custom item once, then reuse its permanent accounting code.
+      let accountItemId = selectedItemDefinition?.accountItemId;
+      if (selectedType === ADD_NEW_ITEM_VALUE) {
+        const existing = accounts.items.find(item => item.type === selectedCategory && item.code === selectedItemKey);
+        if (existing) {
+          if (!existing.isActive || existing.categoryId !== categoryDefinition.id) {
+            throw new Error('This accounting code already exists in another category or is archived.');
+          }
+          accountItemId = existing.id;
+        } else {
+          accountItemId = await createItem({ name: customItemLabel, categoryId: categoryDefinition.id });
+        }
+      }
       await addDoc(collection(db, 'budget-items'), {
+        accountItemId,
+        categoryId: categoryDefinition.id,
         budgetFor: periodData.budgetFor,
         year: periodData.year,
         month: periodData.budgetFor === 'month' ? periodData.month : '',
@@ -612,7 +687,7 @@ export default function BudgetForm({ onBack }) {
       }, 1500);
     } catch (error) {
       console.error('Error saving budget item:', error);
-      setErrorMsg('Failed to add budget item. Please try again.');
+      setErrorMsg(error.message || 'Failed to add budget item. Please try again.');
     } finally {
       setIsLoading(false);
     }
@@ -736,12 +811,16 @@ export default function BudgetForm({ onBack }) {
           <button
             type="button"
             onClick={() => {
+              setNewCategoryName('');
+              setShowNewCategory(false);
+              setCategoryError('');
               setSelectedCategory('income');
               setSelectedItemCategory('');
               setSelectedType('');
               setCustomItemLabel('');
               setErrorMsg('');
             }}
+            disabled={savingCategory || isLoading}
             aria-pressed={selectedCategory === 'income'}
                 className={`rounded-xl p-4 border text-left transition-all ${
               selectedCategory === 'income'
@@ -756,12 +835,16 @@ export default function BudgetForm({ onBack }) {
           <button
             type="button"
             onClick={() => {
+              setNewCategoryName('');
+              setShowNewCategory(false);
+              setCategoryError('');
               setSelectedCategory('expense');
               setSelectedItemCategory('');
               setSelectedType('');
               setCustomItemLabel('');
               setErrorMsg('');
             }}
+            disabled={savingCategory || isLoading}
             aria-pressed={selectedCategory === 'expense'}
                 className={`rounded-xl p-4 border text-left transition-all ${
               selectedCategory === 'expense'
@@ -775,7 +858,13 @@ export default function BudgetForm({ onBack }) {
         </div>
       </div>
 
-      {selectedCategory && (
+      {!accountsReady && (
+        <div role="status" className="surface-card p-4 text-sm">
+          {accountsError || 'Loading accounting configuration...'}
+          {accountsError && <button type="button" className="ml-3 text-primary font-semibold" onClick={() => setRetryAccounts(n => n + 1)}>Retry</button>}
+        </div>
+      )}
+      {selectedCategory && accountsReady && (
         <div className="surface-card animate-card-enter p-5 sm:p-6">
           <div className="flex items-center justify-between mb-4">
             <div>
@@ -811,10 +900,26 @@ export default function BudgetForm({ onBack }) {
               </button>
             ))}
           </div>
+          <button type="button" disabled={savingCategory || isLoading} aria-expanded={showNewCategory}
+            onClick={() => { setShowNewCategory(v => !v); setCategoryError(''); }}
+            className="mt-3 w-full rounded-xl border border-dashed border-primary/50 px-3 py-3 text-sm font-semibold text-primary hover:bg-secondary disabled:opacity-50">
+            {showNewCategory ? 'Cancel new category' : '+ Add New Category'}
+          </button>
+          {showNewCategory && (
+            <div className="mt-3 space-y-2">
+              <label className="text-sm font-medium" htmlFor="new-account-category">New category name</label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input id="new-account-category" disabled={savingCategory} placeholder="e.g. Property Expenses" value={newCategoryName} onChange={e => { setNewCategoryName(e.target.value); setCategoryError(''); }} className="flex-1 min-w-0 rounded-xl border border-border bg-background px-3 py-2 text-sm" />
+                <button type="button" disabled={savingCategory || !newCategoryName.trim()} onClick={handleCreateCategory} className="rounded-xl bg-primary text-primary-foreground px-4 py-2 text-sm font-semibold disabled:opacity-50">{savingCategory ? 'Saving...' : 'Save Category'}</button>
+              </div>
+              {categoryError && <p role="alert" className="text-sm text-destructive">{categoryError}</p>}
+            </div>
+          )}
+          {errorMsg && !selectedType && <p role="alert" className="mt-2 text-sm text-destructive">{errorMsg}</p>}
         </div>
       )}
 
-      {selectedCategory && selectedItemCategory && (
+      {accountsReady && selectedCategory && categoryDefinition && (
         <div className="surface-card animate-card-enter p-5 sm:p-6">
           <div className="flex items-center justify-between mb-4">
             <div>
@@ -868,7 +973,7 @@ export default function BudgetForm({ onBack }) {
         </div>
       )}
 
-      {selectedCategory && selectedItemCategory && selectedType && selectedItemLabel && (
+      {accountsReady && categoryDefinition && selectedType && selectedItemLabel && (
         <form onSubmit={handleSubmit} className="space-y-5">
           <div className="surface-card animate-card-enter p-5 sm:p-6 space-y-4">
             <div>
@@ -1217,7 +1322,7 @@ export default function BudgetForm({ onBack }) {
             </button>
             <button
               type="submit"
-              disabled={isLoading || loadingPreviousPeriod}
+              disabled={isLoading || loadingPreviousPeriod || !accountsReady || !!successMsg}
               className="flex-1 px-5 py-3 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isLoading ? 'Saving...' : 'Add to Budget'}
@@ -1226,7 +1331,7 @@ export default function BudgetForm({ onBack }) {
         </form>
       )}
 
-      {!(selectedCategory && selectedItemCategory && selectedType && selectedItemLabel) && (
+      {!(accountsReady && categoryDefinition && selectedType && selectedItemLabel) && (
         <button
           type="button"
           onClick={onBack}
