@@ -10,6 +10,7 @@ import MonthlyReportsTab from "../components/MonthlyReportsTab";
 import BudgetManagementTab from "../components/BudgetManagementTab";
 import BalancesTab from "../components/BalancesTab";
 import YouthChurchTab from "../components/YouthChurchTab";
+import ChartOfAccountsTab from "../components/ChartOfAccountsTab";
 
 export default function Dashboard() {
   /*
@@ -132,6 +133,9 @@ export default function Dashboard() {
 
       case "monthly-reports":
         return <MonthlyReportsTab />;
+
+      case "chart-of-accounts":
+        return <ChartOfAccountsTab />;
 
       case "members":
         return <MembersTab />;
