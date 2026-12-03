@@ -12,6 +12,7 @@ import {
   PiggyBank,
   ChevronLeft,
   BookOpen,
+  ClipboardList,
   ListTree,
 } from "lucide-react";
 
@@ -44,6 +45,7 @@ const navigationGroups = [
       { id: "budget-management", label: "Budget Management", Icon: PiggyBank },
       { id: "monthly-reports", label: "Financial Reports", Icon: BarChart3 },
       { id: "chart-of-accounts", label: "Chart of Accounts", Icon: ListTree },
+      { id: "outstanding-obligations", label: "Outstanding Obligations", Icon: ClipboardList },
     ],
   },
   {

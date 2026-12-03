@@ -11,6 +11,7 @@ import BudgetManagementTab from "../components/BudgetManagementTab";
 import BalancesTab from "../components/BalancesTab";
 import YouthChurchTab from "../components/YouthChurchTab";
 import ChartOfAccountsTab from "../components/ChartOfAccountsTab";
+import OutstandingObligationsTab from "../components/OutstandingObligationsTab";
 
 export default function Dashboard() {
   /*
@@ -136,6 +137,9 @@ export default function Dashboard() {
 
       case "chart-of-accounts":
         return <ChartOfAccountsTab />;
+
+      case "outstanding-obligations":
+        return <OutstandingObligationsTab />;
 
       case "members":
         return <MembersTab />;
