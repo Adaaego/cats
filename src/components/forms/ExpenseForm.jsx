@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CheckCircle, Receipt, Wallet, ArrowUpRight } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Receipt, Wallet, CheckCircle } from "lucide-react";
 import {
   collection,
   doc,
@@ -9,7 +9,7 @@ import {
 } from "firebase/firestore";
 import { db } from "../../firebase/firebase";
 import FormField from "./FormField";
-import { createBudgetItems } from "../../Lib/budgetItems";
+import { initializeAccounts, subscribeToAccounts, getAccountOptions, createCategory, createItem } from "../../Lib/accountService";
 
 const EXCLUDED_EXPENSE_CODES = [];
 
@@ -28,10 +28,38 @@ const normalizeWallet = (id, data) => ({
 });
 
 const ExpenseForm = ({ onBack }) => {
-  const currentYear = String(new Date().getFullYear());
+  const [accounts, setAccounts] = useState({ categories: [], items: [] });
+  const [loadingAccounts, setLoadingAccounts] = useState(true);
+  const [accountError, setAccountError] = useState("");
+  const [adding, setAdding] = useState("");
+  const [newName, setNewName] = useState("");
+  const [savingAccount, setSavingAccount] = useState(false);
+  const [pendingSelection, setPendingSelection] = useState(null);
 
+  useEffect(() => {
+    let active = true;
+    let unsubscribe;
+    const fail = error => {
+      if (!active) return;
+      console.error(error);
+      setAccountError("Unable to load accounting configuration. Reopen the form to retry.");
+      setLoadingAccounts(false);
+    };
+    initializeAccounts().then(() => {
+      if (!active) return;
+      unsubscribe = subscribeToAccounts(data => {
+        if (!active) return;
+        setAccounts(data);
+        setLoadingAccounts(false);
+        setAccountError("");
+      }, fail);
+    }).catch(fail);
+    return () => { active = false; unsubscribe?.(); };
+  }, []);
+
+  const [entryYear, setEntryYear] = useState(new Date().getFullYear());
   const expenseItems = useMemo(() => {
-    const sourceExpenseItems = createBudgetItems(currentYear).expense;
+    const sourceExpenseItems = getAccountOptions(accounts, entryYear).expense;
 
     return Object.fromEntries(
       Object.entries(sourceExpenseItems)
@@ -39,9 +67,9 @@ const ExpenseForm = ({ onBack }) => {
           category,
           items.filter((item) => !EXCLUDED_EXPENSE_CODES.includes(item.value)),
         ])
-        .filter(([, items]) => items.length > 0)
+
     );
-  }, [currentYear]);
+  }, [accounts, entryYear]);
 
   const [walletList, setWalletList] = useState([]);
   const [loadingWallets, setLoadingWallets] = useState(true);
@@ -89,12 +117,79 @@ const ExpenseForm = ({ onBack }) => {
     return expenseTypes.find((item) => item.value === formData.expenseType);
   }, [expenseTypes, formData.expenseType]);
 
+  const categoryDefinition = accounts.categories.find(category =>
+    category.type === "expense" && category.isActive && category.name === formData.itemCategory
+  );
+
+  // Wait for the shared subscription before selecting a newly saved record.
+  useEffect(() => {
+    if (!pendingSelection) return;
+    if (pendingSelection.type === "category") {
+      const category = accounts.categories.find(row => row.id === pendingSelection.id && row.isActive);
+      if (!category) return;
+      setFormData(prev => ({ ...prev, itemCategory: category.name, expenseType: "" }));
+    } else {
+      const item = accounts.items.find(row => row.id === pendingSelection.id && row.isActive);
+      if (!item) return;
+      setFormData(prev => ({ ...prev, expenseType: item.code }));
+    }
+    setPendingSelection(null);
+  }, [accounts, pendingSelection]);
+
+  const saveAccount = async () => {
+    if (savingAccount || !newName.trim()) return;
+    setSavingAccount(true);
+    setErrorMsg("");
+    try {
+      const id = adding === "category"
+        ? await createCategory({ name: newName, type: "expense" })
+        : await createItem({ name: newName, categoryId: categoryDefinition?.id });
+      setPendingSelection({ type: adding, id });
+      setAdding("");
+      setNewName("");
+    } catch (error) {
+      setErrorMsg(error.message || "Unable to save accounting configuration.");
+    } finally {
+      setSavingAccount(false);
+    }
+  };
+
+  const accountBusy = loadingAccounts || savingAccount || !!pendingSelection || !!accountError;
+  const accountEditor = kind => (
+    <div className="space-y-2">
+      {adding === kind ? (
+        <div className="rounded-xl border border-border p-3 space-y-2">
+          <input aria-label={`New ${kind} name`} value={newName}
+            onChange={e => setNewName(e.target.value)}
+            onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); saveAccount(); } }}
+            disabled={savingAccount} placeholder={`Enter ${kind} name`}
+            className="w-full h-10 px-3 rounded-lg border border-border bg-background text-sm" />
+          <div className="flex gap-2">
+            <button type="button" disabled={savingAccount || !newName.trim()} onClick={saveAccount}
+              className="px-3 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold disabled:opacity-50">
+              {savingAccount ? "Saving..." : `Save ${kind}`}
+            </button>
+            <button type="button" disabled={savingAccount} onClick={() => { setAdding(""); setNewName(""); }}
+              className="px-3 py-2 text-sm text-muted-foreground">Cancel</button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" disabled={isLoading || accountBusy || !!adding || (kind === "item" && !categoryDefinition)}
+          onClick={() => { setAdding(kind); setNewName(""); setErrorMsg(""); }}
+          className="text-sm font-semibold text-primary disabled:opacity-50">
+          + Add New {kind === "category" ? "Category" : "Item"}
+        </button>
+      )}
+    </div>
+  );
+
   const selectedWallet = useMemo(() => {
     return walletList.find((wallet) => wallet.id === formData.sourceWalletId);
   }, [walletList, formData.sourceWalletId]);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
+    if (name === "date" && value) setEntryYear(Number(value.slice(0, 4)));
 
     if (name === "itemCategory") {
       setFormData((prev) => ({
@@ -110,6 +205,10 @@ const ExpenseForm = ({ onBack }) => {
   };
 
   const validateForm = () => {
+    if (accountBusy || adding || !categoryDefinition || !selectedExpenseType?.accountItemId) {
+      setErrorMsg("Select an active expense category and item, and finish any pending changes.");
+      return false;
+    }
     if (!formData.date) {
       setErrorMsg("Please select a date");
       return false;
@@ -122,7 +221,7 @@ const ExpenseForm = ({ onBack }) => {
       setErrorMsg("Please select an expense type");
       return false;
     }
-    if (!formData.amount || parseFloat(formData.amount) <= 0) {
+    if (!formData.amount || !Number.isFinite(Number(formData.amount)) || Number(formData.amount) <= 0) {
       setErrorMsg("Please enter a valid amount");
       return false;
     }
@@ -159,7 +258,17 @@ const ExpenseForm = ({ onBack }) => {
       const monthKey = createMonthKey(formData.date);
 
       await runTransaction(db, async (transaction) => {
-        const walletSnap = await transaction.get(walletRef);
+        const [walletSnap, categorySnap, itemSnap] = await Promise.all([
+          transaction.get(walletRef),
+          transaction.get(doc(db, "account_categories", categoryDefinition.id)),
+          transaction.get(doc(db, "account_items", selectedExpenseType.accountItemId)),
+        ]);
+        if (!categorySnap.exists() || !categorySnap.data().isActive ||
+            !itemSnap.exists() || !itemSnap.data().isActive ||
+            itemSnap.data().categoryId !== categoryDefinition.id ||
+            itemSnap.data().type !== "expense" || categorySnap.data().type !== "expense") {
+          throw new Error("The selected accounting item is no longer available.");
+        }
 
         if (!walletSnap.exists()) {
           throw new Error("Selected wallet does not exist");
@@ -178,6 +287,8 @@ const ExpenseForm = ({ onBack }) => {
 
         const expenseData = {
           date: formData.date,
+          categoryId: categoryDefinition.id,
+          accountItemId: selectedExpenseType.accountItemId,
           itemCategory: formData.itemCategory,
           expenseType: selectedExpenseType?.label || "",
           expenseCode: selectedExpenseType?.value || "",
@@ -198,6 +309,8 @@ const ExpenseForm = ({ onBack }) => {
           walletName: selectedWallet.name,
           sourceCollection: "expenses",
           sourceRecordId: expenseRef.id,
+          categoryId: categoryDefinition.id,
+          accountItemId: selectedExpenseType.accountItemId,
           itemCategory: formData.itemCategory,
           expenseType: selectedExpenseType?.label || "",
           approvedBy: formData.approvedBy.trim(),
@@ -224,10 +337,12 @@ const ExpenseForm = ({ onBack }) => {
         approvedBy: "Finance Committee",
       });
 
-      setTimeout(() => onBack(), 1500);
+      setTimeout(() => {
+        onBack();
+      }, 1500);
     } catch (error) {
-      setErrorMsg("Failed to record expense. Please try again.");
-      console.error("Error saving expense:", error);
+      setErrorMsg(error.message || "Failed to record expense. Please try again.");
+      console.error("Error recording expense:", error);
     } finally {
       setIsLoading(false);
     }
@@ -266,6 +381,8 @@ const ExpenseForm = ({ onBack }) => {
             </div>
           )}
 
+          {accountError && <p role="alert" className="mb-4 text-sm text-destructive">{accountError}</p>}
+          {loadingAccounts && <p role="status" className="mb-4 text-sm text-muted-foreground">Loading accounting configuration...</p>}
           <form onSubmit={handleSubmit} className="space-y-6">
             <div className="flex items-center gap-3"><div className="icon-container bg-destructive-soft text-destructive"><Receipt size={20} /></div><div><h3 className="section-heading">Expense details</h3><p className="text-xs text-muted-foreground">Provide the transaction information.</p></div></div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -288,7 +405,7 @@ const ExpenseForm = ({ onBack }) => {
                   name="itemCategory"
                   value={formData.itemCategory}
                   onChange={handleInputChange}
-                  disabled={isLoading}
+                  disabled={isLoading || accountBusy || !!adding}
                   className="w-full h-11 px-4 border border-border rounded-xl bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors text-sm disabled:opacity-60 disabled:cursor-not-allowed"
                   required
                 >
@@ -299,6 +416,7 @@ const ExpenseForm = ({ onBack }) => {
                     </option>
                   ))}
                 </select>
+                {accountEditor("category")}
               </div>
             </div>
 
@@ -312,7 +430,7 @@ const ExpenseForm = ({ onBack }) => {
                   name="expenseType"
                   value={formData.expenseType}
                   onChange={handleInputChange}
-                  disabled={isLoading || !formData.itemCategory}
+                  disabled={isLoading || accountBusy || !!adding || !formData.itemCategory}
                   className="w-full h-11 px-4 border border-border rounded-xl bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors text-sm disabled:opacity-60 disabled:cursor-not-allowed"
                   required
                 >
@@ -323,6 +441,7 @@ const ExpenseForm = ({ onBack }) => {
                     </option>
                   ))}
                 </select>
+                {accountEditor("item")}
               </div>
 
               <FormField
@@ -358,7 +477,7 @@ const ExpenseForm = ({ onBack }) => {
                       ? "Loading wallets..."
                       : walletList.length === 0
                       ? "No wallets available"
-                      : "Select source"}
+                      : "Select source wallet"}
                   </option>
                   {walletList.map((wallet) => (
                     <option key={wallet.id} value={wallet.id}>
@@ -374,7 +493,7 @@ const ExpenseForm = ({ onBack }) => {
                 name="approvedBy"
                 value={formData.approvedBy}
                 onChange={handleInputChange}
-                placeholder="Name of approver"
+                placeholder="Enter approver name or committee"
                 required
                 disabled={isLoading}
               />
@@ -389,13 +508,14 @@ const ExpenseForm = ({ onBack }) => {
               <button
                 type="button"
                 onClick={onBack}
+                disabled={isLoading}
                 className="flex-1 px-4 py-3 border border-border rounded-xl text-foreground hover:bg-muted transition-colors font-semibold text-sm"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={isLoading || loadingWallets || walletList.length === 0}
+                disabled={isLoading || accountBusy || !!adding || !!successMsg || loadingWallets || walletList.length === 0}
                 className="flex-[2] px-4 py-3 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
               >
                 {isLoading ? "Saving..." : "Record Expense"}
