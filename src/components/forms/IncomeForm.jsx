@@ -9,7 +9,7 @@ import {
 } from "firebase/firestore";
 import { db } from "../../firebase/firebase";
 import FormField from "./FormField";
-import { createBudgetItems } from "../../Lib/budgetItems";
+import { initializeAccounts, subscribeToAccounts, getAccountOptions, createCategory, createItem } from "../../Lib/accountService";
 
 const EXCLUDED_INCOME_CODES = [
   "sunday-service",
@@ -33,10 +33,38 @@ const normalizeWallet = (id, data) => ({
 });
 
 const IncomeForm = ({ onBack }) => {
-  const currentYear = String(new Date().getFullYear());
+  const [accounts, setAccounts] = useState({ categories: [], items: [] });
+  const [loadingAccounts, setLoadingAccounts] = useState(true);
+  const [accountError, setAccountError] = useState("");
+  const [adding, setAdding] = useState("");
+  const [newName, setNewName] = useState("");
+  const [savingAccount, setSavingAccount] = useState(false);
+  const [pendingSelection, setPendingSelection] = useState(null);
 
+  useEffect(() => {
+    let active = true;
+    let unsubscribe;
+    const fail = error => {
+      if (!active) return;
+      console.error(error);
+      setAccountError("Unable to load accounting configuration. Reopen the form to retry.");
+      setLoadingAccounts(false);
+    };
+    initializeAccounts().then(() => {
+      if (!active) return;
+      unsubscribe = subscribeToAccounts(data => {
+        if (!active) return;
+        setAccounts(data);
+        setLoadingAccounts(false);
+        setAccountError("");
+      }, fail);
+    }).catch(fail);
+    return () => { active = false; unsubscribe?.(); };
+  }, []);
+
+  const [entryYear, setEntryYear] = useState(new Date().getFullYear());
   const incomeItems = useMemo(() => {
-    const sourceIncomeItems = createBudgetItems(currentYear).income;
+    const sourceIncomeItems = getAccountOptions(accounts, entryYear).income;
 
     return Object.fromEntries(
       Object.entries(sourceIncomeItems)
@@ -44,9 +72,9 @@ const IncomeForm = ({ onBack }) => {
           category,
           items.filter((item) => !EXCLUDED_INCOME_CODES.includes(item.value)),
         ])
-        .filter(([, items]) => items.length > 0)
+
     );
-  }, [currentYear]);
+  }, [accounts, entryYear]);
 
   const [walletList, setWalletList] = useState([]);
   const [loadingWallets, setLoadingWallets] = useState(true);
@@ -94,12 +122,79 @@ const IncomeForm = ({ onBack }) => {
     return incomeTypes.find((item) => item.value === formData.incomeType);
   }, [incomeTypes, formData.incomeType]);
 
+  const categoryDefinition = accounts.categories.find(category =>
+    category.type === "income" && category.isActive && category.name === formData.itemCategory
+  );
+
+  // Wait for the shared subscription before selecting a newly saved record.
+  useEffect(() => {
+    if (!pendingSelection) return;
+    if (pendingSelection.type === "category") {
+      const category = accounts.categories.find(row => row.id === pendingSelection.id && row.isActive);
+      if (!category) return;
+      setFormData(prev => ({ ...prev, itemCategory: category.name, incomeType: "" }));
+    } else {
+      const item = accounts.items.find(row => row.id === pendingSelection.id && row.isActive);
+      if (!item) return;
+      setFormData(prev => ({ ...prev, incomeType: item.code }));
+    }
+    setPendingSelection(null);
+  }, [accounts, pendingSelection]);
+
+  const saveAccount = async () => {
+    if (savingAccount || !newName.trim()) return;
+    setSavingAccount(true);
+    setErrorMsg("");
+    try {
+      const id = adding === "category"
+        ? await createCategory({ name: newName, type: "income" })
+        : await createItem({ name: newName, categoryId: categoryDefinition?.id });
+      setPendingSelection({ type: adding, id });
+      setAdding("");
+      setNewName("");
+    } catch (error) {
+      setErrorMsg(error.message || "Unable to save accounting configuration.");
+    } finally {
+      setSavingAccount(false);
+    }
+  };
+
+  const accountBusy = loadingAccounts || savingAccount || !!pendingSelection || !!accountError;
+  const accountEditor = kind => (
+    <div className="space-y-2">
+      {adding === kind ? (
+        <div className="rounded-xl border border-border p-3 space-y-2">
+          <input aria-label={`New ${kind} name`} value={newName}
+            onChange={e => setNewName(e.target.value)}
+            onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); saveAccount(); } }}
+            disabled={savingAccount} placeholder={`Enter ${kind} name`}
+            className="w-full h-10 px-3 rounded-lg border border-border bg-background text-sm" />
+          <div className="flex gap-2">
+            <button type="button" disabled={savingAccount || !newName.trim()} onClick={saveAccount}
+              className="px-3 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold disabled:opacity-50">
+              {savingAccount ? "Saving..." : `Save ${kind}`}
+            </button>
+            <button type="button" disabled={savingAccount} onClick={() => { setAdding(""); setNewName(""); }}
+              className="px-3 py-2 text-sm text-muted-foreground">Cancel</button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" disabled={isLoading || accountBusy || !!adding || (kind === "item" && !categoryDefinition)}
+          onClick={() => { setAdding(kind); setNewName(""); setErrorMsg(""); }}
+          className="text-sm font-semibold text-primary disabled:opacity-50">
+          + Add New {kind === "category" ? "Category" : "Item"}
+        </button>
+      )}
+    </div>
+  );
+
   const selectedWallet = useMemo(() => {
     return walletList.find((wallet) => wallet.id === formData.sourceWalletId);
   }, [walletList, formData.sourceWalletId]);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
+    if (name === "date" && value) setEntryYear(Number(value.slice(0, 4)));
 
     if (name === "itemCategory") {
       setFormData((prev) => ({
@@ -115,6 +210,10 @@ const IncomeForm = ({ onBack }) => {
   };
 
   const validateForm = () => {
+    if (accountBusy || adding || !categoryDefinition || !selectedIncomeType?.accountItemId) {
+      setErrorMsg("Select an active income category and item, and finish any pending changes.");
+      return false;
+    }
     if (!formData.date) {
       setErrorMsg("Please select a date");
       return false;
@@ -127,7 +226,7 @@ const IncomeForm = ({ onBack }) => {
       setErrorMsg("Please select an income type");
       return false;
     }
-    if (!formData.amount || parseFloat(formData.amount) <= 0) {
+    if (!formData.amount || !Number.isFinite(Number(formData.amount)) || Number(formData.amount) <= 0) {
       setErrorMsg("Please enter a valid amount");
       return false;
     }
@@ -164,7 +263,17 @@ const IncomeForm = ({ onBack }) => {
       const monthKey = createMonthKey(formData.date);
 
       await runTransaction(db, async (transaction) => {
-        const walletSnap = await transaction.get(walletRef);
+        const [walletSnap, categorySnap, itemSnap] = await Promise.all([
+          transaction.get(walletRef),
+          transaction.get(doc(db, "account_categories", categoryDefinition.id)),
+          transaction.get(doc(db, "account_items", selectedIncomeType.accountItemId)),
+        ]);
+        if (!categorySnap.exists() || !categorySnap.data().isActive ||
+            !itemSnap.exists() || !itemSnap.data().isActive ||
+            itemSnap.data().categoryId !== categoryDefinition.id ||
+            itemSnap.data().type !== "income" || categorySnap.data().type !== "income") {
+          throw new Error("The selected accounting item is no longer available.");
+        }
 
         if (!walletSnap.exists()) {
           throw new Error("Selected wallet does not exist");
@@ -183,6 +292,8 @@ const IncomeForm = ({ onBack }) => {
 
         const incomeData = {
           date: formData.date,
+          categoryId: categoryDefinition.id,
+          accountItemId: selectedIncomeType.accountItemId,
           itemCategory: formData.itemCategory,
           incomeType: selectedIncomeType?.label || "",
           incomeCode: selectedIncomeType?.value || "",
@@ -203,6 +314,8 @@ const IncomeForm = ({ onBack }) => {
           walletName: selectedWallet.name,
           sourceCollection: "incomes",
           sourceRecordId: incomeRef.id,
+          categoryId: categoryDefinition.id,
+          accountItemId: selectedIncomeType.accountItemId,
           itemCategory: formData.itemCategory,
           incomeType: selectedIncomeType?.label || "",
           approvedBy: formData.approvedBy.trim(),
@@ -273,6 +386,8 @@ const IncomeForm = ({ onBack }) => {
             </div>
           )}
 
+          {accountError && <p role="alert" className="mb-4 text-sm text-destructive">{accountError}</p>}
+          {loadingAccounts && <p role="status" className="mb-4 text-sm text-muted-foreground">Loading accounting configuration...</p>}
           <form onSubmit={handleSubmit} className="space-y-6">
             <div className="flex items-center gap-3"><div className="icon-container bg-success-soft text-success"><TrendingUp size={20} /></div><div><h3 className="section-heading">Income details</h3><p className="text-xs text-muted-foreground">Provide the transaction information.</p></div></div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -295,7 +410,7 @@ const IncomeForm = ({ onBack }) => {
                   name="itemCategory"
                   value={formData.itemCategory}
                   onChange={handleInputChange}
-                  disabled={isLoading}
+                  disabled={isLoading || accountBusy || !!adding}
                   className="w-full h-11 px-4 border border-border rounded-xl bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors text-sm disabled:opacity-60 disabled:cursor-not-allowed"
                   required
                 >
@@ -306,6 +421,7 @@ const IncomeForm = ({ onBack }) => {
                     </option>
                   ))}
                 </select>
+                {accountEditor("category")}
               </div>
             </div>
 
@@ -319,7 +435,7 @@ const IncomeForm = ({ onBack }) => {
                   name="incomeType"
                   value={formData.incomeType}
                   onChange={handleInputChange}
-                  disabled={isLoading || !formData.itemCategory}
+                  disabled={isLoading || accountBusy || !!adding || !formData.itemCategory}
                   className="w-full h-11 px-4 border border-border rounded-xl bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors text-sm disabled:opacity-60 disabled:cursor-not-allowed"
                   required
                 >
@@ -330,6 +446,7 @@ const IncomeForm = ({ onBack }) => {
                     </option>
                   ))}
                 </select>
+                {accountEditor("item")}
               </div>
 
               <FormField
@@ -403,7 +520,7 @@ const IncomeForm = ({ onBack }) => {
               </button>
               <button
                 type="submit"
-                disabled={isLoading || loadingWallets || walletList.length === 0}
+                disabled={isLoading || accountBusy || !!adding || !!successMsg || loadingWallets || walletList.length === 0}
                 className="flex-[2] px-4 py-3 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
               >
                 {isLoading ? "Recording..." : "Record Income"}
