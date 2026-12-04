@@ -11,13 +11,12 @@ import { db } from "../../firebase/firebase";
 import FormField from "./FormField";
 import { initializeAccounts, subscribeToAccounts, getAccountOptions, createCategory, createItem } from "../../Lib/accountService";
 
+import { subscribeToObligations, outstanding, money, today } from "../../Lib/obligationService";
+
 const EXCLUDED_EXPENSE_CODES = [];
 
 const createMonthKey = (dateString) => {
-  const date = new Date(dateString);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  return `${year}-${month}`;
+  return dateString.slice(0, 7);
 };
 
 const normalizeWallet = (id, data) => ({
@@ -28,6 +27,30 @@ const normalizeWallet = (id, data) => ({
 });
 
 const ExpenseForm = ({ onBack }) => {
+  // Settlement mode uses the original obligation's accounting references.
+  const [mode, setMode] = useState("regular");
+  const [obligations, setObligations] = useState([]);
+  const [obligationId, setObligationId] = useState("");
+  const [loadingObligations, setLoadingObligations] = useState(true);
+  const [obligationError, setObligationError] = useState("");
+  const settling = mode === "settlement";
+  const selectedObligation = obligations.find(row => row.id === obligationId);
+  const openObligations = obligations.filter(row => outstanding(row) > 0);
+
+  useEffect(() => {
+    return subscribeToObligations(
+      (rows) => {
+        setObligations(rows);
+        setLoadingObligations(false);
+        setObligationError("");
+      },
+      (error) => {
+        setObligationError(error.message);
+        setLoadingObligations(false);
+      }
+    );
+  }, []);
+
   const [accounts, setAccounts] = useState({ categories: [], items: [] });
   const [loadingAccounts, setLoadingAccounts] = useState(true);
   const [accountError, setAccountError] = useState("");
@@ -75,7 +98,7 @@ const ExpenseForm = ({ onBack }) => {
   const [loadingWallets, setLoadingWallets] = useState(true);
 
   const [formData, setFormData] = useState({
-    date: new Date().toISOString().split("T")[0],
+    date: today(),
     itemCategory: "",
     expenseType: "",
     amount: "",
@@ -205,7 +228,7 @@ const ExpenseForm = ({ onBack }) => {
   };
 
   const validateForm = () => {
-    if (accountBusy || adding || !categoryDefinition || !selectedExpenseType?.accountItemId) {
+    if (!settling && (accountBusy || adding || !categoryDefinition || !selectedExpenseType?.accountItemId)) {
       setErrorMsg("Select an active expense category and item, and finish any pending changes.");
       return false;
     }
@@ -213,16 +236,27 @@ const ExpenseForm = ({ onBack }) => {
       setErrorMsg("Please select a date");
       return false;
     }
-    if (!formData.itemCategory) {
+    if (!settling && !formData.itemCategory) {
       setErrorMsg("Please select an expense category");
       return false;
     }
-    if (!formData.expenseType) {
+    if (!settling && !formData.expenseType) {
       setErrorMsg("Please select an expense type");
       return false;
     }
     if (!formData.amount || !Number.isFinite(Number(formData.amount)) || Number(formData.amount) <= 0) {
       setErrorMsg("Please enter a valid amount");
+      return false;
+    }
+    const amount = Number(formData.amount);
+    if (Math.abs(amount * 100 - Math.round(amount * 100)) > 0.000001) {
+      setErrorMsg("Enter an amount with up to two decimal places.");
+      return false;
+    }
+    if (settling && (loadingObligations || obligationError || !selectedObligation ||
+        amount > outstanding(selectedObligation) ||
+        formData.date < selectedObligation.incurredDate || formData.date > today())) {
+      setErrorMsg("Select an outstanding obligation, a valid payment date and an amount within its remaining balance.");
       return false;
     }
     if (!formData.sourceWalletId) {
@@ -238,6 +272,7 @@ const ExpenseForm = ({ onBack }) => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isLoading || successMsg) return;
     setSuccessMsg("");
     setErrorMsg("");
 
@@ -251,23 +286,59 @@ const ExpenseForm = ({ onBack }) => {
     setIsLoading(true);
 
     try {
-      const amount = parseFloat(formData.amount);
+      const amount = Math.round(Number(formData.amount) * 100) / 100;
       const expenseRef = doc(collection(db, "expenses"));
       const ledgerRef = doc(collection(db, "unified_ledger"));
       const walletRef = doc(db, "wallets", formData.sourceWalletId);
       const monthKey = createMonthKey(formData.date);
 
       await runTransaction(db, async (transaction) => {
-        const [walletSnap, categorySnap, itemSnap] = await Promise.all([
-          transaction.get(walletRef),
-          transaction.get(doc(db, "account_categories", categoryDefinition.id)),
-          transaction.get(doc(db, "account_items", selectedExpenseType.accountItemId)),
-        ]);
-        if (!categorySnap.exists() || !categorySnap.data().isActive ||
-            !itemSnap.exists() || !itemSnap.data().isActive ||
-            itemSnap.data().categoryId !== categoryDefinition.id ||
-            itemSnap.data().type !== "expense" || categorySnap.data().type !== "expense") {
-          throw new Error("The selected accounting item is no longer available.");
+        const walletSnap = await transaction.get(walletRef);
+        let account;
+        let settlement = null;
+
+        // All transaction reads precede writes. Recheck the latest balance
+        // so concurrent payments cannot over-settle the same obligation.
+        if (settling) {
+          const obligationRef = doc(db, "outstanding_obligations", obligationId);
+          const snapshot = await transaction.get(obligationRef);
+          if (!snapshot.exists()) throw new Error("Obligation no longer exists.");
+          const row = snapshot.data();
+          const remaining = outstanding(row);
+          if (!Number.isFinite(remaining) || remaining <= 0 || amount > remaining) {
+            throw new Error("Payment exceeds the current outstanding balance.");
+          }
+          if (formData.date < row.incurredDate || formData.date > today()) {
+            throw new Error("Invalid obligation payment date.");
+          }
+          account = {
+            categoryId: row.categoryId,
+            accountItemId: row.accountItemId,
+            itemCategory: row.itemCategory,
+            expenseType: row.expenseType,
+            expenseCode: row.expenseCode,
+          };
+          const paidAmount = Math.round((Number(row.paidAmount || 0) + amount) * 100) / 100;
+          const outstandingAmount = Math.round((remaining - amount) * 100) / 100;
+          settlement = { obligationRef, paidAmount, outstandingAmount };
+        } else {
+          const [categorySnap, itemSnap] = await Promise.all([
+            transaction.get(doc(db, "account_categories", categoryDefinition.id)),
+            transaction.get(doc(db, "account_items", selectedExpenseType.accountItemId)),
+          ]);
+          if (!categorySnap.exists() || !categorySnap.data().isActive ||
+              !itemSnap.exists() || !itemSnap.data().isActive ||
+              itemSnap.data().categoryId !== categoryDefinition.id ||
+              itemSnap.data().type !== "expense" || categorySnap.data().type !== "expense") {
+            throw new Error("The selected accounting item is no longer available.");
+          }
+          account = {
+            categoryId: categorySnap.id,
+            accountItemId: itemSnap.id,
+            itemCategory: categorySnap.data().name,
+            expenseType: itemSnap.data().name,
+            expenseCode: itemSnap.data().code,
+          };
         }
 
         if (!walletSnap.exists()) {
@@ -283,15 +354,14 @@ const ExpenseForm = ({ onBack }) => {
               0
           ) || 0;
 
-        const newBalance = currentBalance - amount;
+        const newBalance = settling ? Math.round((currentBalance - amount) * 100) / 100 : currentBalance - amount;
+        const paymentRef = settling ? doc(db, "obligation_payments", expenseRef.id) : null;
+        const paymentLink = settling ? { obligationId, obligationPaymentId: paymentRef.id } : {};
 
         const expenseData = {
           date: formData.date,
-          categoryId: categoryDefinition.id,
-          accountItemId: selectedExpenseType.accountItemId,
-          itemCategory: formData.itemCategory,
-          expenseType: selectedExpenseType?.label || "",
-          expenseCode: selectedExpenseType?.value || "",
+          ...account,
+          ...paymentLink,
           amount,
           sourceWalletId: selectedWallet.id,
           sourceWalletName: selectedWallet.name,
@@ -300,7 +370,7 @@ const ExpenseForm = ({ onBack }) => {
         };
 
         const ledgerData = {
-          budgetCode: selectedExpenseType?.value || "",
+          budgetCode: account.expenseCode,
           amount,
           entryType: "expense",
           date: formData.date,
@@ -309,14 +379,34 @@ const ExpenseForm = ({ onBack }) => {
           walletName: selectedWallet.name,
           sourceCollection: "expenses",
           sourceRecordId: expenseRef.id,
-          categoryId: categoryDefinition.id,
-          accountItemId: selectedExpenseType.accountItemId,
-          itemCategory: formData.itemCategory,
-          expenseType: selectedExpenseType?.label || "",
+          categoryId: account.categoryId,
+          accountItemId: account.accountItemId,
+          itemCategory: account.itemCategory,
+          expenseType: account.expenseType,
+          ...paymentLink,
           approvedBy: formData.approvedBy.trim(),
           timestamp: serverTimestamp(),
         };
 
+        if (settlement) {
+          transaction.set(paymentRef, {
+            obligationId,
+            expenseId: expenseRef.id,
+            ledgerId: ledgerRef.id,
+            amount,
+            date: formData.date,
+            walletId: selectedWallet.id,
+            walletName: selectedWallet.name,
+            approvedBy: formData.approvedBy.trim(),
+            createdAt: serverTimestamp(),
+          });
+          transaction.update(settlement.obligationRef, {
+            paidAmount: settlement.paidAmount,
+            outstandingAmount: settlement.outstandingAmount,
+            status: settlement.outstandingAmount === 0 ? "paid" : "partial",
+            updatedAt: serverTimestamp(),
+          });
+        }
         transaction.set(expenseRef, expenseData);
         transaction.set(ledgerRef, ledgerData);
         transaction.update(walletRef, {
@@ -327,9 +417,10 @@ const ExpenseForm = ({ onBack }) => {
         });
       });
 
-      setSuccessMsg("Expense recorded successfully!");
+      setSuccessMsg(settling ? "Obligation payment recorded successfully!" : "Expense recorded successfully!");
+      setObligationId("");
       setFormData({
-        date: new Date().toISOString().split("T")[0],
+        date: today(),
         itemCategory: "",
         expenseType: "",
         amount: "",
@@ -381,9 +472,55 @@ const ExpenseForm = ({ onBack }) => {
             </div>
           )}
 
-          {accountError && <p role="alert" className="mb-4 text-sm text-destructive">{accountError}</p>}
-          {loadingAccounts && <p role="status" className="mb-4 text-sm text-muted-foreground">Loading accounting configuration...</p>}
+          {!settling && accountError && <p role="alert" className="mb-4 text-sm text-destructive">{accountError}</p>}
+          {!settling && loadingAccounts && <p role="status" className="mb-4 text-sm text-muted-foreground">Loading accounting configuration...</p>}
           <form onSubmit={handleSubmit} className="space-y-6">
+            {/* Choose whether this is a new expense or settlement of a liability. */}
+            <div className="grid grid-cols-2 gap-2">
+              {[["regular", "Regular expense"], ["settlement", "Obligation payment"]].map(([value, label]) => (
+                <button key={value} type="button" aria-pressed={mode === value}
+                  disabled={isLoading || !!successMsg || savingAccount || !!pendingSelection}
+                  onClick={() => {
+                    setMode(value);
+                    setObligationId("");
+                    setAdding("");
+                    setNewName("");
+                    setErrorMsg("");
+                    setFormData(prev => ({ ...prev, itemCategory: "", expenseType: "", amount: "" }));
+                  }}
+                  className={`rounded-xl border px-3 py-3 text-sm font-semibold ${mode === value ? "bg-primary text-primary-foreground border-primary" : "border-border"}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {settling && (
+              <div className="space-y-3">
+                <label className="block text-sm font-semibold" htmlFor="expense-obligation">Outstanding obligation</label>
+                <select id="expense-obligation" required value={obligationId}
+                  disabled={isLoading || loadingObligations || !!obligationError}
+                  onChange={event => {
+                    setObligationId(event.target.value);
+                    setFormData(prev => ({ ...prev, amount: "" }));
+                    setErrorMsg("");
+                  }}
+                  className="w-full h-11 px-4 border border-border rounded-xl bg-card text-sm">
+                  <option value="">{loadingObligations ? "Loading obligations..." : "Select obligation"}</option>
+                  {openObligations.map(row => (
+                    <option key={row.id} value={row.id}>{row.description} — {row.payee} — GHS {money(outstanding(row))}</option>
+                  ))}
+                </select>
+                {obligationError && <p role="alert" className="text-destructive text-sm">{obligationError}</p>}
+                {!loadingObligations && !obligationError && !openObligations.length && <p className="text-sm text-muted-foreground">No outstanding obligations available.</p>}
+                {selectedObligation && (
+                  <div className="rounded-xl border border-border p-4 space-y-2 text-sm">
+                    <p className="font-semibold">{selectedObligation.itemCategory} / {selectedObligation.expenseType}</p>
+                    <p>Outstanding: GHS {money(outstanding(selectedObligation))}</p>
+                    <p>Remaining after payment: GHS {money(Math.max(0, outstanding(selectedObligation) - (Number(formData.amount) || 0)))}</p>
+                    <button type="button" disabled={isLoading} className="text-primary font-semibold" onClick={() => setFormData(prev => ({ ...prev, amount: String(outstanding(selectedObligation)) }))}>Pay full balance</button>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="flex items-center gap-3"><div className="icon-container bg-destructive-soft text-destructive"><Receipt size={20} /></div><div><h3 className="section-heading">Expense details</h3><p className="text-xs text-muted-foreground">Provide the transaction information.</p></div></div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <FormField
@@ -396,6 +533,7 @@ const ExpenseForm = ({ onBack }) => {
                 disabled={isLoading}
               />
 
+              {!settling && (
               <div className="space-y-2">
                 <label htmlFor="expense-itemCategory" className="block text-sm font-semibold text-foreground">
                   Expense Category
@@ -418,9 +556,11 @@ const ExpenseForm = ({ onBack }) => {
                 </select>
                 {accountEditor("category")}
               </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {!settling && (
               <div className="space-y-2">
                 <label htmlFor="expense-expenseType" className="block text-sm font-semibold text-foreground">
                   Expense Type
@@ -443,6 +583,7 @@ const ExpenseForm = ({ onBack }) => {
                 </select>
                 {accountEditor("item")}
               </div>
+              )}
 
               <FormField
                 label="Amount (GHS)"
@@ -515,10 +656,10 @@ const ExpenseForm = ({ onBack }) => {
               </button>
               <button
                 type="submit"
-                disabled={isLoading || accountBusy || !!adding || !!successMsg || loadingWallets || walletList.length === 0}
+                disabled={isLoading || !!successMsg || loadingWallets || walletList.length === 0 || (settling ? loadingObligations || !!obligationError || !selectedObligation : accountBusy || !!adding)}
                 className="flex-[2] px-4 py-3 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
               >
-                {isLoading ? "Saving..." : "Record Expense"}
+                {isLoading ? "Saving..." : settling ? "Record Payment" : "Record Expense"}
               </button>
             </div>
           </form>
