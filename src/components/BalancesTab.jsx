@@ -10,11 +10,16 @@ import {
 } from "firebase/firestore";
 
 import { db } from "../firebase/firebase";
+import {
+  subscribeToObligations,
+  outstanding,
+} from "../Lib/obligationService";
 
 import {
   X,
   Plus,
   Wallet,
+  ClipboardList,
 } from "lucide-react";
 
 /*
@@ -398,6 +403,10 @@ const CreateWalletForm = ({
 const BalancesTab = () => {
   const [walletList, setWalletList] = useState([]);
   const [transactions, setTransactions] = useState([]);
+  const [obligations, setObligations] = useState([]);
+  const [loadingObligations, setLoadingObligations] = useState(true);
+  const [obligationError, setObligationError] = useState("");
+  const [walletError, setWalletError] = useState("");
 
   const [loadingWallets, setLoadingWallets] =
     useState(true);
@@ -433,6 +442,7 @@ const BalancesTab = () => {
             a.name.localeCompare(b.name)
           );
 
+        setWalletError("");
         setWalletList(walletData);
         setLoadingWallets(false);
       },
@@ -442,6 +452,7 @@ const BalancesTab = () => {
           error
         );
 
+        setWalletError("Unable to load wallet balances.");
         setLoadingWallets(false);
       }
     );
@@ -487,7 +498,21 @@ const BalancesTab = () => {
       }
     );
 
+    const unsubscribeObligations = subscribeToObligations(
+      (records) => {
+        setObligations(records);
+        setObligationError("");
+        setLoadingObligations(false);
+      },
+      (error) => {
+        console.error("Error loading obligations:", error);
+        setObligationError("Unable to load outstanding obligations.");
+        setLoadingObligations(false);
+      }
+    );
+
     return () => {
+      unsubscribeObligations();
       unsubscribeWallets();
       unsubscribeLedger();
     };
@@ -546,6 +571,19 @@ const BalancesTab = () => {
     [walletList]
   );
 
+  // Derive commitments from the remaining balance, not the original amount.
+  const totalOutstanding = useMemo(
+    () => obligations.reduce((sum, row) => sum + Math.round(outstanding(row) * 100), 0) / 100,
+    [obligations]
+  );
+
+  const uncommittedFunds =
+    Math.round((totalWalletsBalance - totalOutstanding) * 100) / 100;
+  const summaryReady = !loadingWallets && !loadingObligations && !walletError && !obligationError;
+  const committedPercent = totalWalletsBalance > 0
+    ? (totalOutstanding / totalWalletsBalance) * 100
+    : null;
+
   return (
     <div className="min-w-0 space-y-8 animate-page-enter">
       <div>
@@ -568,7 +606,7 @@ const BalancesTab = () => {
             </p>
 
             <p className="financial-value break-words text-[26px] sm:text-[38px] leading-tight text-white mt-3">
-              {loadingWallets ? "Loading..." : formatCurrency(totalWalletsBalance)}
+              {loadingWallets ? "Loading..." : walletError ? "—" : formatCurrency(totalWalletsBalance)}
             </p>
             <p className="mt-5 inline-flex rounded-lg bg-white/10 px-3 py-2 text-xs text-white/90">
               {loadingWallets ? "Loading wallets..." : `${walletList.length} parish ${walletList.length === 1 ? "wallet" : "wallets"}`}
@@ -583,6 +621,57 @@ const BalancesTab = () => {
           </div>
         </div>
       </div>
+
+      {/* Parish-wide commitments are not allocated to individual wallets. */}
+      <section className="space-y-4" aria-label="Financial commitments">
+        {(walletError || obligationError) && (
+          <p role="alert" className="text-sm text-destructive">
+            {[walletError, obligationError].filter(Boolean).join(" ")}
+          </p>
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="surface-card p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">Outstanding obligations</p>
+              <ClipboardList size={20} className="text-warning" />
+            </div>
+            <p className="financial-value break-words text-2xl text-warning mt-3">
+              {loadingObligations || obligationError ? "—" : formatCurrency(totalOutstanding)}
+            </p>
+            <p className="text-xs text-muted-foreground mt-2">
+              Financial commitments yet to be settled.
+            </p>
+          </div>
+          <div className="surface-card p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">Uncommitted funds</p>
+              <Wallet size={20} className="text-primary" />
+            </div>
+            <p className={`financial-value break-words text-2xl mt-3 ${
+              !summaryReady ? "text-muted-foreground" : uncommittedFunds < 0 ? "text-destructive" : "text-success"
+            }`}>
+              {summaryReady ? formatCurrency(uncommittedFunds) : "—"}
+            </p>
+            <p className="text-xs text-muted-foreground mt-2">
+              Total wallet balance less recorded outstanding obligations.
+            </p>
+            {summaryReady && uncommittedFunds < 0 && (
+              <p className="text-xs text-destructive mt-2">Recorded commitments exceed wallet balances.</p>
+            )}
+          </div>
+        </div>
+        {summaryReady && committedPercent !== null && (
+          <div className="surface-card p-4 space-y-2">
+            <div className="flex justify-between gap-3 text-sm">
+              <span className="text-muted-foreground">Committed funds</span>
+              <span className="font-semibold">{committedPercent.toFixed(1)}%</span>
+            </div>
+            <div className="h-2 rounded-full bg-secondary overflow-hidden" aria-hidden="true">
+              <div className="h-full rounded-full bg-warning" style={{ width: `${Math.min(100, Math.max(0, committedPercent))}%` }} />
+            </div>
+          </div>
+        )}
+      </section>
 
       <section>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
@@ -654,6 +743,10 @@ const BalancesTab = () => {
         {loadingWallets ? (
           <div className="bg-card border border-border rounded-2xl py-12 text-center text-[15px] text-muted-foreground">
             Loading wallets...
+          </div>
+        ) : walletError ? (
+          <div className="bg-card border border-border rounded-2xl p-10 text-center text-destructive">
+            {walletError}
           </div>
         ) : walletList.length === 0 ? (
           <div className="bg-card border border-border rounded-2xl p-10 text-center">
