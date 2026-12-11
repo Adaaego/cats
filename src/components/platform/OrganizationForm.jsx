@@ -1,591 +1,158 @@
 import { useState } from "react";
-import { Building2, Loader2, X } from "lucide-react";
+import { ChevronDown, Loader2, ArrowLeft, Network, ImagePlus, CreditCard } from "lucide-react";
 import {
-  COUNTRIES,
-  DENOMINATIONS,
-  ORGANIZATION_TYPES,
-  ORGANIZATION_SIZES,
-  ORGANIZATION_STATUS,
-  ORGANIZATION_STATUS_OPTIONS,
-  DEFAULT_ORGANIZATION_VALUES,
-  getAdministrativeAreas,
-  getAdministrativeAreaLabel,
-  getEcclesiasticalAreas,
-  getOrganizationTypeConfig,
-  getOrganizationTypeLabel,
+  COUNTRIES, DENOMINATIONS, ORGANIZATION_TYPES, ORGANIZATION_SIZES,
+  ORGANIZATION_STATUS, DEFAULT_ORGANIZATION_VALUES, getAdministrativeAreas,
+  getAdministrativeAreaLabel, getAdministrativeAreaName, getCountryLabel,
+  getDenominationLabel, getEcclesiasticalAreas, getEcclesiasticalAreaLabel,
+  getOrganizationTypeConfig, getOrganizationTypeLabel,
 } from "../../Lib/organizationConfig";
+import { createOrganization, updateOrganization } from "../../Lib/organizationService";
 
-import {
-  createOrganization,
-  updateOrganization,
-} from "../../Lib/organizationService";
+const CONTROL = "w-full min-w-0 rounded-xl border border-input bg-background px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:opacity-60";
 
-const FIELD_CLASS =
-  "w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10 disabled:cursor-not-allowed disabled:bg-gray-100";
+const Section = ({ title, description, children }) => (
+  <section className="grid gap-6 border-b border-border px-5 py-8 sm:px-8 lg:grid-cols-[minmax(200px,1fr)_minmax(0,2fr)] lg:gap-12">
+    <div className="space-y-2">
+      <h2 className="text-base font-semibold text-foreground">{title}</h2>
+      <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
+    </div>
+    <div className="min-w-0 space-y-5">{children}</div>
+  </section>
+);
 
-const FormField = ({ label, required, description, children }) => (
-  <div className="space-y-1.5">
-    <label className="block text-sm font-medium text-gray-700">
-      {label}
-      {required && <span className="ml-1 text-red-500">*</span>}
-    </label>
-
+const Field = ({ label, required, children }) => (
+  <label className="grid gap-1.5 text-sm font-medium">
+    <span>{label}{required && <span className="text-destructive"> *</span>}</span>
     {children}
-
-    {description && <p className="text-xs text-gray-500">{description}</p>}
+  </label>
+);
+const Select = ({ options, placeholder = "Select", ...props }) => (
+  <span className="relative block">
+    <select className={`${CONTROL} appearance-none`} style={{ paddingRight: "2.25rem" }} {...props}>
+      <option value="">{placeholder}</option>
+      {options.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+    </select>
+    <ChevronDown size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+  </span>
+);
+const Choices = ({ label, options, value, onChange }) => (
+  <div role="group" aria-label={label} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+    {options.map((option) => (
+      <button key={option.value} type="button" aria-pressed={value === option.value}
+        onClick={() => onChange(option.value)}
+        className={`flex min-h-14 items-center justify-between gap-2 rounded-xl border px-4 py-3 text-sm font-medium transition ${value === option.value ? "border-primary bg-secondary text-primary" : "border-input hover:border-primary"}`}>
+        {option.label}
+      </button>
+    ))}
   </div>
 );
-
-const SelectField = ({
-  options,
-  placeholder = "Select an option",
-  ...props
-}) => (
-  <select className={FIELD_CLASS} {...props}>
-    <option value="">{placeholder}</option>
-
-    {options.map((option) => (
-      <option key={option.value} value={option.value}>
-        {option.label}
-      </option>
-    ))}
-  </select>
-);
-
-const getInitialValues = (organization) => {
-  if (!organization) {
-    return { ...DEFAULT_ORGANIZATION_VALUES };
-  }
-
-  return Object.fromEntries(
-    Object.entries(DEFAULT_ORGANIZATION_VALUES).map(([key, defaultValue]) => [
-      key,
-      organization[key] ?? defaultValue,
-    ]),
-  );
-};
-
-const OrganizationForm = ({
-  organization = null,
-  organizations = [],
-  onClose,
-  onSuccess,
-}) => {
-  const isEditing = Boolean(organization?.id);
-
-  const [values, setValues] = useState(() => getInitialValues(organization));
-
-  const [isSubmitting, setIsSubmitting] = useState(false);
+// Inherit only values actually defined by the parent.
+const inherit = (parent) => ({
+  parentId: parent.id, denomination: parent.denomination,
+  countryCode: parent.countryCode || "", administrativeArea: parent.administrativeArea || "",
+  ecclesiasticalArea: parent.ecclesiasticalArea || "",
+});
+const OrganizationForm = ({ organization = null, parentOrganization = null, organizations = [], onClose, onSuccess }) => {
+  const editing = Boolean(organization?.id);
+  const [values, setValues] = useState(() => ({ ...DEFAULT_ORGANIZATION_VALUES,
+    ...(editing ? Object.fromEntries(Object.entries(DEFAULT_ORGANIZATION_VALUES).map(([key, fallback]) => [key, organization[key] ?? fallback])) : parentOrganization ? inherit(parentOrganization) : {}) }));
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-
-  // Resolve organisation-specific form requirements
-
-  const typeConfig = getOrganizationTypeConfig(
-    values.type,
-    values.denomination,
-  );
-  const administrativeAreas = getAdministrativeAreas(values.countryCode);
-
-  const administrativeAreaLabel = getAdministrativeAreaLabel(
-    values.countryCode,
-  );
-
-  const ecclesiasticalAreas = getEcclesiasticalAreas(
-    values.countryCode,
-    values.denomination,
-    typeConfig.ecclesiasticalAreaType,
-  );
-
-  const requiresEcclesiasticalArea = typeConfig.requiresEcclesiasticalArea;
-
-  const ecclesiasticalAreaLabel = typeConfig.ecclesiasticalAreaType
-    ? getOrganizationTypeLabel(typeConfig.ecclesiasticalAreaType)
-    : "Ecclesiastical Area";
-
-  // Only active organisations of the same denomination
-  // can be selected as parent organisations
-
-  const parentOptions = organizations
-    .filter(
-      (item) =>
-        item.id !== organization?.id &&
-        item.status === ORGANIZATION_STATUS.ACTIVE &&
-        item.denomination === values.denomination &&
-        !(organization?.id && item.ancestorIds?.includes(organization.id)),
-    )
-    .map((item) => ({
-      value: item.id,
-      label: item.name,
-    }));
-
-  // Preserve the existing parent when editing
-
-  const existingParent = organizations.find(
-    (item) => item.id === values.parentId,
-  );
-
-  if (
-    isEditing &&
-    existingParent &&
-    !parentOptions.some((option) => option.value === existingParent.id)
-  ) {
-    parentOptions.push({
-      value: existingParent.id,
-      label: existingParent.name,
-    });
-  }
-
-  // Update fields and reset dependent selections
-
-  const handleChange = (field, value) => {
+  const parent = (!editing && parentOrganization) || organizations.find((item) => item.id === values.parentId);
+  const inherited = !editing && parent;
+  const typeConfig = getOrganizationTypeConfig(values.type, values.denomination);
+  const areaLabel = getAdministrativeAreaLabel(values.countryCode);
+  const ecclesiasticalLabel = getOrganizationTypeLabel(typeConfig.ecclesiasticalAreaType) || "Ecclesiastical area";
+  const ecclesiasticalOptions = getEcclesiasticalAreas(values.countryCode, values.denomination, typeConfig.ecclesiasticalAreaType);
+  const parentOptions = organizations.filter((item) => item.status === ORGANIZATION_STATUS.ACTIVE).map((item) => ({ value: item.id, label: item.name }));
+  const change = (field, value) => {
     setError("");
-
     setValues((previous) => {
-      const next = {
-        ...previous,
-        [field]: value,
-      };
-
-      if (field === "countryCode") {
-        next.administrativeArea = "";
-        next.ecclesiasticalArea = "";
+      const next = { ...previous, [field]: value };
+      if (field === "parentId") {
+        const selected = organizations.find((item) => item.id === value);
+        if (selected) Object.assign(next, inherit(selected));
+        else Object.assign(next, { parentId: null, denomination: "", countryCode: "", administrativeArea: "", ecclesiasticalArea: "" });
       }
-
-      if (field === "denomination") {
-        next.ecclesiasticalArea = "";
-        next.parentId = null;
-      }
-
+      if (field === "countryCode") { next.administrativeArea = ""; next.ecclesiasticalArea = ""; }
+      if (field === "denomination") { if (!parent) next.parentId = null; next.ecclesiasticalArea = ""; }
       if (field === "type") {
-        next.size = "";
-        next.declaredChurchCount = "";
-        next.ecclesiasticalArea = "";
+        next.size = ""; next.declaredChurchCount = "";
+        const config = getOrganizationTypeConfig(value, next.denomination);
+        const options = getEcclesiasticalAreas(next.countryCode, next.denomination, config.ecclesiasticalAreaType);
+        if (!options.some((option) => option.value === next.ecclesiasticalArea)) next.ecclesiasticalArea = "";
       }
-
       return next;
     });
   };
-
-  // Submit validated organisation details
-
-  const handleSubmit = async (event) => {
+  const submit = async (event) => {
     event.preventDefault();
-
-    if (isSubmitting) return;
-
+    if (saving) return;
     setError("");
-
-    if (!values.name.trim()) {
-      setError("Organisation name is required.");
-      return;
-    }
-
-    if (!values.type || !values.denomination) {
-      setError("Select an organisation type and denomination.");
-      return;
-    }
-
-    if (typeConfig.requiresCountry && !values.countryCode) {
-      setError("Country is required.");
-      return;
-    }
-
-    if (typeConfig.requiresAdministrativeArea && !values.administrativeArea) {
-      setError(`${administrativeAreaLabel} is required.`);
-      return;
-    }
-    if (requiresEcclesiasticalArea && !values.ecclesiasticalArea) {
-      setError(`${ecclesiasticalAreaLabel} is required.`);
-      return;
-    }
-
-    if (typeConfig.requiresSize && !values.size) {
-      setError("Organisation size is required.");
-      return;
-    }
-
-    let declaredChurchCount = null;
-
-    if (typeConfig.requiresChurchCount) {
-      declaredChurchCount = Number(values.declaredChurchCount);
-
-      if (
-        values.declaredChurchCount === "" ||
-        !Number.isSafeInteger(declaredChurchCount) ||
-        declaredChurchCount < 0
-      ) {
-        setError("Enter a valid number of affiliated churches.");
-        return;
-      }
-    }
-
-    const payload = {
-      ...values,
-      name: values.name.trim(),
-      parentId: values.parentId || null,
-      size: typeConfig.requiresSize ? values.size : null,
-      declaredChurchCount,
-      contactEmail: values.contactEmail.trim(),
-      contactPhone: values.contactPhone.trim(),
-    };
-
-    setIsSubmitting(true);
-
-    let result;
-
+    const fail = (message) => setError(message);
+    if (!values.name.trim() || !values.type || !values.denomination) return fail("Enter a name, type and denomination.");
+    if (typeConfig.requiresCountry && !values.countryCode) return fail("Country is required.");
+    if (typeConfig.requiresAdministrativeArea && !values.administrativeArea) return fail(`${areaLabel} is required.`);
+    if (typeConfig.requiresEcclesiasticalArea && !values.ecclesiasticalArea) return fail(`${ecclesiasticalLabel} is required.`);
+    if (typeConfig.requiresSize && !values.size) return fail("Select an organisation size.");
+    const count = typeConfig.allowsChurchCount && String(values.declaredChurchCount ?? "").trim() !== "" ? Number(values.declaredChurchCount) : null;
+    if (count !== null && (!Number.isSafeInteger(count) || count < 0)) return fail("Enter a valid whole number of affiliated churches.");
+    const payload = { ...values, name: values.name.trim(), parentId: values.parentId || null,
+      size: typeConfig.requiresSize ? values.size : null, declaredChurchCount: count,
+      contactEmail: values.contactEmail.trim(), contactPhone: values.contactPhone.trim() };
+    setSaving(true);
     try {
-      result = isEditing
-        ? await updateOrganization(organization.id, payload)
-        : await createOrganization(payload);
-    } catch (submitError) {
-      console.error("Error saving organisation:", submitError);
-
-      setError(
-        submitError.message || "Unable to save organisation. Please try again.",
-      );
-
-      setIsSubmitting(false);
-      return;
-    }
-
-    setIsSubmitting(false);
-    onSuccess?.(result);
+      const result = editing ? await updateOrganization(organization.id, payload) : await createOrganization(payload);
+      setSaving(false); onSuccess?.(result);
+    } catch (err) { setError(err.message || "Unable to save organisation."); setSaving(false); }
   };
+  const location = [getAdministrativeAreaName(parent?.countryCode, parent?.administrativeArea), getCountryLabel(parent?.countryCode)].filter(Boolean).join(", ");
+  const inheritedEcclesiastical = inherited?.ecclesiasticalArea && ecclesiasticalOptions.some((option) => option.value === inherited.ecclesiasticalArea);
+  const showLocation = values.type && (!inherited?.countryCode || (values.countryCode && !inherited?.administrativeArea) || ((typeConfig.requiresEcclesiasticalArea || values.ecclesiasticalArea) && !inheritedEcclesiastical));
 
   return (
-    <div className="surface-card overflow-hidden">
-      {/* Form header */}
-
-      <div className="flex items-start justify-between gap-4 border-b border-gray-100 p-5 sm:p-6">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <Building2 size={21} />
-          </div>
-
-          <div>
-            <h2 className="text-lg font-semibold text-gray-900">
-              {isEditing ? "Edit Organisation" : "Create Organisation"}
-            </h2>
-
-            <p className="mt-1 text-sm text-gray-500">
-              {isEditing
-                ? "Update the organisation's details."
-                : "Register a new organisation on the platform."}
-            </p>
-          </div>
-        </div>
-
-        {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isSubmitting}
-            aria-label="Close organisation form"
-            className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 disabled:opacity-50"
-          >
-            <X size={20} />
-          </button>
-        )}
-      </div>
-
-      <form onSubmit={handleSubmit}>
-        <fieldset disabled={isSubmitting} className="space-y-7 p-5 sm:p-6">
-          {/* Organisation information */}
-
-          <section className="space-y-4">
-            <div>
-              <h3 className="text-sm font-semibold text-gray-900">
-                Organisation Information
-              </h3>
-
-              <p className="mt-1 text-xs text-gray-500">
-                Define the organisation's identity and classification.
-              </p>
+    <div className="w-full min-w-0 space-y-6">
+      {onClose && <button type="button" disabled={saving} onClick={onClose} className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-primary"><ArrowLeft size={17} /> Back</button>}
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div><h1 className="page-heading">{editing ? "Edit organisation" : parent ? "Add affiliated organisation" : "Create organisation"}</h1><p className="page-description">{editing ? `Manage ${organization.name}` : parent ? `Register an organisation under ${parent.name}.` : "Register and configure a new organisation on the platform."}</p></div>
+      </header>
+      <form onSubmit={submit} className="surface-card w-full overflow-hidden">
+        <fieldset disabled={saving} className="min-w-0">
+          <Section title="Affiliation" description="Define where this organisation belongs in your network.">
+            {!editing && !parentOrganization && <Field label="Parent organisation (optional)"><Select options={parentOptions} value={values.parentId || ""} placeholder="Independent organisation" onChange={(e) => change("parentId", e.target.value || null)} /></Field>}
+            {parent ? <div className="flex items-start gap-4 rounded-xl border border-border bg-secondary p-5 text-secondary-foreground"><Network size={22} className="mt-1 shrink-0"/><div><p className="text-xs font-medium">Parent organisation</p><p className="mt-1 text-base font-semibold">{parent.name}</p><p className="mt-1 text-sm">{[getDenominationLabel(parent.denomination), location, getEcclesiasticalAreaLabel(parent.countryCode, parent.denomination, parent.ecclesiasticalArea)].filter(Boolean).join(" · ")}</p>{!editing && <p className="mt-2 text-xs">Available affiliation details are inherited automatically.</p>}</div></div> : editing && <p className="text-sm text-muted-foreground">{values.parentId ? "Parent organisation unavailable" : "Independent organisation"}</p>}
+          </Section>
+          <Section title="Organisation details" description="Set the official name, classification and size of the organisation.">
+            <Field label="Organisation name" required><input className={CONTROL} required value={values.name} onChange={(e) => change("name", e.target.value)} placeholder="e.g. St. Monica Parish" /></Field>
+            {editing ? <div className="grid gap-4 sm:grid-cols-2"><div><p className="text-sm text-muted-foreground">Denomination</p><p className="mt-1 font-medium">{getDenominationLabel(values.denomination)}</p></div><div><p className="text-sm text-muted-foreground">Organisation type</p><p className="mt-1 font-medium">{getOrganizationTypeLabel(values.type)}</p></div></div> : <div className="grid gap-5 sm:grid-cols-2">
+              {!inherited?.denomination && <Field label="Denomination" required><Select options={DENOMINATIONS} required value={values.denomination} onChange={(e) => change("denomination", e.target.value)} /></Field>}
+              <Field label="Organisation type" required><Select options={ORGANIZATION_TYPES} required value={values.type} onChange={(e) => change("type", e.target.value)} /></Field>
+            </div>}
+            {values.type && typeConfig.requiresSize && <div className="space-y-3"><p className="text-sm font-medium">Organisation size <span className="text-destructive">*</span></p><Choices label="Organisation size" options={ORGANIZATION_SIZES} value={values.size} onChange={(value) => change("size", value)} /></div>}
+            {values.type && typeConfig.allowsChurchCount && <Field label="Total affiliated churches (optional)"><input type="number" min="0" step="1" className={CONTROL} value={values.declaredChurchCount} onChange={(e) => change("declaredChurchCount", e.target.value)} placeholder="If known" /><span className="text-xs font-normal text-muted-foreground">Includes churches not yet registered on the platform.</span></Field>}
+          </Section>
+          {showLocation && <Section title="Location" description="Provide geographical and ecclesiastical details not already inherited.">
+            <div className="grid gap-5 sm:grid-cols-2">
+              {!inherited?.countryCode && <Field label="Country" required={typeConfig.requiresCountry}><Select options={COUNTRIES} required={typeConfig.requiresCountry} value={values.countryCode} onChange={(e) => change("countryCode", e.target.value)} /></Field>}
+              {values.countryCode && !inherited?.administrativeArea && <Field label={areaLabel} required={typeConfig.requiresAdministrativeArea}><Select options={getAdministrativeAreas(values.countryCode)} required={typeConfig.requiresAdministrativeArea} value={values.administrativeArea} onChange={(e) => change("administrativeArea", e.target.value)} /></Field>}
+              {values.countryCode && values.denomination && !inheritedEcclesiastical && (typeConfig.requiresEcclesiasticalArea || values.ecclesiasticalArea) && <Field label={ecclesiasticalLabel} required={typeConfig.requiresEcclesiasticalArea}><Select options={ecclesiasticalOptions} required={typeConfig.requiresEcclesiasticalArea} value={values.ecclesiasticalArea} onChange={(e) => change("ecclesiasticalArea", e.target.value)} /></Field>}
             </div>
-
-            <FormField label="Organisation Name" required>
-              <input
-                type="text"
-                aria-label="Organisation Name"
-                value={values.name}
-                onChange={(event) => handleChange("name", event.target.value)}
-                placeholder="e.g. Tema Diocese"
-                className={FIELD_CLASS}
-                required
-              />
-            </FormField>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FormField label="Denomination" required>
-                <SelectField
-                  aria-label="Denomination"
-                  options={DENOMINATIONS}
-                  value={values.denomination}
-                  onChange={(event) =>
-                    handleChange("denomination", event.target.value)
-                  }
-                  placeholder="Select denomination"
-                  disabled={isEditing}
-                  required
-                />
-              </FormField>
-
-              <FormField label="Organisation Type" required>
-                <SelectField
-                  aria-label="Organisation Type"
-                  options={ORGANIZATION_TYPES}
-                  value={values.type}
-                  onChange={(event) => handleChange("type", event.target.value)}
-                  placeholder="Select organisation type"
-                  disabled={isEditing}
-                  required
-                />
-              </FormField>
-            </div>
-          </section>
-
-          {/* Geographical information */}
-
-          <section className="space-y-4 border-t border-gray-100 pt-6">
-            <div>
-              <h3 className="text-sm font-semibold text-gray-900">Location</h3>
-
-              <p className="mt-1 text-xs text-gray-500">
-                Specify where the organisation operates.
-              </p>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FormField label="Country" required={typeConfig.requiresCountry}>
-                <SelectField
-                  aria-label="Country"
-                  options={COUNTRIES}
-                  value={values.countryCode}
-                  onChange={(event) =>
-                    handleChange("countryCode", event.target.value)
-                  }
-                  placeholder="Select country"
-                  required={typeConfig.requiresCountry}
-                />
-              </FormField>
-
-              {values.countryCode && (
-                <FormField
-                  label={administrativeAreaLabel}
-                  required={typeConfig.requiresAdministrativeArea}
-                >
-                  <SelectField
-                    aria-label={administrativeAreaLabel}
-                    options={administrativeAreas}
-                    value={values.administrativeArea}
-                    onChange={(event) =>
-                      handleChange("administrativeArea", event.target.value)
-                    }
-                    placeholder={`Select ${administrativeAreaLabel.toLowerCase()}`}
-                    required={typeConfig.requiresAdministrativeArea}
-                  />
-                </FormField>
-              )}
-            </div>
-
-            {values.countryCode &&
-              values.denomination &&
-              (typeConfig.ecclesiasticalAreaType ||
-                ecclesiasticalAreas.length > 0) && (
-                <FormField
-                  label={ecclesiasticalAreaLabel}
-                  required={requiresEcclesiasticalArea}
-                >
-                  <SelectField
-                    aria-label={ecclesiasticalAreaLabel}
-                    options={ecclesiasticalAreas}
-                    value={values.ecclesiasticalArea}
-                    onChange={(event) =>
-                      handleChange("ecclesiasticalArea", event.target.value)
-                    }
-                    placeholder={`Select ${ecclesiasticalAreaLabel.toLowerCase()}`}
-                    required={requiresEcclesiasticalArea}
-                  />
-                </FormField>
-              )}
-          </section>
-
-          {/* Organisation hierarchy */}
-
-          <section className="space-y-4 border-t border-gray-100 pt-6">
-            <div>
-              <h3 className="text-sm font-semibold text-gray-900">
-                Organisation Structure
-              </h3>
-
-              <p className="mt-1 text-xs text-gray-500">
-                Define organisational relationships and operational size.
-              </p>
-            </div>
-
-            <FormField
-              label="Parent Organisation"
-              description={
-                isEditing
-                  ? "Parent reassignment is not currently supported."
-                  : "Leave blank if this is an independent organisation."
-              }
-            >
-              <SelectField
-                aria-label="Parent Organisation"
-                options={parentOptions}
-                value={values.parentId || ""}
-                onChange={(event) =>
-                  handleChange("parentId", event.target.value || null)
-                }
-                placeholder="No parent organisation"
-                disabled={isEditing || !values.denomination}
-              />
-            </FormField>
-
-            {typeConfig.requiresSize && (
-              <FormField
-                label="Organisation Size"
-                description="Used for operational and future subscription classifications."
-                required
-              >
-                <SelectField
-                  aria-label="Organisation Size"
-                  options={ORGANIZATION_SIZES}
-                  value={values.size}
-                  onChange={(event) => handleChange("size", event.target.value)}
-                  placeholder="Select organisation size"
-                  required
-                />
-              </FormField>
-            )}
-
-            {typeConfig.requiresChurchCount && (
-              <FormField
-                label="Number of Affiliated Churches"
-                description="Total affiliated churches, including those not registered on the platform."
-                required
-              >
-                <input
-                  type="number"
-                  aria-label="Number of Affiliated Churches"
-                  min="0"
-                  step="1"
-                  value={values.declaredChurchCount}
-                  onChange={(event) =>
-                    handleChange("declaredChurchCount", event.target.value)
-                  }
-                  placeholder="Enter number of churches"
-                  className={FIELD_CLASS}
-                  required
-                />
-              </FormField>
-            )}
-          </section>
-
-          {/* Contact information */}
-
-          <section className="space-y-4 border-t border-gray-100 pt-6">
-            <div>
-              <h3 className="text-sm font-semibold text-gray-900">
-                Contact Information
-              </h3>
-
-              <p className="mt-1 text-xs text-gray-500">
-                Optional official organisation contact details.
-              </p>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FormField label="Email Address">
-                <input
-                  type="email"
-                  aria-label="Email Address"
-                  value={values.contactEmail}
-                  onChange={(event) =>
-                    handleChange("contactEmail", event.target.value)
-                  }
-                  placeholder="office@example.com"
-                  className={FIELD_CLASS}
-                />
-              </FormField>
-
-              <FormField label="Phone Number">
-                <input
-                  type="tel"
-                  aria-label="Phone Number"
-                  value={values.contactPhone}
-                  onChange={(event) =>
-                    handleChange("contactPhone", event.target.value)
-                  }
-                  placeholder="+233"
-                  className={FIELD_CLASS}
-                />
-              </FormField>
-            </div>
-          </section>
-
-          {/* Organisation status */}
-
-          {!isEditing && (
-            <section className="space-y-4 border-t border-gray-100 pt-6">
-              <FormField label="Status" required>
-                <SelectField
-                  aria-label="Status"
-                  options={ORGANIZATION_STATUS_OPTIONS.filter(
-                    (option) => option.value !== ORGANIZATION_STATUS.ARCHIVED,
-                  )}
-                  value={values.status}
-                  onChange={(event) =>
-                    handleChange("status", event.target.value)
-                  }
-                  required
-                />
-              </FormField>
-            </section>
-          )}
-
-          {error && (
-            <div
-              role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-            >
-              {error}
-            </div>
-          )}
+          </Section>}
+          <Section title="Branding" description="The official logo will identify this organisation throughout the platform.">
+            <div className="flex items-center gap-4"><div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-dashed border-input bg-muted text-muted-foreground">{organization?.logoUrl ? <img src={organization.logoUrl} alt="Organisation logo" className="h-full w-full object-contain" /> : <ImagePlus size={28}/>}</div><div><p className="text-sm font-medium">Organisation logo</p><p className="mt-1 text-sm text-muted-foreground">Logo uploading will be available once secure storage is connected.</p></div></div>
+          </Section>
+          <Section title="Contact information" description="Optional official contact details for this organisation.">
+            <div className="grid gap-5 sm:grid-cols-2"><Field label="Email address"><input type="email" className={CONTROL} value={values.contactEmail} onChange={(e) => change("contactEmail", e.target.value)} placeholder="office@example.com" /></Field><Field label="Phone number"><input type="tel" className={CONTROL} value={values.contactPhone} onChange={(e) => change("contactPhone", e.target.value)} placeholder="+233" /></Field></div>
+          </Section>
+          <Section title="Subscription" description="Manage the commercial arrangement separately from organisation status.">
+            <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/40 p-4"><CreditCard size={21} className="shrink-0 text-muted-foreground"/><div><p className="text-sm font-medium">Subscription configuration pending</p><p className="mt-1 text-sm text-muted-foreground">Plans and billing arrangements will be connected in the subscription management phase.</p></div></div>
+          </Section>
         </fieldset>
-
-        {/* Form actions */}
-
-        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-gray-100 bg-gray-50/50 p-5 sm:px-6">
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isSubmitting}
-              className="rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
-            >
-              Cancel
-            </button>
-          )}
-
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {isSubmitting && <Loader2 size={16} className="animate-spin" />}
-
-            {isSubmitting
-              ? "Saving..."
-              : isEditing
-                ? "Save Changes"
-                : "Create Organisation"}
-          </button>
-        </div>
+        {error && <p role="alert" className="mx-5 mt-5 rounded-xl bg-destructive-soft p-4 text-sm text-destructive sm:mx-8">{error}</p>}
+        <footer className="flex flex-wrap items-center justify-between gap-4 px-5 py-6 sm:px-8"><p className="text-sm text-muted-foreground">* Required fields</p><div className="flex flex-wrap gap-3">{onClose && <button type="button" disabled={saving} onClick={onClose} className="rounded-xl border border-input px-5 py-3 text-sm font-medium hover:bg-muted disabled:opacity-50">Cancel</button>}<button type="submit" disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">{saving && <Loader2 size={16} className="animate-spin" />}{saving ? "Saving…" : editing ? "Save changes" : "Create organisation"}</button></div></footer>
       </form>
     </div>
   );
 };
-
 export default OrganizationForm;
