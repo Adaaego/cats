@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Building2, Loader2, X } from "lucide-react";
-
 import {
   COUNTRIES,
   DENOMINATIONS,
@@ -13,6 +12,7 @@ import {
   getAdministrativeAreaLabel,
   getEcclesiasticalAreas,
   getOrganizationTypeConfig,
+  getOrganizationTypeLabel,
 } from "../../Lib/organizationConfig";
 
 import {
