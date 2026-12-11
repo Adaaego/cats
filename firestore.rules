@@ -42,10 +42,10 @@ service cloud.firestore {
     }
 
     function isPlatformOwner() {
-      return hasActiveAccess()
-        && request.auth.token.get("platform_owner", false) == true
-        && userProfile().get("role", "") == "platform_owner";
-    }
+  return hasActiveAccess()
+    && request.auth.uid == "pQM2hIy6yHg6Uok7jmE7It8hqAi1"
+    && userProfile().get("role", "") == "platform_owner";
+}
 
     // Temporary access to existing parish records
 
