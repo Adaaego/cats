@@ -334,8 +334,9 @@ const inheritParentFields = (values, parent) => {
 };
 
 const validateChildType = (parent, type) => {
-  const allowed = DENOMINATION_HIERARCHY?.[parent.denomination]?.[parent.type] ??
-    ORGANIZATION_HIERARCHY?.[parent.type] ?? [];
+  const allowed =
+  DENOMINATION_HIERARCHY?.[parent.denomination]?.[parent.type] ??
+  ORGANIZATION_HIERARCHY?.[parent.type] ?? [];
   if (!allowed.includes(type)) {
     throw new HttpsError(
         "invalid-argument",

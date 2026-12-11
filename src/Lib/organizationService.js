@@ -35,12 +35,21 @@ const updateOrganizationStatusCallable = httpsCallable(
   "updateOrganizationStatus"
 );
 
+// Organisation classifications
+
+const CHURCH_TYPES = ["parish", "church", "branch"];
+
 // Normalize Firestore organisation records
 
 const mapOrganization = (snapshot) => ({
   ...snapshot.data(),
   id: snapshot.id,
 });
+
+// Determine whether an organisation is currently registered
+
+const isRegisteredOrganization = (organization) =>
+  organization.status !== ORGANIZATION_STATUS.ARCHIVED;
 
 // Subscribe to all organisations
 
@@ -210,10 +219,13 @@ export const restoreOrganization = (organizationId) =>
 export const getChildOrganizations = (
   organizations = [],
   parentId
-) =>
-  organizations.filter(
+) => {
+  if (!parentId) return [];
+
+  return organizations.filter(
     (organization) => organization.parentId === parentId
   );
+};
 
 // Retrieve organisations without a parent
 
@@ -240,23 +252,41 @@ export const getDescendantOrganizations = (
   );
 };
 
+// Retrieve registered direct child organisations
+
+export const getRegisteredChildOrganizations = (
+  organizations = [],
+  organizationId
+) =>
+  getChildOrganizations(
+    organizations,
+    organizationId
+  ).filter(isRegisteredOrganization);
+
+// Retrieve all registered descendants
+
+export const getRegisteredDescendants = (
+  organizations = [],
+  organizationId
+) =>
+  getDescendantOrganizations(
+    organizations,
+    organizationId
+  ).filter(isRegisteredOrganization);
+
 // Retrieve registered churches within an organisation
 
 export const getRegisteredChurches = (
   organizations = [],
   organizationId
-) => {
-  const churchTypes = ["parish", "church", "branch"];
-
-  return getDescendantOrganizations(
+) =>
+  getRegisteredDescendants(
     organizations,
     organizationId
   ).filter(
     (organization) =>
-      churchTypes.includes(organization.type) &&
-      organization.status !== ORGANIZATION_STATUS.ARCHIVED
+      CHURCH_TYPES.includes(organization.type)
   );
-};
 
 // Calculate registered church count
 
@@ -269,14 +299,103 @@ export const getRegisteredChurchCount = (
     organizationId
   ).length;
 
+// Group organisation counts by type
+
+export const getOrganizationCountsByType = (
+  organizations = []
+) => {
+  const counts = new Map();
+
+  organizations
+    .filter(isRegisteredOrganization)
+    .forEach((organization) => {
+      const type = organization.type || "other";
+
+      counts.set(type, (counts.get(type) ?? 0) + 1);
+    });
+
+  return Object.fromEntries(counts);
+};
+
+// Calculate hierarchy statistics for an organisation
+
+export const getOrganizationHierarchyStats = (
+  organizations = [],
+  organizationId
+) => {
+  const children = getRegisteredChildOrganizations(
+    organizations,
+    organizationId
+  );
+
+  const descendants = getRegisteredDescendants(
+    organizations,
+    organizationId
+  );
+
+  const registeredChurchCount = descendants.filter(
+    (organization) =>
+      CHURCH_TYPES.includes(organization.type)
+  ).length;
+
+  return {
+    directChildCount: children.length,
+
+    descendantCount: descendants.length,
+
+    registeredChurchCount,
+
+    activeDescendantCount: descendants.filter(
+      (organization) =>
+        organization.status === ORGANIZATION_STATUS.ACTIVE
+    ).length,
+
+    inactiveDescendantCount: descendants.filter(
+      (organization) =>
+        organization.status === ORGANIZATION_STATUS.INACTIVE
+    ).length,
+
+    directChildrenByType:
+      getOrganizationCountsByType(children),
+
+    descendantsByType:
+      getOrganizationCountsByType(descendants),
+  };
+};
+
+// Normalize an optional declared church count
+
+const normalizeDeclaredChurchCount = (value) => {
+  if (
+    value === null ||
+    value === undefined ||
+    (typeof value === "string" && !value.trim())
+  ) {
+    return null;
+  }
+
+  if (
+    typeof value !== "number" &&
+    typeof value !== "string"
+  ) {
+    return null;
+  }
+
+  const count = Number(value);
+
+  return Number.isSafeInteger(count) && count >= 0
+    ? count
+    : null;
+};
+
 // Calculate platform adoption across affiliated churches
 
 export const getOrganizationAdoption = (
   organization,
   organizations = []
 ) => {
-  const declaredChurchCount = Number(
-    organization?.declaredChurchCount ?? 0
+  const declaredChurchCount = normalizeDeclaredChurchCount(
+    organization?.declaredChurchCount
   );
 
   const registeredChurchCount = getRegisteredChurchCount(
@@ -285,6 +404,7 @@ export const getOrganizationAdoption = (
   );
 
   const adoptionRate =
+    declaredChurchCount !== null &&
     declaredChurchCount > 0
       ? Math.round(
           (registeredChurchCount / declaredChurchCount) *
