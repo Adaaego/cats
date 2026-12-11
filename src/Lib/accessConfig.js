@@ -35,20 +35,7 @@ export const ROLE_ROUTES = {
 
 // Suggested organisation types.
 // These describe organisations rather than determine hierarchy.
-
-export const ORGANIZATION_TYPES = [
-  { value: "global", label: "Global" },
-  { value: "continental", label: "Continental" },
-  { value: "regional", label: "Regional" },
-  { value: "national", label: "National" },
-  { value: "province", label: "Province" },
-  { value: "diocese", label: "Diocese" },
-  { value: "district", label: "District" },
-  { value: "parish", label: "Parish" },
-  { value: "church", label: "Church" },
-  { value: "branch", label: "Branch" },
-  { value: "other", label: "Other" },
-];
+export { ORGANIZATION_TYPES } from "./organizationConfig";
 
 // Account statuses
 
