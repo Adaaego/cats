@@ -1,5 +1,5 @@
-const { onCall, HttpsError } = require(
-  "firebase-functions/v2/https"
+const {onCall, HttpsError} = require(
+    "firebase-functions/v2/https",
 );
 
 const {
@@ -91,8 +91,8 @@ const required = (value, label) => {
 
   if (!result) {
     throw new HttpsError(
-      "invalid-argument",
-      `${label} is required.`
+        "invalid-argument",
+        `${label} is required.`,
     );
   }
 
@@ -106,8 +106,8 @@ const validateId = (value, label) => {
 
   if (id.includes("/") || id === "." || id === "..") {
     throw new HttpsError(
-      "invalid-argument",
-      `Invalid ${label.toLowerCase()}.`
+        "invalid-argument",
+        `Invalid ${label.toLowerCase()}.`,
     );
   }
 
@@ -119,8 +119,8 @@ const validateId = (value, label) => {
 const requirePlatformOwner = async (request) => {
   if (!request.auth) {
     throw new HttpsError(
-      "unauthenticated",
-      "You must be signed in."
+        "unauthenticated",
+        "You must be signed in.",
     );
   }
 
@@ -129,17 +129,17 @@ const requirePlatformOwner = async (request) => {
     request.auth.token.email_verified !== true
   ) {
     throw new HttpsError(
-      "permission-denied",
-      "Platform owner access is required."
+        "permission-denied",
+        "Platform owner access is required.",
     );
   }
 
   const db = getFirestore();
 
   const snapshot = await db
-    .collection("users")
-    .doc(request.auth.uid)
-    .get();
+      .collection("users")
+      .doc(request.auth.uid)
+      .get();
 
   const profile = snapshot.data();
 
@@ -150,8 +150,8 @@ const requirePlatformOwner = async (request) => {
     profile.status !== "active"
   ) {
     throw new HttpsError(
-      "permission-denied",
-      "Your account does not have platform access."
+        "permission-denied",
+        "Your account does not have platform access.",
     );
   }
 
@@ -167,8 +167,8 @@ const validateOrganization = (values = {}) => {
     Array.isArray(values)
   ) {
     throw new HttpsError(
-      "invalid-argument",
-      "Invalid organisation data."
+        "invalid-argument",
+        "Invalid organisation data.",
     );
   }
 
@@ -176,21 +176,21 @@ const validateOrganization = (values = {}) => {
   const type = required(values.type, "Organisation type");
 
   const denomination = required(
-    values.denomination,
-    "Denomination"
+      values.denomination,
+      "Denomination",
   );
 
   if (!ORGANIZATION_TYPES.includes(type)) {
     throw new HttpsError(
-      "invalid-argument",
-      "Invalid organisation type."
+        "invalid-argument",
+        "Invalid organisation type.",
     );
   }
 
   if (!DENOMINATIONS.includes(denomination)) {
     throw new HttpsError(
-      "invalid-argument",
-      "Invalid denomination."
+        "invalid-argument",
+        "Invalid denomination.",
     );
   }
 
@@ -203,20 +203,20 @@ const validateOrganization = (values = {}) => {
 
   if (requiresCountry && !countryCode) {
     throw new HttpsError(
-      "invalid-argument",
-      "Country is required."
+        "invalid-argument",
+        "Country is required.",
     );
   }
 
   if (countryCode && !COUNTRIES.includes(countryCode)) {
     throw new HttpsError(
-      "invalid-argument",
-      "Unsupported country."
+        "invalid-argument",
+        "Unsupported country.",
     );
   }
 
   const administrativeArea = clean(
-    values.administrativeArea
+      values.administrativeArea,
   );
 
   if (
@@ -224,8 +224,8 @@ const validateOrganization = (values = {}) => {
     !administrativeArea
   ) {
     throw new HttpsError(
-      "invalid-argument",
-      "Administrative area is required."
+        "invalid-argument",
+        "Administrative area is required.",
     );
   }
 
@@ -236,15 +236,15 @@ const validateOrganization = (values = {}) => {
     ).includes(administrativeArea)
   ) {
     throw new HttpsError(
-      "invalid-argument",
-      "Invalid administrative area."
+        "invalid-argument",
+        "Invalid administrative area.",
     );
   }
 
   // Validate ecclesiastical area
 
   const ecclesiasticalArea = clean(
-    values.ecclesiasticalArea
+      values.ecclesiasticalArea,
   );
 
   const supportedAreas =
@@ -255,8 +255,8 @@ const validateOrganization = (values = {}) => {
     !supportedAreas.includes(ecclesiasticalArea)
   ) {
     throw new HttpsError(
-      "invalid-argument",
-      "Invalid ecclesiastical area."
+        "invalid-argument",
+        "Invalid ecclesiastical area.",
     );
   }
 
@@ -266,8 +266,8 @@ const validateOrganization = (values = {}) => {
     !ecclesiasticalArea
   ) {
     throw new HttpsError(
-      "invalid-argument",
-      "Diocese is required."
+        "invalid-argument",
+        "Diocese is required.",
     );
   }
 
@@ -280,8 +280,8 @@ const validateOrganization = (values = {}) => {
 
     if (!ORGANIZATION_SIZES.includes(size)) {
       throw new HttpsError(
-        "invalid-argument",
-        "Invalid organisation size."
+          "invalid-argument",
+          "Invalid organisation size.",
       );
     }
   }
@@ -300,8 +300,8 @@ const validateOrganization = (values = {}) => {
       typeof rawCount === "boolean"
     ) {
       throw new HttpsError(
-        "invalid-argument",
-        "Number of affiliated churches is required."
+          "invalid-argument",
+          "Number of affiliated churches is required.",
       );
     }
 
@@ -312,8 +312,8 @@ const validateOrganization = (values = {}) => {
       declaredChurchCount < 0
     ) {
       throw new HttpsError(
-        "invalid-argument",
-        "Church count must be a non-negative whole number."
+          "invalid-argument",
+          "Church count must be a non-negative whole number.",
       );
     }
   }
@@ -324,15 +324,15 @@ const validateOrganization = (values = {}) => {
 
   if (!ORGANIZATION_STATUSES.includes(status)) {
     throw new HttpsError(
-      "invalid-argument",
-      "Invalid organisation status."
+        "invalid-argument",
+        "Invalid organisation status.",
     );
   }
 
   // Validate contact information
 
   const contactEmail = clean(
-    values.contactEmail
+      values.contactEmail,
   ).toLowerCase();
 
   const contactPhone = clean(values.contactPhone);
@@ -342,8 +342,8 @@ const validateOrganization = (values = {}) => {
     !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)
   ) {
     throw new HttpsError(
-      "invalid-argument",
-      "Invalid contact email."
+        "invalid-argument",
+        "Invalid contact email.",
     );
   }
 
@@ -373,16 +373,16 @@ exports.createOrganization = onCall(async (request) => {
   const db = getFirestore();
 
   const organizationRef = db
-    .collection("organizations")
-    .doc();
+      .collection("organizations")
+      .doc();
 
   const newTenantRef = db
-    .collection("tenants")
-    .doc();
+      .collection("tenants")
+      .doc();
 
-  const parentId = clean(values.parentId)
-    ? validateId(values.parentId, "Parent organisation ID")
-    : null;
+  const parentId = clean(values.parentId) ?
+    validateId(values.parentId, "Parent organisation ID") :
+    null;
 
   await db.runTransaction(async (transaction) => {
     let tenantId;
@@ -390,17 +390,17 @@ exports.createOrganization = onCall(async (request) => {
 
     if (parentId) {
       const parentRef = db
-        .collection("organizations")
-        .doc(parentId);
+          .collection("organizations")
+          .doc(parentId);
 
       const parentSnapshot = await transaction.get(
-        parentRef
+          parentRef,
       );
 
       if (!parentSnapshot.exists) {
         throw new HttpsError(
-          "not-found",
-          "Parent organisation does not exist."
+            "not-found",
+            "Parent organisation does not exist.",
         );
       }
 
@@ -408,15 +408,15 @@ exports.createOrganization = onCall(async (request) => {
 
       if (parent.status !== "active") {
         throw new HttpsError(
-          "failed-precondition",
-          "Parent organisation must be active."
+            "failed-precondition",
+            "Parent organisation must be active.",
         );
       }
 
       if (parent.denomination !== organization.denomination) {
         throw new HttpsError(
-          "invalid-argument",
-          "Parent organisation denomination must match."
+            "invalid-argument",
+            "Parent organisation denomination must match.",
         );
       }
 
@@ -425,21 +425,21 @@ exports.createOrganization = onCall(async (request) => {
         !Array.isArray(parent.ancestorIds)
       ) {
         throw new HttpsError(
-          "failed-precondition",
-          "Parent organisation has an invalid hierarchy."
+            "failed-precondition",
+            "Parent organisation has an invalid hierarchy.",
         );
       }
 
       tenantId = parent.tenantId;
 
       const tenantSnapshot = await transaction.get(
-        db.collection("tenants").doc(tenantId)
+          db.collection("tenants").doc(tenantId),
       );
 
       if (!tenantSnapshot.exists) {
         throw new HttpsError(
-          "failed-precondition",
-          "Parent organisation tenant does not exist."
+            "failed-precondition",
+            "Parent organisation tenant does not exist.",
         );
       }
 
@@ -489,8 +489,8 @@ exports.updateOrganization = onCall(async (request) => {
   const uid = await requirePlatformOwner(request);
 
   const organizationId = validateId(
-    request.data?.organizationId,
-    "Organisation ID"
+      request.data?.organizationId,
+      "Organisation ID",
   );
 
   const values = request.data?.values;
@@ -501,26 +501,26 @@ exports.updateOrganization = onCall(async (request) => {
     Array.isArray(values)
   ) {
     throw new HttpsError(
-      "invalid-argument",
-      "Organisation details are required."
+        "invalid-argument",
+        "Organisation details are required.",
     );
   }
 
   const db = getFirestore();
 
   const organizationRef = db
-    .collection("organizations")
-    .doc(organizationId);
+      .collection("organizations")
+      .doc(organizationId);
 
   await db.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(
-      organizationRef
+        organizationRef,
     );
 
     if (!snapshot.exists) {
       throw new HttpsError(
-        "not-found",
-        "Organisation does not exist."
+          "not-found",
+          "Organisation does not exist.",
       );
     }
 
@@ -530,15 +530,15 @@ exports.updateOrganization = onCall(async (request) => {
 
     if (
       Object.prototype.hasOwnProperty.call(
-        values,
-        "parentId"
+          values,
+          "parentId",
       ) &&
       (values.parentId || null) !==
         (existing.parentId || null)
     ) {
       throw new HttpsError(
-        "failed-precondition",
-        "Changing parent organisations is not supported yet."
+          "failed-precondition",
+          "Changing parent organisations is not supported yet.",
       );
     }
 
@@ -551,8 +551,8 @@ exports.updateOrganization = onCall(async (request) => {
         values.denomination !== existing.denomination)
     ) {
       throw new HttpsError(
-        "failed-precondition",
-        "Organisation type and denomination cannot be changed yet."
+          "failed-precondition",
+          "Organisation type and denomination cannot be changed yet.",
       );
     }
 
@@ -572,8 +572,8 @@ exports.updateOrganization = onCall(async (request) => {
 
     if (!existing.parentId && existing.tenantId) {
       const tenantRef = db
-        .collection("tenants")
-        .doc(existing.tenantId);
+          .collection("tenants")
+          .doc(existing.tenantId);
 
       transaction.update(tenantRef, {
         name: organization.name,
@@ -591,99 +591,99 @@ exports.updateOrganization = onCall(async (request) => {
 // Update organisation lifecycle status
 
 exports.updateOrganizationStatus = onCall(
-  async (request) => {
-    const uid = await requirePlatformOwner(request);
+    async (request) => {
+      const uid = await requirePlatformOwner(request);
 
-    const organizationId = validateId(
-      request.data?.organizationId,
-      "Organisation ID"
-    );
-
-    const status = required(
-      request.data?.status,
-      "Organisation status"
-    );
-
-    if (!ORGANIZATION_STATUSES.includes(status)) {
-      throw new HttpsError(
-        "invalid-argument",
-        "Invalid organisation status."
-      );
-    }
-
-    const db = getFirestore();
-
-    const organizationRef = db
-      .collection("organizations")
-      .doc(organizationId);
-
-    await db.runTransaction(async (transaction) => {
-      const snapshot = await transaction.get(
-        organizationRef
+      const organizationId = validateId(
+          request.data?.organizationId,
+          "Organisation ID",
       );
 
-      if (!snapshot.exists) {
+      const status = required(
+          request.data?.status,
+          "Organisation status",
+      );
+
+      if (!ORGANIZATION_STATUSES.includes(status)) {
         throw new HttpsError(
-          "not-found",
-          "Organisation does not exist."
+            "invalid-argument",
+            "Invalid organisation status.",
         );
       }
 
-      const organization = snapshot.data();
+      const db = getFirestore();
 
-      if (status === "active" && organization.parentId) {
-        const parentRef = db
+      const organizationRef = db
           .collection("organizations")
-          .doc(organization.parentId);
+          .doc(organizationId);
 
-        const parentSnapshot = await transaction.get(
-          parentRef
+      await db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(
+            organizationRef,
         );
 
-        if (
-          !parentSnapshot.exists ||
+        if (!snapshot.exists) {
+          throw new HttpsError(
+              "not-found",
+              "Organisation does not exist.",
+          );
+        }
+
+        const organization = snapshot.data();
+
+        if (status === "active" && organization.parentId) {
+          const parentRef = db
+              .collection("organizations")
+              .doc(organization.parentId);
+
+          const parentSnapshot = await transaction.get(
+              parentRef,
+          );
+
+          if (
+            !parentSnapshot.exists ||
           parentSnapshot.data().status !== "active"
-        ) {
-          throw new HttpsError(
-            "failed-precondition",
-            "Parent organisation must be active."
-          );
+          ) {
+            throw new HttpsError(
+                "failed-precondition",
+                "Parent organisation must be active.",
+            );
+          }
         }
-      }
 
-      if (status !== "active") {
-        const childrenQuery = db
-          .collection("organizations")
-          .where("parentId", "==", organizationId);
+        if (status !== "active") {
+          const childrenQuery = db
+              .collection("organizations")
+              .where("parentId", "==", organizationId);
 
-        const childrenSnapshot = await transaction.get(
-          childrenQuery
-        );
+          const childrenSnapshot = await transaction.get(
+              childrenQuery,
+          );
 
-        const hasActiveChildren =
+          const hasActiveChildren =
           childrenSnapshot.docs.some(
-            (child) => child.data().status === "active"
+              (child) => child.data().status === "active",
           );
 
-        if (hasActiveChildren) {
-          throw new HttpsError(
-            "failed-precondition",
-            "Deactivate active child organisations first."
-          );
+          if (hasActiveChildren) {
+            throw new HttpsError(
+                "failed-precondition",
+                "Deactivate active child organisations first.",
+            );
+          }
         }
-      }
 
-      transaction.update(organizationRef, {
-        status,
-        updatedBy: uid,
-        updatedAt: FieldValue.serverTimestamp(),
+        transaction.update(organizationRef, {
+          status,
+          updatedBy: uid,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
       });
-    });
 
-    return {
-      success: true,
-      organizationId,
-      status,
-    };
-  }
+      return {
+        success: true,
+        organizationId,
+        status,
+      };
+    },
 );
