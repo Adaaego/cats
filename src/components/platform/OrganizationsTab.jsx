@@ -7,7 +7,8 @@ import {
   CircleMinus,
   Archive,
   Pencil,
-  Eye,
+  ChevronDown,
+  Church,
   RotateCcw,
   Loader2,
   AlertCircle,
@@ -36,7 +37,7 @@ import {
 } from "../../Lib/organizationService";
 
 const FILTER_CLASS =
-  "w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10";
+  "h-11 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15";
 
 const DEFAULT_FILTERS = {
   search: "",
@@ -49,7 +50,7 @@ const DEFAULT_FILTERS = {
 const STATUS_STYLES = {
   active: "bg-emerald-50 text-emerald-700",
   inactive: "bg-amber-50 text-amber-700",
-  archived: "bg-gray-100 text-gray-600",
+  archived: "bg-gray-100 text-muted-foreground",
 };
 
 // Organisation summary card
@@ -57,11 +58,11 @@ const STATUS_STYLES = {
 const SummaryCard = ({ label, value, icon: Icon }) => (
   <div className="surface-card flex items-center justify-between gap-4 p-5">
     <div>
-      <p className="text-sm font-medium text-gray-500">
+      <p className="text-sm font-medium text-muted-foreground">
         {label}
       </p>
 
-      <p className="mt-2 text-2xl font-semibold tabular-nums text-gray-900">
+      <p className="mt-2 text-2xl font-semibold tabular-nums text-foreground">
         {value}
       </p>
     </div>
@@ -92,11 +93,12 @@ const FilterSelect = ({
   options,
   onChange,
 }) => (
+  <div className="relative min-w-0">
   <select
     aria-label={label}
     value={value}
     onChange={(event) => onChange(event.target.value)}
-    className={FILTER_CLASS}
+    className={`${FILTER_CLASS} appearance-none pr-9`}
   >
     <option value="">{label}</option>
 
@@ -106,7 +108,24 @@ const FilterSelect = ({
       </option>
     ))}
   </select>
+  <ChevronDown size={15} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+  </div>
 );
+
+// Display organisation branding when available, with a safe visual fallback.
+const OrganizationAvatar = ({ organization }) => {
+  const [failedUrl, setFailedUrl] = useState(null);
+  const url = organization.logoUrl;
+  const Icon = ["parish", "church", "branch"].includes(organization.type)
+    ? Church : Building2;
+  return (
+    <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-secondary text-primary">
+      {typeof url === "string" && url.startsWith("https://") && failedUrl !== url ? (
+        <img src={url} alt="" className="size-full object-contain p-1" onError={() => setFailedUrl(url)} />
+      ) : <Icon size={20} />}
+    </span>
+  );
+};
 
 // Organisation table action
 
@@ -125,8 +144,8 @@ const ActionButton = ({
     disabled={disabled}
     className={`rounded-lg p-2 transition disabled:cursor-not-allowed disabled:opacity-40 ${
       destructive
-        ? "text-gray-500 hover:bg-red-50 hover:text-red-600"
-        : "text-gray-500 hover:bg-primary/10 hover:text-primary"
+        ? "text-muted-foreground hover:bg-red-50 hover:text-red-600"
+        : "text-muted-foreground hover:bg-primary/10 hover:text-primary"
     }`}
   >
     <Icon size={17} />
@@ -161,23 +180,23 @@ const StatusConfirmation = ({
   const action = actions[status];
 
   return (
-    <div className="surface-card space-y-5 border border-gray-200 p-5">
+    <div className="surface-card space-y-5 border border-border p-5">
       <div className="flex items-start gap-3">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
           <AlertCircle size={21} />
         </div>
 
         <div>
-          <h3 className="font-semibold text-gray-900">
+          <h3 className="font-semibold text-foreground">
             {action} Organisation
           </h3>
 
-          <p className="mt-1 text-sm text-gray-600">
+          <p className="mt-1 text-sm text-muted-foreground">
             Are you sure you want to {action.toLowerCase()}{" "}
             <strong>{organization.name}</strong>?
           </p>
 
-          <p className="mt-2 text-sm text-gray-500">
+          <p className="mt-2 text-sm text-muted-foreground">
             {descriptions[status]}
           </p>
         </div>
@@ -197,7 +216,7 @@ const StatusConfirmation = ({
           type="button"
           disabled={isSubmitting}
           onClick={onCancel}
-          className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
         >
           Cancel
         </button>
@@ -206,9 +225,9 @@ const StatusConfirmation = ({
           type="button"
           disabled={isSubmitting}
           onClick={onConfirm}
-          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50 ${
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50 ${
             status === ORGANIZATION_STATUS.ARCHIVED
-              ? "bg-red-600 hover:bg-red-700"
+              ? "bg-destructive text-destructive-foreground hover:opacity-90"
               : "bg-primary hover:opacity-90"
           }`}
         >
@@ -350,6 +369,12 @@ const OrganizationsTab = ({
     });
   }, [organizations, organizationMap, filters]);
 
+  const typeCounts = useMemo(() => {
+    const counts = new Map();
+    organizations.forEach(({ type }) => counts.set(type, (counts.get(type) || 0) + 1));
+    return counts;
+  }, [organizations]);
+
   const hasFilters = Object.values(filters).some(Boolean);
 
   // Update individual filters
@@ -452,7 +477,7 @@ const OrganizationsTab = ({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="w-full space-y-6">
       {/* Page header */}
 
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -471,7 +496,7 @@ const OrganizationsTab = ({
               type="button"
               onClick={() => onViewTree(organizations)}
               disabled={isLoading || Boolean(loadError)}
-              className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-medium text-foreground transition hover:bg-muted disabled:opacity-50"
             >
               <Network size={17} />
               Hierarchy
@@ -486,7 +511,7 @@ const OrganizationsTab = ({
               Boolean(loadError) ||
               isUpdatingStatus
             }
-            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-white transition hover:opacity-90 disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
           >
             <Plus size={18} />
             Create Organisation
@@ -558,14 +583,14 @@ const OrganizationsTab = ({
       {/* Organisation directory */}
 
       <div className="surface-card overflow-hidden">
-        <div className="space-y-4 border-b border-gray-100 p-5">
+        <div className="space-y-4 border-b border-border p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="section-heading">
                 Organisation Directory
               </h2>
 
-              <p className="mt-1 text-sm text-gray-500">
+              <p className="mt-1 text-sm text-muted-foreground">
                 View and manage registered organisations.
               </p>
             </div>
@@ -581,65 +606,25 @@ const OrganizationsTab = ({
             )}
           </div>
 
-          {/* Search and filters */}
-
-          <div className="relative">
-            <Search
-              size={17}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-            />
-
-            <input
-              type="search"
-              aria-label="Search organisations"
-              placeholder="Search organisations..."
-              value={filters.search}
-              onChange={(event) =>
-                handleFilterChange(
-                  "search",
-                  event.target.value
-                )
-              }
-              className={`${FILTER_CLASS} pl-10`}
-            />
+          {/* Type navigation and directory filters */}
+          <div className="flex gap-1 overflow-x-auto border-b border-border" aria-label="Organisation types" role="group">
+            {[{ value: "", label: "All organisations" }, ...ORGANIZATION_TYPES.filter(option => typeCounts.has(option.value) || filters.type === option.value)].map(option => (
+              <button key={option.value} type="button" aria-pressed={filters.type === option.value}
+                onClick={() => handleFilterChange("type", option.value)}
+                className={`flex shrink-0 items-center gap-2 border-b-2 px-3 py-3 text-sm font-medium transition ${filters.type === option.value ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+                {option.label}
+                <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs tabular-nums">{option.value ? typeCounts.get(option.value) || 0 : organizations.length}</span>
+              </button>
+            ))}
           </div>
-
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <FilterSelect
-              label="All types"
-              options={ORGANIZATION_TYPES}
-              value={filters.type}
-              onChange={(value) =>
-                handleFilterChange("type", value)
-              }
-            />
-
-            <FilterSelect
-              label="All denominations"
-              options={DENOMINATIONS}
-              value={filters.denomination}
-              onChange={(value) =>
-                handleFilterChange("denomination", value)
-              }
-            />
-
-            <FilterSelect
-              label="All countries"
-              options={COUNTRIES}
-              value={filters.countryCode}
-              onChange={(value) =>
-                handleFilterChange("countryCode", value)
-              }
-            />
-
-            <FilterSelect
-              label="All statuses"
-              options={ORGANIZATION_STATUS_OPTIONS}
-              value={filters.status}
-              onChange={(value) =>
-                handleFilterChange("status", value)
-              }
-            />
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(240px,2fr)_repeat(3,minmax(0,1fr))]">
+            <div className="relative">
+              <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input type="search" aria-label="Search organisations" placeholder="Search organisations..." value={filters.search} onChange={event => handleFilterChange("search", event.target.value)} className={`${FILTER_CLASS} pl-10`} />
+            </div>
+            <FilterSelect label="All denominations" options={DENOMINATIONS} value={filters.denomination} onChange={value => handleFilterChange("denomination", value)} />
+            <FilterSelect label="All countries" options={COUNTRIES} value={filters.countryCode} onChange={value => handleFilterChange("countryCode", value)} />
+            <FilterSelect label="All statuses" options={ORGANIZATION_STATUS_OPTIONS} value={filters.status} onChange={value => handleFilterChange("status", value)} />
           </div>
         </div>
 
@@ -652,7 +637,7 @@ const OrganizationsTab = ({
               className="animate-spin text-primary"
             />
 
-            <p className="text-sm text-gray-500">
+            <p className="text-sm text-muted-foreground">
               Loading organisations...
             </p>
           </div>
@@ -665,14 +650,14 @@ const OrganizationsTab = ({
               className="text-red-500"
             />
 
-            <p className="text-sm text-gray-600">
+            <p className="text-sm text-muted-foreground">
               {loadError}
             </p>
 
             <button
               type="button"
               onClick={handleRetry}
-              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white"
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
             >
               Try Again
             </button>
@@ -685,13 +670,13 @@ const OrganizationsTab = ({
               <Building2 size={26} />
             </div>
 
-            <h3 className="font-semibold text-gray-900">
+            <h3 className="font-semibold text-foreground">
               {hasFilters
                 ? "No matching organisations"
                 : "No organisations yet"}
             </h3>
 
-            <p className="mt-2 max-w-sm text-sm text-gray-500">
+            <p className="mt-2 max-w-sm text-sm text-muted-foreground">
               {hasFilters
                 ? "Try adjusting your search or filters."
                 : "Create your first organisation to begin managing the platform."}
@@ -705,7 +690,7 @@ const OrganizationsTab = ({
                   ? () => setFilters(DEFAULT_FILTERS)
                   : handleCreate
               }
-              className="mt-5 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50"
+              className="mt-5 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
             >
               {hasFilters
                 ? "Clear Filters"
@@ -717,8 +702,8 @@ const OrganizationsTab = ({
 
           <>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1050px] text-left text-sm">
-                <thead className="border-b border-gray-100 bg-gray-50/70 text-xs font-medium text-gray-500">
+              <table className="w-full min-w-[850px] text-left text-sm">
+                <thead className="border-b border-border bg-muted/50 text-xs font-medium text-muted-foreground">
                   <tr>
                     <th scope="col" className="px-5 py-3">
                       Organisation
@@ -726,10 +711,6 @@ const OrganizationsTab = ({
 
                     <th scope="col" className="px-4 py-3">
                       Type
-                    </th>
-
-                    <th scope="col" className="px-4 py-3">
-                      Denomination
                     </th>
 
                     <th scope="col" className="px-4 py-3">
@@ -757,7 +738,7 @@ const OrganizationsTab = ({
                   </tr>
                 </thead>
 
-                <tbody className="divide-y divide-gray-100">
+                <tbody className="divide-y divide-border">
                   {filteredOrganizations.map(
                     (organization) => {
                       const parent = organizationMap.get(
@@ -775,64 +756,39 @@ const OrganizationsTab = ({
                       return (
                         <tr
                           key={organization.id}
-                          className="transition hover:bg-gray-50/60"
+                          className="transition hover:bg-muted/40"
                         >
                           <td className="px-5 py-4">
                             <div className="flex items-center gap-3">
-                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                                <Building2 size={17} />
-                              </div>
-
-                              <div>
-                                {onViewOrganization ? (
-                                  <button
-                                    type="button"
-                                    disabled={isUpdatingStatus}
-                                    onClick={() =>
-                                      onViewOrganization(
-                                        organization.id
-                                      )
-                                    }
-                                    className="text-left font-medium text-gray-900 hover:text-primary disabled:opacity-50"
-                                  >
-                                    {organization.name}
-                                  </button>
-                                ) : (
-                                  <p className="font-medium text-gray-900">
-                                    {organization.name}
-                                  </p>
-                                )}
-
-                                {organization.contactEmail && (
-                                  <p className="mt-1 text-xs text-gray-500">
-                                    {organization.contactEmail}
-                                  </p>
-                                )}
-                              </div>
+                              {onViewOrganization ? (
+                                <button type="button" disabled={isUpdatingStatus} onClick={() => onViewOrganization(organization.id)} className="group flex items-center gap-3 text-left disabled:opacity-50">
+                                  <OrganizationAvatar organization={organization} />
+                                  <span className="min-w-0">
+                                    <span className="block font-semibold text-primary group-hover:underline">{organization.name}</span>
+                                    <span className="mt-1 block text-xs text-muted-foreground">{getDenominationLabel(organization.denomination)}{organization.contactEmail ? ` · ${organization.contactEmail}` : ""}</span>
+                                  </span>
+                                </button>
+                              ) : (
+                                <><OrganizationAvatar organization={organization} /><span className="font-semibold">{organization.name}</span></>
+                              )}
                             </div>
                           </td>
 
-                          <td className="px-4 py-4 text-gray-600">
+                          <td className="px-4 py-4 text-muted-foreground">
                             {getOrganizationTypeLabel(
                               organization.type
                             )}
                           </td>
 
-                          <td className="px-4 py-4 text-gray-600">
-                            {getDenominationLabel(
-                              organization.denomination
-                            )}
-                          </td>
-
                           <td className="px-4 py-4">
-                            <p className="text-gray-700">
+                            <p className="text-foreground">
                               {getCountryLabel(
                                 organization.countryCode
                               ) || "—"}
                             </p>
 
                             {organization.administrativeArea && (
-                              <p className="mt-1 text-xs text-gray-500">
+                              <p className="mt-1 text-xs text-muted-foreground">
                                 {getAdministrativeAreaName(
                                   organization.countryCode,
                                   organization.administrativeArea
@@ -841,14 +797,14 @@ const OrganizationsTab = ({
                             )}
                           </td>
 
-                          <td className="px-4 py-4 text-gray-600">
+                          <td className="px-4 py-4 text-muted-foreground">
                             {parent?.name ||
                               (organization.parentId
                                 ? "Unavailable"
                                 : "Independent")}
                           </td>
 
-                          <td className="px-4 py-4 text-gray-600">
+                          <td className="px-4 py-4 text-muted-foreground">
                             {getOrganizationSizeLabel(
                               organization.size
                             ) || "—"}
@@ -862,19 +818,6 @@ const OrganizationsTab = ({
 
                           <td className="px-5 py-4">
                             <div className="flex items-center justify-end gap-1">
-                              {onViewOrganization && (
-                                <ActionButton
-                                  icon={Eye}
-                                  label="View organisation"
-                                  disabled={isUpdatingStatus}
-                                  onClick={() =>
-                                    onViewOrganization(
-                                      organization.id
-                                    )
-                                  }
-                                />
-                              )}
-
                               {!isArchived && (
                                 <ActionButton
                                   icon={Pencil}
@@ -942,7 +885,7 @@ const OrganizationsTab = ({
 
             {/* Directory record count */}
 
-            <div className="border-t border-gray-100 px-5 py-4 text-sm text-gray-500">
+            <div className="border-t border-border px-5 py-4 text-sm text-muted-foreground">
               Showing {filteredOrganizations.length} of{" "}
               {organizations.length} organisations
             </div>
