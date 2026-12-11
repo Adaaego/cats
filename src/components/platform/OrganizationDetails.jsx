@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import {
   ArrowLeft,
+  Plus,
   Building2,
   Pencil,
   Globe2,
@@ -34,6 +36,7 @@ import {
   subscribeToOrganizations,
   getChildOrganizations,
   getOrganizationAdoption,
+  getOrganizationHierarchyStats,
 } from "../../Lib/organizationService";
 
 const STATUS_STYLES = {
@@ -82,7 +85,7 @@ const DetailCard = ({
   children,
 }) => (
   <section className="surface-card overflow-hidden">
-    <div className="flex items-start gap-3 border-b border-gray-100 p-5">
+    <div className="flex items-start gap-3 border-b border-border p-5 sm:p-6">
       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
         <Icon size={19} />
       </div>
@@ -91,14 +94,14 @@ const DetailCard = ({
         <h2 className="section-heading">{title}</h2>
 
         {description && (
-          <p className="mt-1 text-sm text-gray-500">
+          <p className="mt-1 text-sm text-muted-foreground">
             {description}
           </p>
         )}
       </div>
     </div>
 
-    <div className="p-5">{children}</div>
+    <div className="p-5 sm:p-6">{children}</div>
   </section>
 );
 
@@ -106,11 +109,11 @@ const DetailCard = ({
 
 const DetailField = ({ label, value }) => (
   <div className="min-w-0 space-y-1">
-    <dt className="text-xs font-medium text-gray-500">
+    <dt className="text-xs font-medium text-muted-foreground">
       {label}
     </dt>
 
-    <dd className="break-words text-sm font-medium text-gray-800">
+    <dd className="break-words text-sm font-medium text-foreground">
       {value ?? "—"}
     </dd>
   </div>
@@ -119,16 +122,31 @@ const DetailField = ({ label, value }) => (
 // Organisation adoption metric
 
 const Metric = ({ label, value }) => (
-  <div className="rounded-xl border border-gray-100 bg-gray-50/60 p-4">
-    <p className="text-xs font-medium text-gray-500">
+  <div className="rounded-xl border border-border bg-card p-4">
+    <p className="text-xs font-medium text-muted-foreground">
       {label}
     </p>
 
-    <p className="mt-2 text-2xl font-semibold tabular-nums text-gray-900">
+    <p className="mt-2 text-2xl font-semibold tabular-nums text-foreground">
       {value ?? "—"}
     </p>
   </div>
 );
+
+// Display the organisation logo with a fallback for missing or invalid images.
+const OrganizationLogo = ({ organization, large = false }) => {
+  const [failedUrl, setFailedUrl] = useState(null);
+  const url = organization.logoUrl;
+  const Icon = ["parish", "church", "branch"].includes(organization.type)
+    ? Church : Building2;
+  return (
+    <div className={`flex shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-primary/5 text-primary ${large ? "h-20 w-20" : "h-11 w-11"}`}>
+      {url && failedUrl !== url ? (
+        <img src={url} alt="" className="h-full w-full object-contain p-1" onError={() => setFailedUrl(url)} />
+      ) : <Icon size={large ? 34 : 20} />}
+    </div>
+  );
+};
 
 // Organisation relationship row
 
@@ -140,19 +158,17 @@ const OrganizationLink = ({
     type="button"
     disabled={!onSelect}
     onClick={() => onSelect?.(organization.id)}
-    className="flex w-full items-center justify-between gap-3 rounded-xl border border-gray-100 p-3 text-left transition enabled:hover:border-primary/30 enabled:hover:bg-primary/5"
+    className="flex w-full items-center justify-between gap-3 rounded-xl border border-border p-3 text-left transition enabled:hover:border-primary/30 enabled:hover:bg-primary/5"
   >
     <div className="flex min-w-0 items-center gap-3">
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-        <Building2 size={17} />
-      </div>
+      <OrganizationLogo organization={organization} />
 
       <div className="min-w-0">
-        <p className="truncate text-sm font-medium text-gray-800">
+        <p className="truncate text-sm font-medium text-foreground">
           {organization.name}
         </p>
 
-        <p className="mt-1 text-xs text-gray-500">
+        <p className="mt-1 text-xs text-muted-foreground">
           {getOrganizationTypeLabel(organization.type)}
         </p>
       </div>
@@ -173,10 +189,13 @@ const OrganizationDetails = ({
   onBack,
   onViewOrganization,
 }) => {
+  const reduceMotion = useReducedMotion();
   const [organizations, setOrganizations] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [isEditing, setIsEditing] = useState(false);
+  const [isCreatingChild, setIsCreatingChild] = useState(false);
+  const [activeTab, setActiveTab] = useState("overview");
   const [successMessage, setSuccessMessage] = useState("");
   const [subscriptionVersion, setSubscriptionVersion] =
     useState(0);
@@ -263,6 +282,13 @@ const OrganizationDetails = ({
     [organizations, organization]
   );
 
+  const stats = useMemo(
+    () => getOrganizationHierarchyStats(organizations, organizationId),
+    [organizations, organizationId]
+  );
+
+  const canAddChild = organization?.status === ORGANIZATION_STATUS.ACTIVE;
+
   const typeConfig = getOrganizationTypeConfig(
     organization?.type,
     organization?.denomination
@@ -296,6 +322,8 @@ const OrganizationDetails = ({
 
   const handleViewOrganization = (id) => {
     setIsEditing(false);
+    setIsCreatingChild(false);
+    setActiveTab("overview");
     setSuccessMessage("");
     onViewOrganization?.(id);
   };
@@ -310,7 +338,7 @@ const OrganizationDetails = ({
           className="animate-spin text-primary"
         />
 
-        <p className="text-sm text-gray-500">
+        <p className="text-sm text-muted-foreground">
           Loading organisation details...
         </p>
       </div>
@@ -330,7 +358,7 @@ const OrganizationDetails = ({
             : "Organisation not found"}
         </h2>
 
-        <p className="text-sm text-gray-500">
+        <p className="text-sm text-muted-foreground">
           {loadError ||
             "This organisation could not be found."}
         </p>
@@ -340,7 +368,7 @@ const OrganizationDetails = ({
             <button
               type="button"
               onClick={onBack}
-              className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700"
+              className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground"
             >
               Go Back
             </button>
@@ -350,13 +378,31 @@ const OrganizationDetails = ({
             <button
               type="button"
               onClick={handleRetry}
-              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white"
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
             >
               Try Again
             </button>
           )}
         </div>
       </div>
+    );
+  }
+
+  // Child organisation creation form
+
+  if (isCreatingChild && canAddChild) {
+    return (
+      <OrganizationForm
+        key={`child-${organization.id}`}
+        parentOrganization={organization}
+        organizations={organizations}
+        onClose={() => setIsCreatingChild(false)}
+        onSuccess={() => {
+          setIsCreatingChild(false);
+          setActiveTab("organizations");
+          setSuccessMessage("Affiliated organisation created successfully.");
+        }}
+      />
     );
   }
 
@@ -375,14 +421,14 @@ const OrganizationDetails = ({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="w-full min-w-0 space-y-6">
       {/* Back navigation */}
 
       {onBack && (
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-2 text-sm font-medium text-gray-500 transition hover:text-primary"
+          className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground transition hover:text-primary"
         >
           <ArrowLeft size={17} />
           Back to Organisations
@@ -391,12 +437,10 @@ const OrganizationDetails = ({
 
       {/* Organisation header */}
 
-      <div className="surface-card p-5 sm:p-6">
+      <div className="surface-card p-6 sm:p-8">
         <div className="flex flex-wrap items-start justify-between gap-5">
-          <div className="flex items-start gap-4">
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <Building2 size={27} />
-            </div>
+          <div className="flex items-center gap-5">
+            <OrganizationLogo organization={organization} large />
 
             <div>
               <div className="flex flex-wrap items-center gap-3">
@@ -407,7 +451,7 @@ const OrganizationDetails = ({
                 <StatusBadge status={organization.status} />
               </div>
 
-              <p className="mt-2 text-sm text-gray-500">
+              <p className="mt-2 text-sm text-muted-foreground">
                 {[
                   getDenominationLabel(
                     organization.denomination
@@ -425,23 +469,25 @@ const OrganizationDetails = ({
             </div>
           </div>
 
+          <div className="flex flex-wrap gap-2">
           {organization.status !==
             ORGANIZATION_STATUS.ARCHIVED && (
             <button
               type="button"
               onClick={() => setIsEditing(true)}
-              className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 transition hover:border-primary/30 hover:text-primary"
+              className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-medium text-foreground transition hover:border-primary/30 hover:text-primary"
             >
               <Pencil size={16} />
               Edit Organisation
             </button>
           )}
+          </div>
         </div>
 
         {/* Organisation hierarchy breadcrumb */}
 
         {ancestors.length > 0 && (
-          <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-4 text-xs text-gray-500">
+          <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border pt-4 text-xs text-muted-foreground">
             {ancestors.map((ancestor) => (
               <div
                 key={ancestor.id}
@@ -462,7 +508,7 @@ const OrganizationDetails = ({
               </div>
             ))}
 
-            <span className="font-medium text-gray-800">
+            <span className="font-medium text-foreground">
               {organization.name}
             </span>
           </div>
@@ -480,9 +526,42 @@ const OrganizationDetails = ({
         </div>
       )}
 
+      <nav aria-label="Organisation workspace" className="flex gap-2 overflow-x-auto border-b border-border">
+        {[
+          ["overview", "Overview"],
+          ["organizations", "Organisations"],
+          ["users", "Users"],
+          ["invitations", "Invitations"],
+          ["subscription", "Subscription"],
+        ].map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            aria-current={activeTab === id ? "page" : undefined}
+            onClick={() => setActiveTab(id)}
+            className={`relative shrink-0 px-5 py-4 text-sm font-medium transition-colors ${activeTab === id ? "text-primary" : "text-muted-foreground hover:text-primary"}`}
+          >
+            {label}
+            {activeTab === id && (
+              <motion.span layoutId={`organization-tab-${organization.id}`} className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-primary" transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 35 }} />
+            )}
+          </button>
+        ))}
+      </nav>
+
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div key={activeTab} initial={reduceMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} exit={reduceMotion ? { opacity: 1 } : { opacity: 0 }} transition={{ duration: reduceMotion ? 0 : 0.16 }}>
+      {activeTab === "overview" && (
+        <div className="space-y-6">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Metric label="Direct Affiliates" value={stats.directChildCount} />
+        <Metric label="All Affiliated Organisations" value={stats.descendantCount} />
+        <Metric label="Registered Churches" value={stats.registeredChurchCount} />
+      </div>
+
       {/* Affiliated church adoption */}
 
-      {typeConfig.requiresChurchCount && adoption && (
+      {typeConfig.allowsChurchCount && adoption && (
         <DetailCard
           title="Platform Adoption"
           description="Track affiliated churches registered on the platform."
@@ -490,8 +569,8 @@ const OrganizationDetails = ({
         >
           <div className="grid gap-3 sm:grid-cols-3">
             <Metric
-              label="Affiliated Churches"
-              value={organization.declaredChurchCount}
+              label="Declared Affiliated Churches"
+              value={adoption?.declaredChurchCount ?? "Not provided"}
             />
 
             <Metric
@@ -502,8 +581,8 @@ const OrganizationDetails = ({
             <Metric
               label="Platform Adoption"
               value={
-                adoption.adoptionPercentage != null
-                  ? `${adoption.adoptionPercentage}%`
+                adoption.adoptionRate != null
+                  ? `${adoption.adoptionRate}%`
                   : "—"
               }
             />
@@ -511,7 +590,7 @@ const OrganizationDetails = ({
         </DetailCard>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-2">
         {/* Organisation profile */}
 
         <DetailCard
@@ -557,10 +636,10 @@ const OrganizationDetails = ({
               />
             )}
 
-            {typeConfig.requiresChurchCount && (
+            {typeConfig.allowsChurchCount && (
               <DetailField
-                label="Affiliated Churches"
-                value={organization.declaredChurchCount}
+                label="Declared Affiliated Churches"
+                value={adoption?.declaredChurchCount ?? "Not provided"}
               />
             )}
           </dl>
@@ -626,11 +705,11 @@ const OrganizationDetails = ({
               />
 
               <div className="min-w-0">
-                <p className="text-xs text-gray-500">
+                <p className="text-xs text-muted-foreground">
                   Email Address
                 </p>
 
-                <p className="mt-1 break-words text-sm font-medium text-gray-800">
+                <p className="mt-1 break-words text-sm font-medium text-foreground">
                   {organization.contactEmail ||
                     "Not provided"}
                 </p>
@@ -644,11 +723,11 @@ const OrganizationDetails = ({
               />
 
               <div>
-                <p className="text-xs text-gray-500">
+                <p className="text-xs text-muted-foreground">
                   Phone Number
                 </p>
 
-                <p className="mt-1 text-sm font-medium text-gray-800">
+                <p className="mt-1 text-sm font-medium text-foreground">
                   {organization.contactPhone ||
                     "Not provided"}
                 </p>
@@ -687,6 +766,20 @@ const OrganizationDetails = ({
         </DetailCard>
       </div>
 
+        </div>
+      )}
+
+      {activeTab === "organizations" && (
+        <div className="space-y-6">
+          <DetailCard title="Affiliation Breakdown" icon={Network} description="Registered descendants by organisation type, excluding archived records.">
+            {Object.keys(stats.descendantsByType).length ? (
+              <div className="grid gap-3 sm:grid-cols-3">
+                {Object.entries(stats.descendantsByType).map(([type, count]) => (
+                  <Metric key={type} label={getOrganizationTypeLabel(type)} value={count} />
+                ))}
+              </div>
+            ) : <p className="text-sm text-muted-foreground">No registered descendants yet.</p>}
+          </DetailCard>
       {/* Organisation relationships */}
 
       <DetailCard
@@ -696,7 +789,7 @@ const OrganizationDetails = ({
       >
         <div className="space-y-6">
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold text-gray-800">
+            <h3 className="text-sm font-semibold text-foreground">
               Parent Organisation
             </h3>
 
@@ -710,7 +803,7 @@ const OrganizationDetails = ({
                 }
               />
             ) : (
-              <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-500">
+              <p className="rounded-lg bg-muted/40 p-4 text-sm text-muted-foreground">
                 {organization.parentId
                   ? "Parent organisation unavailable."
                   : "This is an independent organisation."}
@@ -718,15 +811,16 @@ const OrganizationDetails = ({
             )}
           </div>
 
-          <div className="space-y-3 border-t border-gray-100 pt-5">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-gray-800">
+          <div className="space-y-3 border-t border-border pt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-foreground">
                 Directly Affiliated Organisations
               </h3>
 
-              <span className="text-xs font-medium text-gray-500">
-                {children.length} registered
+              <span className="text-xs font-medium text-muted-foreground">
+                {stats.directChildCount} registered
               </span>
+              {canAddChild && <button type="button" onClick={() => setIsCreatingChild(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"><Plus size={15} /> Add organisation</button>}
             </div>
 
             {children.length > 0 ? (
@@ -744,35 +838,58 @@ const OrganizationDetails = ({
                 ))}
               </div>
             ) : (
-              <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-500">
-                No directly affiliated organisations
-                registered.
+              <p className="rounded-lg bg-muted/40 p-4 text-sm text-muted-foreground">
+                No directly affiliated organisations yet.
               </p>
             )}
           </div>
         </div>
       </DetailCard>
 
-      {/* User management placeholder */}
+
+        </div>
+      )}
+
+      {activeTab === "users" && (
+
 
       <DetailCard
         title="Organisation Users"
         description="Administrators and attendance officers assigned to this organisation."
         icon={Users}
       >
-        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-gray-200 px-5 py-8 text-center">
+        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border px-5 py-8 text-center">
           <Users size={25} className="mb-3 text-gray-400" />
 
-          <p className="text-sm font-medium text-gray-700">
+          <p className="text-sm font-medium text-foreground">
             User management coming soon
           </p>
 
-          <p className="mt-1 text-xs text-gray-500">
+          <p className="mt-1 text-xs text-muted-foreground">
             Assigned users will appear here once user
             management is connected.
           </p>
         </div>
       </DetailCard>
+      )}
+      {activeTab === "invitations" && (
+        <DetailCard title="Organisation Invitations" icon={Mail} description="Manage invitations to join this organisation.">
+          <div className="rounded-xl border border-dashed border-border p-8 text-center">
+            <p className="text-sm font-medium text-foreground">Invitation management coming soon</p>
+            <p className="mt-1 text-xs text-muted-foreground">Invitations will appear here once the invitation service is connected.</p>
+          </div>
+        </DetailCard>
+      )}
+      {activeTab === "subscription" && (
+        <DetailCard title="Subscription" icon={CalendarDays} description="Manage subscription plans and billing arrangements.">
+          <div className="rounded-xl border border-dashed border-border p-8 text-center">
+            <p className="font-medium text-foreground">Subscription management coming soon</p>
+            <p className="mt-2 text-sm text-muted-foreground">Plan and billing information will appear here once subscription management is connected.</p>
+          </div>
+        </DetailCard>
+      )}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 };
