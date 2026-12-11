@@ -1,0 +1,92 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Platform owner permissions
+
+    function isPlatformOwner() {
+      return request.auth != null
+        && request.auth.uid == "pQM2hIy6yHg6Uok7jmE7It8hqAi1"
+        && request.auth.token.email_verified == true
+        && firestore.exists(
+          /databases/(default)/documents/users/$(request.auth.uid)
+        )
+        && firestore.get(
+          /databases/(default)/documents/users/$(request.auth.uid)
+        ).data.role == "platform_owner"
+        && firestore.get(
+          /databases/(default)/documents/users/$(request.auth.uid)
+        ).data.access == true
+        && firestore.get(
+          /databases/(default)/documents/users/$(request.auth.uid)
+        ).data.status == "active";
+    }
+
+    // Organisation validation
+
+    function organizationExists(organizationId) {
+      return firestore.exists(
+        /databases/(default)/documents/organizations/$(organizationId)
+      );
+    }
+
+    function canUpdateOrganization(organizationId) {
+      return organizationExists(organizationId)
+        && firestore.get(
+          /databases/(default)/documents/organizations/$(organizationId)
+        ).data.status != "archived";
+    }
+
+    // Organisation logo validation
+
+    function isValidLogo(fileName) {
+      return request.resource.size > 0
+        && request.resource.size <= 2 * 1024 * 1024
+        && (
+          (
+            request.resource.contentType == "image/jpeg"
+            && fileName.matches('[a-zA-Z0-9-]+[.]jpg')
+          )
+          || (
+            request.resource.contentType == "image/png"
+            && fileName.matches('[a-zA-Z0-9-]+[.]png')
+          )
+          || (
+            request.resource.contentType == "image/webp"
+            && fileName.matches('[a-zA-Z0-9-]+[.]webp')
+          )
+        );
+    }
+
+    // Organisation branding assets
+
+    match /organizations/{organizationId}/logos/{fileName} {
+
+      allow get: if isPlatformOwner();
+
+      allow list: if false;
+
+      allow create: if isPlatformOwner()
+        && canUpdateOrganization(organizationId)
+        && isValidLogo(fileName);
+
+      // Each replacement uses a new file.
+
+      allow update: if false;
+
+      allow delete: if isPlatformOwner()
+        && organizationExists(organizationId)
+        && firestore.get(
+          /databases/(default)/documents/organizations/$(organizationId)
+        ).data.get("logoPath", "") !=
+          "organizations/" + organizationId + "/logos/" + fileName;
+    }
+
+    // Deny all unspecified access
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
