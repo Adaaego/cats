@@ -1,23 +1,54 @@
 import { auth } from "./firebase";
 
-import { createUserWithEmailAndPassword,
-    signInWithEmailAndPassword,
-    sendPasswordResetEmail,
-    signOut
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  sendPasswordResetEmail,
+  sendEmailVerification,
+  signOut,
 } from "firebase/auth";
 
-export const doCreateWithEmailAndPassword = async (email,password) => { // creates a new user in my firebase project
-    return createUserWithEmailAndPassword(auth, email, password)
- };
+// Create a Firebase authentication account
 
- export const doSignInWithEmailAndPassword = async (email,password) => { // signs in an already registered user in my firebase project
-    return signInWithEmailAndPassword(auth, email,password)
- };
+export const doCreateWithEmailAndPassword = (email, password) => {
+  return createUserWithEmailAndPassword(
+    auth,
+    email.trim().toLowerCase(),
+    password
+  );
+};
 
- export const doSignOut = () =>{
-    return auth.signOut()  // used to log users out of my project 
- }
+// Sign in an existing user
 
- export const doResetPassword = (email) =>{
-   return sendPasswordResetEmail(auth, email); // sends a password reset link to the user
- }
+export const doSignInWithEmailAndPassword = (email, password) => {
+  return signInWithEmailAndPassword(
+    auth,
+    email.trim().toLowerCase(),
+    password
+  );
+};
+
+// Sign out the current user
+
+export const doSignOut = () => {
+  return signOut(auth);
+};
+
+// Send a password reset email
+
+export const doResetPassword = (email) => {
+  return sendPasswordResetEmail(
+    auth,
+    email.trim().toLowerCase()
+  );
+};
+
+// Send an email verification link
+
+export const doSendEmailVerification = (user = auth.currentUser) => {
+  if (!user) {
+    throw new Error("No authenticated user found.");
+  }
+
+  return sendEmailVerification(user);
+};
