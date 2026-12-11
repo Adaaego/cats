@@ -1,13 +1,13 @@
-import { useState } from "react";
-import { ChevronDown, Loader2, ArrowLeft, Network, ImagePlus, CreditCard } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { ChevronDown, Loader2, ArrowLeft, Network, ImagePlus, CreditCard, Upload, Trash2 } from "lucide-react";
 import {
   COUNTRIES, DENOMINATIONS, ORGANIZATION_TYPES, ORGANIZATION_SIZES,
   ORGANIZATION_STATUS, DEFAULT_ORGANIZATION_VALUES, getAdministrativeAreas,
   getAdministrativeAreaLabel, getAdministrativeAreaName, getCountryLabel,
   getDenominationLabel, getEcclesiasticalAreas, getEcclesiasticalAreaLabel,
-  getOrganizationTypeConfig, getOrganizationTypeLabel,
+  getOrganizationTypeConfig, getOrganizationTypeLabel, getChildOrganizationTypeOptions, canAddChildOrganization,
 } from "../../Lib/organizationConfig";
-import { createOrganization, updateOrganization } from "../../Lib/organizationService";
+import { createOrganization, updateOrganization, uploadOrganizationLogo, removeOrganizationLogo, validateOrganizationLogo } from "../../Lib/organizationService";
 
 const CONTROL = "w-full min-w-0 rounded-xl border border-input bg-background px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:opacity-60";
 
@@ -57,22 +57,52 @@ const OrganizationForm = ({ organization = null, parentOrganization = null, orga
   const editing = Boolean(organization?.id);
   const [values, setValues] = useState(() => ({ ...DEFAULT_ORGANIZATION_VALUES,
     ...(editing ? Object.fromEntries(Object.entries(DEFAULT_ORGANIZATION_VALUES).map(([key, fallback]) => [key, organization[key] ?? fallback])) : parentOrganization ? inherit(parentOrganization) : {}) }));
+  const [savedResult, setSavedResult] = useState(null);
+  const [logoFile, setLogoFile] = useState(null);
+  const [removeLogo, setRemoveLogo] = useState(false);
+  const [preview, setPreview] = useState("");
+  const [stage, setStage] = useState("");
+  const fileInput = useRef(null);
+  useEffect(() => {
+    if (!logoFile) { setPreview(""); return; }
+    const url = URL.createObjectURL(logoFile);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [logoFile]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const parent = (!editing && parentOrganization) || organizations.find((item) => item.id === values.parentId);
-  const inherited = !editing && parent;
+  const inherited = parent;
+  const typeOptions = parent ? getChildOrganizationTypeOptions(parent.type, parent.denomination) : ORGANIZATION_TYPES;
+  const logoSrc = preview || (!removeLogo ? organization?.logoUrl : "");
+  const selectLogo = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      validateOrganizationLogo(file);
+      setLogoFile(file);
+      setRemoveLogo(false);
+      setError("");
+    } catch (err) { setError(err.message); }
+  };
   const typeConfig = getOrganizationTypeConfig(values.type, values.denomination);
   const areaLabel = getAdministrativeAreaLabel(values.countryCode);
   const ecclesiasticalLabel = getOrganizationTypeLabel(typeConfig.ecclesiasticalAreaType) || "Ecclesiastical area";
   const ecclesiasticalOptions = getEcclesiasticalAreas(values.countryCode, values.denomination, typeConfig.ecclesiasticalAreaType);
-  const parentOptions = organizations.filter((item) => item.status === ORGANIZATION_STATUS.ACTIVE).map((item) => ({ value: item.id, label: item.name }));
+  const parentOptions = organizations.filter((item) => canAddChildOrganization(item)).map((item) => ({ value: item.id, label: item.name }));
   const change = (field, value) => {
     setError("");
     setValues((previous) => {
       const next = { ...previous, [field]: value };
       if (field === "parentId") {
         const selected = organizations.find((item) => item.id === value);
-        if (selected) Object.assign(next, inherit(selected));
+        if (selected) {
+          Object.assign(next, inherit(selected));
+          if (!getChildOrganizationTypeOptions(selected.type, selected.denomination).some((option) => option.value === next.type)) {
+            next.type = ""; next.size = ""; next.declaredChurchCount = "";
+          }
+        }
         else Object.assign(next, { parentId: null, denomination: "", countryCode: "", administrativeArea: "", ecclesiasticalArea: "" });
       }
       if (field === "countryCode") { next.administrativeArea = ""; next.ecclesiasticalArea = ""; }
@@ -91,6 +121,7 @@ const OrganizationForm = ({ organization = null, parentOrganization = null, orga
     if (saving) return;
     setError("");
     const fail = (message) => setError(message);
+    if (!editing && parent && (!canAddChildOrganization(parent) || !typeOptions.some((option) => option.value === values.type))) return fail("Select a permitted organisation type under an active parent.");
     if (!values.name.trim() || !values.type || !values.denomination) return fail("Enter a name, type and denomination.");
     if (typeConfig.requiresCountry && !values.countryCode) return fail("Country is required.");
     if (typeConfig.requiresAdministrativeArea && !values.administrativeArea) return fail(`${areaLabel} is required.`);
@@ -102,10 +133,25 @@ const OrganizationForm = ({ organization = null, parentOrganization = null, orga
       size: typeConfig.requiresSize ? values.size : null, declaredChurchCount: count,
       contactEmail: values.contactEmail.trim(), contactPhone: values.contactPhone.trim() };
     setSaving(true);
+    let result = savedResult;
     try {
-      const result = editing ? await updateOrganization(organization.id, payload) : await createOrganization(payload);
-      setSaving(false); onSuccess?.(result);
-    } catch (err) { setError(err.message || "Unable to save organisation."); setSaving(false); }
+      setStage("Saving organisation…");
+      if (!result) {
+        result = editing ? await updateOrganization(organization.id, payload) : await createOrganization(payload);
+        setSavedResult(result);
+      }
+      const id = result.organizationId || organization?.id;
+      if (logoFile) {
+        setStage("Uploading logo…");
+        await uploadOrganizationLogo(id, logoFile);
+      } else if (removeLogo && editing) {
+        setStage("Removing logo…");
+        await removeOrganizationLogo(id);
+      }
+      onSuccess?.(result);
+    } catch (err) {
+      setError(result ? `Organisation saved, but branding could not be completed: ${err.message || "Unknown error"}. Retry or continue without changing the logo.` : err.message || "Unable to save organisation.");
+    } finally { setSaving(false); setStage(""); }
   };
   const location = [getAdministrativeAreaName(parent?.countryCode, parent?.administrativeArea), getCountryLabel(parent?.countryCode)].filter(Boolean).join(", ");
   const inheritedEcclesiastical = inherited?.ecclesiasticalArea && ecclesiasticalOptions.some((option) => option.value === inherited.ecclesiasticalArea);
@@ -119,6 +165,7 @@ const OrganizationForm = ({ organization = null, parentOrganization = null, orga
       </header>
       <form onSubmit={submit} className="surface-card w-full overflow-hidden">
         <fieldset disabled={saving} className="min-w-0">
+          <fieldset disabled={Boolean(savedResult)} className="min-w-0">
           <Section title="Affiliation" description="Define where this organisation belongs in your network.">
             {!editing && !parentOrganization && <Field label="Parent organisation (optional)"><Select options={parentOptions} value={values.parentId || ""} placeholder="Independent organisation" onChange={(e) => change("parentId", e.target.value || null)} /></Field>}
             {parent ? <div className="flex items-start gap-4 rounded-xl border border-border bg-secondary p-5 text-secondary-foreground"><Network size={22} className="mt-1 shrink-0"/><div><p className="text-xs font-medium">Parent organisation</p><p className="mt-1 text-base font-semibold">{parent.name}</p><p className="mt-1 text-sm">{[getDenominationLabel(parent.denomination), location, getEcclesiasticalAreaLabel(parent.countryCode, parent.denomination, parent.ecclesiasticalArea)].filter(Boolean).join(" · ")}</p>{!editing && <p className="mt-2 text-xs">Available affiliation details are inherited automatically.</p>}</div></div> : editing && <p className="text-sm text-muted-foreground">{values.parentId ? "Parent organisation unavailable" : "Independent organisation"}</p>}
@@ -127,7 +174,7 @@ const OrganizationForm = ({ organization = null, parentOrganization = null, orga
             <Field label="Organisation name" required><input className={CONTROL} required value={values.name} onChange={(e) => change("name", e.target.value)} placeholder="e.g. St. Monica Parish" /></Field>
             {editing ? <div className="grid gap-4 sm:grid-cols-2"><div><p className="text-sm text-muted-foreground">Denomination</p><p className="mt-1 font-medium">{getDenominationLabel(values.denomination)}</p></div><div><p className="text-sm text-muted-foreground">Organisation type</p><p className="mt-1 font-medium">{getOrganizationTypeLabel(values.type)}</p></div></div> : <div className="grid gap-5 sm:grid-cols-2">
               {!inherited?.denomination && <Field label="Denomination" required><Select options={DENOMINATIONS} required value={values.denomination} onChange={(e) => change("denomination", e.target.value)} /></Field>}
-              <Field label="Organisation type" required><Select options={ORGANIZATION_TYPES} required value={values.type} onChange={(e) => change("type", e.target.value)} /></Field>
+              <Field label="Organisation type" required><Select options={typeOptions} required value={values.type} onChange={(e) => change("type", e.target.value)} /></Field>
             </div>}
             {values.type && typeConfig.requiresSize && <div className="space-y-3"><p className="text-sm font-medium">Organisation size <span className="text-destructive">*</span></p><Choices label="Organisation size" options={ORGANIZATION_SIZES} value={values.size} onChange={(value) => change("size", value)} /></div>}
             {values.type && typeConfig.allowsChurchCount && <Field label="Total affiliated churches (optional)"><input type="number" min="0" step="1" className={CONTROL} value={values.declaredChurchCount} onChange={(e) => change("declaredChurchCount", e.target.value)} placeholder="If known" /><span className="text-xs font-normal text-muted-foreground">Includes churches not yet registered on the platform.</span></Field>}
@@ -139,18 +186,37 @@ const OrganizationForm = ({ organization = null, parentOrganization = null, orga
               {values.countryCode && values.denomination && !inheritedEcclesiastical && (typeConfig.requiresEcclesiasticalArea || values.ecclesiasticalArea) && <Field label={ecclesiasticalLabel} required={typeConfig.requiresEcclesiasticalArea}><Select options={ecclesiasticalOptions} required={typeConfig.requiresEcclesiasticalArea} value={values.ecclesiasticalArea} onChange={(e) => change("ecclesiasticalArea", e.target.value)} /></Field>}
             </div>
           </Section>}
+          </fieldset>
           <Section title="Branding" description="The official logo will identify this organisation throughout the platform.">
-            <div className="flex items-center gap-4"><div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-dashed border-input bg-muted text-muted-foreground">{organization?.logoUrl ? <img src={organization.logoUrl} alt="Organisation logo" className="h-full w-full object-contain" /> : <ImagePlus size={28}/>}</div><div><p className="text-sm font-medium">Organisation logo</p><p className="mt-1 text-sm text-muted-foreground">Logo uploading will be available once secure storage is connected.</p></div></div>
+            <div className="flex flex-wrap items-center gap-5">
+              <div className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-dashed border-input bg-muted text-muted-foreground">
+                {logoSrc ? <img src={logoSrc} alt="Organisation logo preview" className="h-full w-full object-contain" /> : <ImagePlus size={30} />}
+              </div>
+              <div className="min-w-0 space-y-3">
+                <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={selectLogo} />
+                <p className="text-sm font-medium">Organisation logo (optional)</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => fileInput.current?.click()} className="inline-flex items-center gap-2 rounded-xl border border-input px-4 py-2.5 text-sm font-medium hover:bg-muted"><Upload size={16} />{logoSrc ? "Replace logo" : "Choose logo"}</button>
+                  {(logoFile || organization?.logoUrl || organization?.logoPath) && !removeLogo && <button type="button" onClick={() => { setLogoFile(null); setRemoveLogo(Boolean(organization?.logoUrl || organization?.logoPath)); setError(""); }} className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm text-destructive hover:bg-destructive-soft"><Trash2 size={16} /> Remove</button>}
+                  {removeLogo && <button type="button" onClick={() => setRemoveLogo(false)} className="text-sm font-medium text-primary">Undo removal</button>}
+                </div>
+                <p className="text-xs text-muted-foreground">PNG, JPEG or WebP. Maximum 2 MB. Saved with your changes.</p>
+                {logoFile && <p className="break-all text-xs text-muted-foreground">{logoFile.name}</p>}
+              </div>
+            </div>
           </Section>
+          <fieldset disabled={Boolean(savedResult)} className="min-w-0">
           <Section title="Contact information" description="Optional official contact details for this organisation.">
             <div className="grid gap-5 sm:grid-cols-2"><Field label="Email address"><input type="email" className={CONTROL} value={values.contactEmail} onChange={(e) => change("contactEmail", e.target.value)} placeholder="office@example.com" /></Field><Field label="Phone number"><input type="tel" className={CONTROL} value={values.contactPhone} onChange={(e) => change("contactPhone", e.target.value)} placeholder="+233" /></Field></div>
           </Section>
           <Section title="Subscription" description="Manage the commercial arrangement separately from organisation status.">
             <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/40 p-4"><CreditCard size={21} className="shrink-0 text-muted-foreground"/><div><p className="text-sm font-medium">Subscription configuration pending</p><p className="mt-1 text-sm text-muted-foreground">Plans and billing arrangements will be connected in the subscription management phase.</p></div></div>
           </Section>
+          </fieldset>
         </fieldset>
+        {savedResult && !saving && <button type="button" onClick={() => onSuccess?.(savedResult)} className="mx-5 mt-5 text-sm font-medium text-primary sm:mx-8">Continue without changing logo</button>}
         {error && <p role="alert" className="mx-5 mt-5 rounded-xl bg-destructive-soft p-4 text-sm text-destructive sm:mx-8">{error}</p>}
-        <footer className="flex flex-wrap items-center justify-between gap-4 px-5 py-6 sm:px-8"><p className="text-sm text-muted-foreground">* Required fields</p><div className="flex flex-wrap gap-3">{onClose && <button type="button" disabled={saving} onClick={onClose} className="rounded-xl border border-input px-5 py-3 text-sm font-medium hover:bg-muted disabled:opacity-50">Cancel</button>}<button type="submit" disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">{saving && <Loader2 size={16} className="animate-spin" />}{saving ? "Saving…" : editing ? "Save changes" : "Create organisation"}</button></div></footer>
+        <footer className="flex flex-wrap items-center justify-between gap-4 px-5 py-6 sm:px-8"><p className="text-sm text-muted-foreground">* Required fields</p><div className="flex flex-wrap gap-3">{onClose && <button type="button" disabled={saving} onClick={onClose} className="rounded-xl border border-input px-5 py-3 text-sm font-medium hover:bg-muted disabled:opacity-50">Cancel</button>}<button type="submit" disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">{saving && <Loader2 size={16} className="animate-spin" />}{saving ? stage : savedResult ? "Retry branding" : editing ? "Save changes" : "Create organisation"}</button></div></footer>
       </form>
     </div>
   );
