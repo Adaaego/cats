@@ -10,6 +10,7 @@ import {
   ROLE_ROUTES,
   ACCOUNT_STATUS,
   isValidRole,
+  isPlatformOwner,
 } from "../Lib/accessConfig";
 
 const DEFAULT_ROLES = Object.values(ROLES);
@@ -45,7 +46,7 @@ const ProtectedRoute = ({
       });
     };
 
-    // Monitor authentication and custom claim changes
+    // Monitor authentication and token changes
 
     const unsubscribeAuth = onIdTokenChanged(
       auth,
@@ -70,7 +71,7 @@ const ProtectedRoute = ({
         }
 
         try {
-          // Retrieve trusted Firebase Authentication claims
+          // Verify the authenticated user's email status
 
           const tokenResult = await getIdTokenResult(user);
 
@@ -80,9 +81,6 @@ const ProtectedRoute = ({
             denyAccess("/");
             return;
           }
-
-          const hasPlatformOwnerClaim =
-            tokenResult.claims.platform_owner === true;
 
           // Monitor the user's Firestore profile
 
@@ -118,12 +116,12 @@ const ProtectedRoute = ({
                 return;
               }
 
-              // Platform Owner requires both the Firestore role
-              // and a trusted Firebase Authentication claim
+              // Platform Owner access requires the designated
+              // Firebase UID and valid account permissions
 
               if (
                 role === ROLES.PLATFORM_OWNER &&
-                !hasPlatformOwnerClaim
+                !isPlatformOwner(user, profile)
               ) {
                 denyAccess("/access-pending");
                 return;
@@ -159,7 +157,7 @@ const ProtectedRoute = ({
           if (!isCurrent()) return;
 
           console.error(
-            "Error checking authentication claims:",
+            "Error checking authentication:",
             error
           );
 
