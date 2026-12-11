@@ -7,7 +7,7 @@ import {
   useContext,
 } from "react";
 
-import { onAuthStateChanged } from "firebase/auth";
+import { onIdTokenChanged } from "firebase/auth";
 import { doc, onSnapshot } from "firebase/firestore";
 
 import {
@@ -15,6 +15,7 @@ import {
   ACCOUNT_STATUS,
   ACCESS_SCOPE,
   isValidRole,
+  isPlatformOwner as validatePlatformOwner,
 } from "../Lib/accessConfig";
 
 const AuthContext = createContext(null);
@@ -42,14 +43,20 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     let unsubscribeProfile = null;
     let active = true;
+    let authVersion = 0;
 
-    const unsubscribeAuth = onAuthStateChanged(
+    const unsubscribeAuth = onIdTokenChanged(
       auth,
       (user) => {
+        const currentVersion = ++authVersion;
+
         unsubscribeProfile?.();
         unsubscribeProfile = null;
 
-        if (!active) return;
+        const isCurrent = () =>
+          active && currentVersion === authVersion;
+
+        if (!isCurrent()) return;
 
         setAuthUser(user);
         setUserProfile(null);
@@ -66,7 +73,7 @@ export function AuthProvider({ children }) {
         unsubscribeProfile = onSnapshot(
           userRef,
           (snapshot) => {
-            if (!active) return;
+            if (!isCurrent()) return;
 
             if (!snapshot.exists()) {
               setUserProfile(null);
@@ -79,7 +86,7 @@ export function AuthProvider({ children }) {
             setIsLoading(false);
           },
           (error) => {
-            if (!active) return;
+            if (!isCurrent()) return;
 
             console.error("Error loading user profile:", error);
 
@@ -91,6 +98,8 @@ export function AuthProvider({ children }) {
       },
       (error) => {
         if (!active) return;
+
+        authVersion++;
 
         unsubscribeProfile?.();
         unsubscribeProfile = null;
@@ -104,6 +113,8 @@ export function AuthProvider({ children }) {
 
     return () => {
       active = false;
+      authVersion++;
+
       unsubscribeAuth();
       unsubscribeProfile?.();
     };
@@ -129,20 +140,17 @@ export function AuthProvider({ children }) {
   const isEmailVerified =
     authUser?.emailVerified === true;
 
-  const isPlatformOwner =
-    role === ROLES.PLATFORM_OWNER;
-
-  const isAdmin =
-    role === ROLES.ADMIN;
-
-  const isAttendanceOfficer =
-    role === ROLES.ATTENDANCE;
-
-  // Temporarily support existing user profiles
-
   const isActiveAccount =
-    status === ACCOUNT_STATUS.ACTIVE ||
-    status === "offline";
+    status === ACCOUNT_STATUS.ACTIVE;
+
+  // Validate the designated platform owner
+
+  const hasValidOwnerIdentity = validatePlatformOwner(
+    authUser,
+    userProfile
+  );
+
+  // Validate account access and permissions
 
   const hasAccess = Boolean(
     authUser &&
@@ -151,11 +159,27 @@ export function AuthProvider({ children }) {
     !authError &&
     isValidRole(role) &&
     isActiveAccount &&
+    userProfile.access === true &&
     (
-      userProfile.access === true ||
-      userProfile.access === "true"
+      role !== ROLES.PLATFORM_OWNER ||
+      hasValidOwnerIdentity
     )
   );
+
+  // Resolve authorised account roles
+
+  const isPlatformOwner =
+    hasAccess &&
+    role === ROLES.PLATFORM_OWNER &&
+    hasValidOwnerIdentity;
+
+  const isAdmin =
+    hasAccess &&
+    role === ROLES.ADMIN;
+
+  const isAttendanceOfficer =
+    hasAccess &&
+    role === ROLES.ATTENDANCE;
 
   // Check whether the account has organisational metadata
 
