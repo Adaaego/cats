@@ -20,6 +20,9 @@ import {
 
 import PlatformSidebar from "../components/platform/PlatformSidebar";
 import PlatformOverview from "../components/platform/PlatformOverview";
+import OrganizationsTab from "../components/platform/OrganizationsTab";
+import OrganizationDetails from "../components/platform/OrganizationDetails";
+import OrganizationTree from "../components/platform/OrganizationTree";
 
 // Platform dashboard sections
 
@@ -80,6 +83,14 @@ const sections = {
   },
 };
 
+// Supported organisation views
+
+const ORGANIZATION_VIEWS = Object.freeze({
+  DIRECTORY: "directory",
+  DETAILS: "details",
+  TREE: "tree",
+});
+
 // Temporary placeholder for sections under development
 
 function SectionPlaceholder({ section }) {
@@ -126,13 +137,88 @@ function SectionPlaceholder({ section }) {
 export default function PlatformDashboard() {
   const [activeTab, setActiveTab] = useState("overview");
 
+  const [organizationView, setOrganizationView] =
+    useState(ORGANIZATION_VIEWS.DIRECTORY);
+
+  const [selectedOrganizationId, setSelectedOrganizationId] =
+    useState(null);
+
+  const [treeOrganizations, setTreeOrganizations] =
+    useState([]);
+
   const reduceMotion = useReducedMotion();
+
+  // Reset organisation navigation
+
+  const resetOrganizationView = () => {
+    setOrganizationView(ORGANIZATION_VIEWS.DIRECTORY);
+    setSelectedOrganizationId(null);
+    setTreeOrganizations([]);
+  };
 
   // Handle navigation between supported sections
 
   const handleTabChange = (tab) => {
-    if (Object.hasOwn(sections, tab)) {
-      setActiveTab(tab);
+    if (!Object.hasOwn(sections, tab)) return;
+
+    resetOrganizationView();
+    setActiveTab(tab);
+  };
+
+  // Open an individual organisation profile
+
+  const handleViewOrganization = (organizationId) => {
+    if (!organizationId) return;
+
+    setSelectedOrganizationId(organizationId);
+    setOrganizationView(ORGANIZATION_VIEWS.DETAILS);
+  };
+
+  // Open the organisation hierarchy
+
+  const handleViewTree = (organizations) => {
+    setTreeOrganizations(organizations);
+    setSelectedOrganizationId(null);
+    setOrganizationView(ORGANIZATION_VIEWS.TREE);
+  };
+
+  // Return to the organisation directory
+
+  const handleBackToOrganizations = () => {
+    resetOrganizationView();
+  };
+
+  // Render the selected organisation view
+
+  const renderOrganizationContent = () => {
+    switch (organizationView) {
+      case ORGANIZATION_VIEWS.DETAILS:
+        return (
+          <OrganizationDetails
+            key={selectedOrganizationId}
+            organizationId={selectedOrganizationId}
+            onBack={handleBackToOrganizations}
+            onViewOrganization={handleViewOrganization}
+          />
+        );
+
+      case ORGANIZATION_VIEWS.TREE:
+        return (
+          <OrganizationTree
+            organizations={treeOrganizations}
+            onBack={handleBackToOrganizations}
+            onViewOrganization={handleViewOrganization}
+          />
+        );
+
+      case ORGANIZATION_VIEWS.DIRECTORY:
+      default:
+        return (
+          <OrganizationsTab
+            onViewOrganization={handleViewOrganization}
+            onViewTree={handleViewTree}
+          />
+        );
     }
   };
 
@@ -146,7 +232,10 @@ export default function PlatformDashboard() {
             onTabChange={handleTabChange}
           />
         );
-  
+
+      case "organizations":
+        return renderOrganizationContent();
+
       default:
         return (
           <SectionPlaceholder
@@ -155,6 +244,19 @@ export default function PlatformDashboard() {
         );
     }
   };
+
+  // Resolve the transition key for nested organisation views
+
+  const panelKey =
+    activeTab === "organizations"
+      ? [
+          activeTab,
+          organizationView,
+          selectedOrganizationId,
+        ]
+          .filter(Boolean)
+          .join("-")
+      : activeTab;
 
   // Dashboard transition configuration
 
@@ -194,7 +296,7 @@ export default function PlatformDashboard() {
             initial={false}
           >
             <motion.div
-              key={activeTab}
+              key={panelKey}
               variants={panelVariants}
               initial="initial"
               animate="animate"
