@@ -11,73 +11,24 @@ const {
 
 const SUPER_ADMIN_UID = "pQM2hIy6yHg6Uok7jmE7It8hqAi1";
 
-// Supported organisation classifications
+// Shared organisation configuration
 
-const ORGANIZATION_TYPES = [
-  "global",
-  "continental",
-  "regional",
-  "national",
-  "province",
-  "diocese",
-  "district",
-  "parish",
-  "church",
-  "branch",
-  "other",
-];
+const {
+  COUNTRIES,
+  DENOMINATIONS,
+  ADMINISTRATIVE_AREAS,
+  ECCLESIASTICAL_AREAS,
+  ORGANIZATION_TYPES,
+  ORGANIZATION_SIZES,
+  ORGANIZATION_STATUS,
+  DEFAULT_TYPE_CONFIG,
+  ORGANIZATION_TYPE_CONFIG,
+  DENOMINATION_CONFIG,
+} = require("./config/organizationConfig.json");
 
-const ORGANIZATION_SIZES = [
-  "small",
-  "medium",
-  "large",
-];
-
-const ORGANIZATION_STATUSES = [
-  "active",
-  "inactive",
-  "archived",
-];
-
-const SIZED_TYPES = [
-  "parish",
-  "church",
-  "branch",
-];
-
-const CHURCH_COUNT_TYPES = [
-  "diocese",
-  "district",
-];
-
-const ADMINISTRATIVE_AREA_TYPES = [
-  "diocese",
-  "district",
-  "parish",
-  "church",
-  "branch",
-];
-
-const INTERNATIONAL_TYPES = [
-  "global",
-  "continental",
-];
-
-// Supported geographical and ecclesiastical values
-
-const COUNTRIES = ["GH"];
-
-const DENOMINATIONS = ["anglican"];
-
-const ADMINISTRATIVE_AREAS = {
-  GH: ["greater-accra"],
-};
-
-const ECCLESIASTICAL_AREAS = {
-  GH: {
-    anglican: ["tema"],
-  },
-};
+const ORGANIZATION_STATUSES = Object.values(ORGANIZATION_STATUS);
+const hasOption = (options, value) =>
+  options.some((option) => option.value === value);
 
 // Normalize text values
 
@@ -180,14 +131,14 @@ const validateOrganization = (values = {}) => {
       "Denomination",
   );
 
-  if (!ORGANIZATION_TYPES.includes(type)) {
+  if (!hasOption(ORGANIZATION_TYPES, type)) {
     throw new HttpsError(
         "invalid-argument",
         "Invalid organisation type.",
     );
   }
 
-  if (!DENOMINATIONS.includes(denomination)) {
+  if (!hasOption(DENOMINATIONS, denomination)) {
     throw new HttpsError(
         "invalid-argument",
         "Invalid denomination.",
@@ -198,17 +149,20 @@ const validateOrganization = (values = {}) => {
 
   const countryCode = clean(values.countryCode);
 
-  const requiresCountry =
-    !INTERNATIONAL_TYPES.includes(type);
+  const typeConfig = {
+    ...DEFAULT_TYPE_CONFIG,
+    ...ORGANIZATION_TYPE_CONFIG[type],
+    ...DENOMINATION_CONFIG[denomination]?.[type],
+  };
 
-  if (requiresCountry && !countryCode) {
+  if (typeConfig.requiresCountry && !countryCode) {
     throw new HttpsError(
         "invalid-argument",
         "Country is required.",
     );
   }
 
-  if (countryCode && !COUNTRIES.includes(countryCode)) {
+  if (countryCode && !hasOption(COUNTRIES, countryCode)) {
     throw new HttpsError(
         "invalid-argument",
         "Unsupported country.",
@@ -220,7 +174,7 @@ const validateOrganization = (values = {}) => {
   );
 
   if (
-    ADMINISTRATIVE_AREA_TYPES.includes(type) &&
+    typeConfig.requiresAdministrativeArea &&
     !administrativeArea
   ) {
     throw new HttpsError(
@@ -231,9 +185,7 @@ const validateOrganization = (values = {}) => {
 
   if (
     administrativeArea &&
-    !(
-      ADMINISTRATIVE_AREAS[countryCode] || []
-    ).includes(administrativeArea)
+    !hasOption(ADMINISTRATIVE_AREAS[countryCode] || [], administrativeArea)
   ) {
     throw new HttpsError(
         "invalid-argument",
@@ -252,7 +204,10 @@ const validateOrganization = (values = {}) => {
 
   if (
     ecclesiasticalArea &&
-    !supportedAreas.includes(ecclesiasticalArea)
+    !supportedAreas.some((area) =>
+      area.value === ecclesiasticalArea &&
+      (!typeConfig.ecclesiasticalAreaType ||
+        area.type === typeConfig.ecclesiasticalAreaType))
   ) {
     throw new HttpsError(
         "invalid-argument",
@@ -261,13 +216,12 @@ const validateOrganization = (values = {}) => {
   }
 
   if (
-    denomination === "anglican" &&
-    ["diocese", "parish"].includes(type) &&
+    typeConfig.requiresEcclesiasticalArea &&
     !ecclesiasticalArea
   ) {
     throw new HttpsError(
         "invalid-argument",
-        "Diocese is required.",
+        "Ecclesiastical area is required.",
     );
   }
 
@@ -275,10 +229,10 @@ const validateOrganization = (values = {}) => {
 
   let size = null;
 
-  if (SIZED_TYPES.includes(type)) {
+  if (typeConfig.requiresSize) {
     size = required(values.size, "Organisation size");
 
-    if (!ORGANIZATION_SIZES.includes(size)) {
+    if (!hasOption(ORGANIZATION_SIZES, size)) {
       throw new HttpsError(
           "invalid-argument",
           "Invalid organisation size.",
@@ -290,7 +244,7 @@ const validateOrganization = (values = {}) => {
 
   let declaredChurchCount = null;
 
-  if (CHURCH_COUNT_TYPES.includes(type)) {
+  if (typeConfig.requiresChurchCount) {
     const rawCount = values.declaredChurchCount;
 
     if (

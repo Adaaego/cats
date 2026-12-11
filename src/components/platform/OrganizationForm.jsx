@@ -23,27 +23,16 @@ import {
 const FIELD_CLASS =
   "w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10 disabled:cursor-not-allowed disabled:bg-gray-100";
 
-const FormField = ({
-  label,
-  required,
-  description,
-  children,
-}) => (
+const FormField = ({ label, required, description, children }) => (
   <div className="space-y-1.5">
     <label className="block text-sm font-medium text-gray-700">
       {label}
-      {required && (
-        <span className="ml-1 text-red-500">*</span>
-      )}
+      {required && <span className="ml-1 text-red-500">*</span>}
     </label>
 
     {children}
 
-    {description && (
-      <p className="text-xs text-gray-500">
-        {description}
-      </p>
-    )}
+    {description && <p className="text-xs text-gray-500">{description}</p>}
   </div>
 );
 
@@ -69,12 +58,10 @@ const getInitialValues = (organization) => {
   }
 
   return Object.fromEntries(
-    Object.entries(DEFAULT_ORGANIZATION_VALUES).map(
-      ([key, defaultValue]) => [
-        key,
-        organization[key] ?? defaultValue,
-      ]
-    )
+    Object.entries(DEFAULT_ORGANIZATION_VALUES).map(([key, defaultValue]) => [
+      key,
+      organization[key] ?? defaultValue,
+    ]),
   );
 };
 
@@ -86,9 +73,7 @@ const OrganizationForm = ({
 }) => {
   const isEditing = Boolean(organization?.id);
 
-  const [values, setValues] = useState(() =>
-    getInitialValues(organization)
-  );
+  const [values, setValues] = useState(() => getInitialValues(organization));
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -96,30 +81,26 @@ const OrganizationForm = ({
   // Resolve organisation-specific form requirements
 
   const typeConfig = getOrganizationTypeConfig(
-    values.type
+    values.type,
+    values.denomination,
   );
+  const administrativeAreas = getAdministrativeAreas(values.countryCode);
 
-  const administrativeAreas = getAdministrativeAreas(
-    values.countryCode
+  const administrativeAreaLabel = getAdministrativeAreaLabel(
+    values.countryCode,
   );
-
-  const administrativeAreaLabel =
-    getAdministrativeAreaLabel(values.countryCode);
 
   const ecclesiasticalAreas = getEcclesiasticalAreas(
     values.countryCode,
     values.denomination,
-    typeConfig.ecclesiasticalAreaType
+    typeConfig.ecclesiasticalAreaType,
   );
 
-  const requiresEcclesiasticalArea =
-    values.denomination === "anglican" &&
-    ["diocese", "parish"].includes(values.type);
+  const requiresEcclesiasticalArea = typeConfig.requiresEcclesiasticalArea;
 
-  const ecclesiasticalAreaLabel =
-    typeConfig.ecclesiasticalAreaType === "diocese"
-      ? "Diocese"
-      : "Ecclesiastical Area";
+  const ecclesiasticalAreaLabel = typeConfig.ecclesiasticalAreaType
+    ? getOrganizationTypeLabel(typeConfig.ecclesiasticalAreaType)
+    : "Ecclesiastical Area";
 
   // Only active organisations of the same denomination
   // can be selected as parent organisations
@@ -130,10 +111,7 @@ const OrganizationForm = ({
         item.id !== organization?.id &&
         item.status === ORGANIZATION_STATUS.ACTIVE &&
         item.denomination === values.denomination &&
-        !(
-          organization?.id &&
-          item.ancestorIds?.includes(organization.id)
-        )
+        !(organization?.id && item.ancestorIds?.includes(organization.id)),
     )
     .map((item) => ({
       value: item.id,
@@ -143,15 +121,13 @@ const OrganizationForm = ({
   // Preserve the existing parent when editing
 
   const existingParent = organizations.find(
-    (item) => item.id === values.parentId
+    (item) => item.id === values.parentId,
   );
 
   if (
     isEditing &&
     existingParent &&
-    !parentOptions.some(
-      (option) => option.value === existingParent.id
-    )
+    !parentOptions.some((option) => option.value === existingParent.id)
   ) {
     parentOptions.push({
       value: existingParent.id,
@@ -205,35 +181,21 @@ const OrganizationForm = ({
     }
 
     if (!values.type || !values.denomination) {
-      setError(
-        "Select an organisation type and denomination."
-      );
+      setError("Select an organisation type and denomination.");
       return;
     }
 
-    if (
-      typeConfig.requiresCountry &&
-      !values.countryCode
-    ) {
+    if (typeConfig.requiresCountry && !values.countryCode) {
       setError("Country is required.");
       return;
     }
 
-    if (
-      typeConfig.requiresAdministrativeArea &&
-      !values.administrativeArea
-    ) {
-      setError(
-        `${administrativeAreaLabel} is required.`
-      );
+    if (typeConfig.requiresAdministrativeArea && !values.administrativeArea) {
+      setError(`${administrativeAreaLabel} is required.`);
       return;
     }
-
-    if (
-      requiresEcclesiasticalArea &&
-      !values.ecclesiasticalArea
-    ) {
-      setError("Diocese is required.");
+    if (requiresEcclesiasticalArea && !values.ecclesiasticalArea) {
+      setError(`${ecclesiasticalAreaLabel} is required.`);
       return;
     }
 
@@ -245,18 +207,14 @@ const OrganizationForm = ({
     let declaredChurchCount = null;
 
     if (typeConfig.requiresChurchCount) {
-      declaredChurchCount = Number(
-        values.declaredChurchCount
-      );
+      declaredChurchCount = Number(values.declaredChurchCount);
 
       if (
         values.declaredChurchCount === "" ||
         !Number.isSafeInteger(declaredChurchCount) ||
         declaredChurchCount < 0
       ) {
-        setError(
-          "Enter a valid number of affiliated churches."
-        );
+        setError("Enter a valid number of affiliated churches.");
         return;
       }
     }
@@ -265,9 +223,7 @@ const OrganizationForm = ({
       ...values,
       name: values.name.trim(),
       parentId: values.parentId || null,
-      size: typeConfig.requiresSize
-        ? values.size
-        : null,
+      size: typeConfig.requiresSize ? values.size : null,
       declaredChurchCount,
       contactEmail: values.contactEmail.trim(),
       contactPhone: values.contactPhone.trim(),
@@ -279,20 +235,13 @@ const OrganizationForm = ({
 
     try {
       result = isEditing
-        ? await updateOrganization(
-            organization.id,
-            payload
-          )
+        ? await updateOrganization(organization.id, payload)
         : await createOrganization(payload);
     } catch (submitError) {
-      console.error(
-        "Error saving organisation:",
-        submitError
-      );
+      console.error("Error saving organisation:", submitError);
 
       setError(
-        submitError.message ||
-          "Unable to save organisation. Please try again."
+        submitError.message || "Unable to save organisation. Please try again.",
       );
 
       setIsSubmitting(false);
@@ -315,9 +264,7 @@ const OrganizationForm = ({
 
           <div>
             <h2 className="text-lg font-semibold text-gray-900">
-              {isEditing
-                ? "Edit Organisation"
-                : "Create Organisation"}
+              {isEditing ? "Edit Organisation" : "Create Organisation"}
             </h2>
 
             <p className="mt-1 text-sm text-gray-500">
@@ -342,10 +289,7 @@ const OrganizationForm = ({
       </div>
 
       <form onSubmit={handleSubmit}>
-        <fieldset
-          disabled={isSubmitting}
-          className="space-y-7 p-5 sm:p-6"
-        >
+        <fieldset disabled={isSubmitting} className="space-y-7 p-5 sm:p-6">
           {/* Organisation information */}
 
           <section className="space-y-4">
@@ -355,8 +299,7 @@ const OrganizationForm = ({
               </h3>
 
               <p className="mt-1 text-xs text-gray-500">
-                Define the organisation's identity and
-                classification.
+                Define the organisation's identity and classification.
               </p>
             </div>
 
@@ -365,9 +308,7 @@ const OrganizationForm = ({
                 type="text"
                 aria-label="Organisation Name"
                 value={values.name}
-                onChange={(event) =>
-                  handleChange("name", event.target.value)
-                }
+                onChange={(event) => handleChange("name", event.target.value)}
                 placeholder="e.g. Tema Diocese"
                 className={FIELD_CLASS}
                 required
@@ -381,10 +322,7 @@ const OrganizationForm = ({
                   options={DENOMINATIONS}
                   value={values.denomination}
                   onChange={(event) =>
-                    handleChange(
-                      "denomination",
-                      event.target.value
-                    )
+                    handleChange("denomination", event.target.value)
                   }
                   placeholder="Select denomination"
                   disabled={isEditing}
@@ -392,20 +330,12 @@ const OrganizationForm = ({
                 />
               </FormField>
 
-              <FormField
-                label="Organisation Type"
-                required
-              >
+              <FormField label="Organisation Type" required>
                 <SelectField
                   aria-label="Organisation Type"
                   options={ORGANIZATION_TYPES}
                   value={values.type}
-                  onChange={(event) =>
-                    handleChange(
-                      "type",
-                      event.target.value
-                    )
-                  }
+                  onChange={(event) => handleChange("type", event.target.value)}
                   placeholder="Select organisation type"
                   disabled={isEditing}
                   required
@@ -418,9 +348,7 @@ const OrganizationForm = ({
 
           <section className="space-y-4 border-t border-gray-100 pt-6">
             <div>
-              <h3 className="text-sm font-semibold text-gray-900">
-                Location
-              </h3>
+              <h3 className="text-sm font-semibold text-gray-900">Location</h3>
 
               <p className="mt-1 text-xs text-gray-500">
                 Specify where the organisation operates.
@@ -428,19 +356,13 @@ const OrganizationForm = ({
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <FormField
-                label="Country"
-                required={typeConfig.requiresCountry}
-              >
+              <FormField label="Country" required={typeConfig.requiresCountry}>
                 <SelectField
                   aria-label="Country"
                   options={COUNTRIES}
                   value={values.countryCode}
                   onChange={(event) =>
-                    handleChange(
-                      "countryCode",
-                      event.target.value
-                    )
+                    handleChange("countryCode", event.target.value)
                   }
                   placeholder="Select country"
                   required={typeConfig.requiresCountry}
@@ -450,24 +372,17 @@ const OrganizationForm = ({
               {values.countryCode && (
                 <FormField
                   label={administrativeAreaLabel}
-                  required={
-                    typeConfig.requiresAdministrativeArea
-                  }
+                  required={typeConfig.requiresAdministrativeArea}
                 >
                   <SelectField
                     aria-label={administrativeAreaLabel}
                     options={administrativeAreas}
                     value={values.administrativeArea}
                     onChange={(event) =>
-                      handleChange(
-                        "administrativeArea",
-                        event.target.value
-                      )
+                      handleChange("administrativeArea", event.target.value)
                     }
                     placeholder={`Select ${administrativeAreaLabel.toLowerCase()}`}
-                    required={
-                      typeConfig.requiresAdministrativeArea
-                    }
+                    required={typeConfig.requiresAdministrativeArea}
                   />
                 </FormField>
               )}
@@ -486,10 +401,7 @@ const OrganizationForm = ({
                     options={ecclesiasticalAreas}
                     value={values.ecclesiasticalArea}
                     onChange={(event) =>
-                      handleChange(
-                        "ecclesiasticalArea",
-                        event.target.value
-                      )
+                      handleChange("ecclesiasticalArea", event.target.value)
                     }
                     placeholder={`Select ${ecclesiasticalAreaLabel.toLowerCase()}`}
                     required={requiresEcclesiasticalArea}
@@ -507,8 +419,7 @@ const OrganizationForm = ({
               </h3>
 
               <p className="mt-1 text-xs text-gray-500">
-                Define organisational relationships and
-                operational size.
+                Define organisational relationships and operational size.
               </p>
             </div>
 
@@ -525,15 +436,10 @@ const OrganizationForm = ({
                 options={parentOptions}
                 value={values.parentId || ""}
                 onChange={(event) =>
-                  handleChange(
-                    "parentId",
-                    event.target.value || null
-                  )
+                  handleChange("parentId", event.target.value || null)
                 }
                 placeholder="No parent organisation"
-                disabled={
-                  isEditing || !values.denomination
-                }
+                disabled={isEditing || !values.denomination}
               />
             </FormField>
 
@@ -547,12 +453,7 @@ const OrganizationForm = ({
                   aria-label="Organisation Size"
                   options={ORGANIZATION_SIZES}
                   value={values.size}
-                  onChange={(event) =>
-                    handleChange(
-                      "size",
-                      event.target.value
-                    )
-                  }
+                  onChange={(event) => handleChange("size", event.target.value)}
                   placeholder="Select organisation size"
                   required
                 />
@@ -572,10 +473,7 @@ const OrganizationForm = ({
                   step="1"
                   value={values.declaredChurchCount}
                   onChange={(event) =>
-                    handleChange(
-                      "declaredChurchCount",
-                      event.target.value
-                    )
+                    handleChange("declaredChurchCount", event.target.value)
                   }
                   placeholder="Enter number of churches"
                   className={FIELD_CLASS}
@@ -594,8 +492,7 @@ const OrganizationForm = ({
               </h3>
 
               <p className="mt-1 text-xs text-gray-500">
-                Optional official organisation contact
-                details.
+                Optional official organisation contact details.
               </p>
             </div>
 
@@ -606,10 +503,7 @@ const OrganizationForm = ({
                   aria-label="Email Address"
                   value={values.contactEmail}
                   onChange={(event) =>
-                    handleChange(
-                      "contactEmail",
-                      event.target.value
-                    )
+                    handleChange("contactEmail", event.target.value)
                   }
                   placeholder="office@example.com"
                   className={FIELD_CLASS}
@@ -622,10 +516,7 @@ const OrganizationForm = ({
                   aria-label="Phone Number"
                   value={values.contactPhone}
                   onChange={(event) =>
-                    handleChange(
-                      "contactPhone",
-                      event.target.value
-                    )
+                    handleChange("contactPhone", event.target.value)
                   }
                   placeholder="+233"
                   className={FIELD_CLASS}
@@ -642,16 +533,11 @@ const OrganizationForm = ({
                 <SelectField
                   aria-label="Status"
                   options={ORGANIZATION_STATUS_OPTIONS.filter(
-                    (option) =>
-                      option.value !==
-                      ORGANIZATION_STATUS.ARCHIVED
+                    (option) => option.value !== ORGANIZATION_STATUS.ARCHIVED,
                   )}
                   value={values.status}
                   onChange={(event) =>
-                    handleChange(
-                      "status",
-                      event.target.value
-                    )
+                    handleChange("status", event.target.value)
                   }
                   required
                 />
@@ -688,12 +574,7 @@ const OrganizationForm = ({
             disabled={isSubmitting}
             className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {isSubmitting && (
-              <Loader2
-                size={16}
-                className="animate-spin"
-              />
-            )}
+            {isSubmitting && <Loader2 size={16} className="animate-spin" />}
 
             {isSubmitting
               ? "Saving..."

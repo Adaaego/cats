@@ -1,0 +1,115 @@
+{
+  "COUNTRIES": [
+    {
+      "value": "GH",
+      "label": "Ghana",
+      "administrativeAreaLabel": "Region",
+      "administrativeAreaType": "region"
+    }
+  ],
+  "ADMINISTRATIVE_AREAS": {
+    "GH": [
+      {
+        "value": "greater-accra",
+        "label": "Greater Accra"
+      }
+    ]
+  },
+  "DENOMINATIONS": [
+    {
+      "value": "anglican",
+      "label": "Anglican"
+    }
+  ],
+  "DENOMINATION_CONFIG": {
+    "anglican": {
+      "diocese": {
+        "requiresEcclesiasticalArea": true,
+        "ecclesiasticalAreaType": "diocese"
+      },
+      "parish": {
+        "requiresEcclesiasticalArea": true,
+        "ecclesiasticalAreaType": "diocese"
+      }
+    }
+  },
+  "ECCLESIASTICAL_AREAS": {
+    "GH": {
+      "anglican": [
+        {
+          "value": "tema",
+          "label": "Tema",
+          "type": "diocese"
+        }
+      ]
+    }
+  },
+  "ORGANIZATION_TYPES": [
+    { "value": "global", "label": "Global" },
+    { "value": "continental", "label": "Continental" },
+    { "value": "regional", "label": "Regional" },
+    { "value": "national", "label": "National" },
+    { "value": "province", "label": "Province" },
+    { "value": "diocese", "label": "Diocese" },
+    { "value": "district", "label": "District" },
+    { "value": "parish", "label": "Parish" },
+    { "value": "church", "label": "Church" },
+    { "value": "branch", "label": "Branch" },
+    { "value": "other", "label": "Other" }
+  ],
+  "ORGANIZATION_SIZES": [
+    { "value": "small", "label": "Small" },
+    { "value": "medium", "label": "Medium" },
+    { "value": "large", "label": "Large" }
+  ],
+  "ORGANIZATION_STATUS": {
+    "ACTIVE": "active",
+    "INACTIVE": "inactive",
+    "ARCHIVED": "archived"
+  },
+  "ORGANIZATION_STATUS_OPTIONS": [
+    { "value": "active", "label": "Active" },
+    { "value": "inactive", "label": "Inactive" },
+    { "value": "archived", "label": "Archived" }
+  ],
+  "DEFAULT_TYPE_CONFIG": {
+    "requiresSize": false,
+    "requiresChurchCount": false,
+    "requiresCountry": true,
+    "requiresAdministrativeArea": false,
+    "requiresEcclesiasticalArea": false,
+    "ecclesiasticalAreaType": null
+  },
+  "ORGANIZATION_TYPE_CONFIG": {
+    "global": {
+      "requiresCountry": false
+    },
+    "continental": {
+      "requiresCountry": false
+    },
+    "regional": {},
+    "national": {},
+    "province": {},
+    "diocese": {
+      "requiresAdministrativeArea": true,
+      "requiresChurchCount": true
+    },
+    "district": {
+      "requiresAdministrativeArea": true,
+      "requiresChurchCount": true
+    },
+    "parish": {
+      "requiresAdministrativeArea": true,
+      "requiresSize": true
+    },
+    "church": {
+      "requiresAdministrativeArea": true,
+      "requiresSize": true
+    },
+    "branch": {
+      "requiresAdministrativeArea": true,
+      "requiresSize": true
+    },
+    "other": {}
+  }
+}

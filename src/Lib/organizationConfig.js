@@ -1,151 +1,26 @@
-// Supported countries and their geographical terminology
+import config from "../../functions/config/organizationConfig.json";
 
-export const COUNTRIES = [
-  {
-    value: "GH",
-    label: "Ghana",
-    administrativeAreaLabel: "Region",
-    administrativeAreaType: "region",
-  },
-];
+// Shared organisation configuration
 
-// Administrative areas grouped by country
+export const {
+  COUNTRIES,
+  ADMINISTRATIVE_AREAS,
+  DENOMINATIONS,
+  DENOMINATION_CONFIG,
+  ECCLESIASTICAL_AREAS,
+  ORGANIZATION_TYPES,
+  ORGANIZATION_SIZES,
+  ORGANIZATION_STATUS_OPTIONS,
+  ORGANIZATION_TYPE_CONFIG,
+} = config;
 
-export const ADMINISTRATIVE_AREAS = {
-  GH: [
-    {
-      value: "greater-accra",
-      label: "Greater Accra",
-    },
-  ],
-};
+export const ORGANIZATION_STATUS = Object.freeze(
+  config.ORGANIZATION_STATUS
+);
 
-// Supported denominations
-
-export const DENOMINATIONS = [
-  {
-    value: "anglican",
-    label: "Anglican",
-  },
-];
-
-// Ecclesiastical areas grouped by country and denomination
-
-export const ECCLESIASTICAL_AREAS = {
-  GH: {
-    anglican: [
-      {
-        value: "tema",
-        label: "Tema",
-        type: "diocese",
-      },
-    ],
-  },
-};
-
-// Supported organisation types
-
-export const ORGANIZATION_TYPES = [
-  { value: "global", label: "Global" },
-  { value: "continental", label: "Continental" },
-  { value: "regional", label: "Regional" },
-  { value: "national", label: "National" },
-  { value: "province", label: "Province" },
-  { value: "diocese", label: "Diocese" },
-  { value: "district", label: "District" },
-  { value: "parish", label: "Parish" },
-  { value: "church", label: "Church" },
-  { value: "branch", label: "Branch" },
-  { value: "other", label: "Other" },
-];
-
-// Organisation size classifications
-
-export const ORGANIZATION_SIZES = [
-  { value: "small", label: "Small" },
-  { value: "medium", label: "Medium" },
-  { value: "large", label: "Large" },
-];
-
-// Organisation lifecycle statuses
-
-export const ORGANIZATION_STATUS = Object.freeze({
-  ACTIVE: "active",
-  INACTIVE: "inactive",
-  ARCHIVED: "archived",
-});
-
-export const ORGANIZATION_STATUS_OPTIONS = [
-  {
-    value: ORGANIZATION_STATUS.ACTIVE,
-    label: "Active",
-  },
-  {
-    value: ORGANIZATION_STATUS.INACTIVE,
-    label: "Inactive",
-  },
-  {
-    value: ORGANIZATION_STATUS.ARCHIVED,
-    label: "Archived",
-  },
-];
-
-// Default form requirements for organisation types
-
-const DEFAULT_TYPE_CONFIG = Object.freeze({
-  requiresSize: false,
-  requiresChurchCount: false,
-  requiresCountry: true,
-  requiresAdministrativeArea: false,
-  ecclesiasticalAreaType: null,
-});
-
-// Organisation-specific form requirements
-
-export const ORGANIZATION_TYPE_CONFIG = {
-  global: {
-    requiresCountry: false,
-  },
-
-  continental: {
-    requiresCountry: false,
-  },
-
-  regional: {},
-
-  national: {},
-
-  province: {},
-
-  diocese: {
-    requiresAdministrativeArea: true,
-    requiresChurchCount: true,
-    ecclesiasticalAreaType: "diocese",
-  },
-
-  district: {
-    requiresAdministrativeArea: true,
-    requiresChurchCount: true,
-  },
-
-  parish: {
-    requiresAdministrativeArea: true,
-    requiresSize: true,
-    ecclesiasticalAreaType: "diocese",
-  },
-
-  church: {
-    requiresAdministrativeArea: true,
-    requiresSize: true,
-  },
-
-  branch: {
-    requiresAdministrativeArea: true,
-    requiresSize: true,
-  },
-
-  other: {},
-};
+const DEFAULT_TYPE_CONFIG = Object.freeze(
+  config.DEFAULT_TYPE_CONFIG
+);
 
 // Default values for organisation creation
 
@@ -230,9 +105,15 @@ export const getOrganizationTypeLabel = (type) =>
     (organizationType) => organizationType.value === type
   )?.label ?? type ?? "";
 
-export const getOrganizationTypeConfig = (type) => ({
+// Merge default, organisation and denomination requirements
+
+export const getOrganizationTypeConfig = (
+  type,
+  denomination
+) => ({
   ...DEFAULT_TYPE_CONFIG,
   ...ORGANIZATION_TYPE_CONFIG[type],
+  ...DENOMINATION_CONFIG[denomination]?.[type],
 });
 
 export const isValidOrganizationType = (type) =>
