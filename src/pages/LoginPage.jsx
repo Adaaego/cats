@@ -36,6 +36,7 @@ import {
   ACCOUNT_STATUS,
   getRoleRoute,
   isValidRole,
+  isPlatformOwner,
 } from "../Lib/accessConfig";
 
 const REMEMBER_ME_KEY = "st_monica_remember_me";
@@ -230,8 +231,7 @@ const LoginPage = () => {
         return;
       }
 
-      // Refresh authentication claims to retrieve
-      // the latest account permissions.
+      // Refresh the authentication token to confirm email verification.
 
       const tokenResult = await getIdTokenResult(
         user,
@@ -261,12 +261,12 @@ const LoginPage = () => {
         return;
       }
 
-      // Platform Owner access requires both the Firestore
-      // role and a trusted Firebase Authentication claim.
+      // Verify the platform owner using the configured Firebase UID
+      // and the existing account permissions.
 
       if (
         profile.role === ROLES.PLATFORM_OWNER &&
-        tokenResult.claims.platform_owner !== true
+        !isPlatformOwner(user, profile)
       ) {
         await doSignOut();
 
