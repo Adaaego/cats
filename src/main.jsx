@@ -1,22 +1,24 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import "./index.css";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
+import "./index.css";
 
-// app shell
+// App shell
 import App from "./App.jsx";
 
-// pages
+// Pages
 import LoginPage from "./pages/LoginPage.jsx";
 import Dashboard from "./pages/ManagementDashboard.jsx";
 import AccessPendingPage from "./pages/AccessPendingPage.jsx";
 import AttendancePage from "./pages/AttendancePage.jsx";
 
-// routes
+// Route protection
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
-// context
+
+// Context
 import { AuthProvider } from "./firebase/authContext.jsx";
 
+// Application routes
 const router = createBrowserRouter([
   {
     path: "/",
@@ -33,12 +35,11 @@ const router = createBrowserRouter([
       {
         path: "dashboard",
         element: (
-          <ProtectedRoute>
+          <ProtectedRoute allowedRoles={["admin"]}>
             <Dashboard />
           </ProtectedRoute>
         ),
       },
-
       {
         path: "attendance",
         element: (
@@ -47,7 +48,6 @@ const router = createBrowserRouter([
           </ProtectedRoute>
         ),
       },
-
     ],
   },
 ]);
