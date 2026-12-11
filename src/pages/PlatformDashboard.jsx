@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 
 import PlatformSidebar from "../components/platform/PlatformSidebar";
+import PlatformOverview from "../components/platform/PlatformOverview";
 
 // Platform dashboard sections
 
@@ -138,9 +139,21 @@ export default function PlatformDashboard() {
   // Render the selected platform section
 
   const renderContent = () => {
-    const section = sections[activeTab] ?? sections.overview;
-
-    return <SectionPlaceholder section={section} />;
+    switch (activeTab) {
+      case "overview":
+        return (
+          <PlatformOverview
+            onTabChange={handleTabChange}
+          />
+        );
+  
+      default:
+        return (
+          <SectionPlaceholder
+            section={sections[activeTab] ?? sections.overview}
+          />
+        );
+    }
   };
 
   // Dashboard transition configuration
