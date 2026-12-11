@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowLeft,
   Building2,
@@ -19,9 +20,9 @@ import {
 } from "../../Lib/organizationConfig";
 
 const STATUS_STYLES = {
-  active: "bg-emerald-50 text-emerald-700",
-  inactive: "bg-amber-50 text-amber-700",
-  archived: "bg-gray-100 text-gray-600",
+  active: "bg-success-soft text-success",
+  inactive: "bg-warning-soft text-warning",
+  archived: "bg-muted text-muted-foreground",
 };
 
 const CHURCH_TYPES = ["parish", "church", "branch"];
@@ -80,7 +81,9 @@ const OrganizationNode = ({
   onToggle,
   onSelect,
   ancestors = [],
+  isSearching = false,
 }) => {
+  const reduceMotion = useReducedMotion();
   const children = (
     childrenMap.get(organization.id) || []
   ).filter((child) => visibleIds.has(child.id));
@@ -97,7 +100,7 @@ const OrganizationNode = ({
 
   if (ancestors.includes(organization.id)) {
     return (
-      <p className="p-3 text-xs text-red-600">
+      <p className="p-3 text-xs text-destructive">
         Circular organisation relationship detected.
       </p>
     );
@@ -105,18 +108,19 @@ const OrganizationNode = ({
 
   return (
     <div>
-      <div className="group flex items-center gap-2 rounded-xl border border-gray-100 bg-white p-3 transition hover:border-primary/20 hover:bg-primary/5">
+      <div className="group flex items-center gap-2 rounded-lg border border-border bg-card p-3.5 transition hover:border-primary/30 hover:bg-secondary/40">
         {/* Expand or collapse child organisations */}
 
         {hasChildren ? (
           <button
             type="button"
             onClick={() => onToggle(organization.id)}
+            disabled={isSearching}
             aria-expanded={isExpanded}
             aria-label={`${
               isExpanded ? "Collapse" : "Expand"
             } ${organization.name}`}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-gray-500 transition hover:bg-gray-100 hover:text-primary"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-primary"
           >
             {isExpanded ? (
               <ChevronDown size={17} />
@@ -128,25 +132,25 @@ const OrganizationNode = ({
           <div className="h-7 w-7 shrink-0" />
         )}
 
-        {/* Organisation icon */}
-
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <Icon size={19} />
-        </div>
-
-        {/* Organisation information */}
-
+        {/* Organisation identity opens its workspace */}
         <button
           type="button"
           disabled={!onSelect}
           onClick={() => onSelect?.(organization.id)}
-          className="min-w-0 flex-1 text-left"
+          className="group/identity flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-2 focus-visible:outline-primary"
         >
-          <p className="break-words text-sm font-semibold text-gray-800 transition enabled:hover:text-primary">
+          <div className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-secondary text-primary">
+            <Icon size={21} />
+            {organization.logoUrl && (
+              <img key={organization.logoUrl} src={organization.logoUrl} alt="" loading="lazy" className="absolute inset-0 h-full w-full bg-card object-contain p-1" onError={(event) => { event.currentTarget.hidden = true; }} />
+            )}
+          </div>
+          <div className="min-w-0">
+          <p className="break-words text-sm font-semibold text-foreground transition group-hover/identity:text-primary">
             {organization.name}
           </p>
 
-          <p className="mt-1 text-xs text-gray-500">
+          <p className="mt-1 text-xs text-muted-foreground">
             {[
               getOrganizationTypeLabel(
                 organization.type
@@ -158,13 +162,14 @@ const OrganizationNode = ({
               .filter(Boolean)
               .join(" · ")}
           </p>
+          </div>
         </button>
 
         {/* Organisation status and child count */}
 
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
           {hasChildren && (
-            <span className="hidden rounded-md bg-gray-100 px-2 py-1 text-xs text-gray-500 sm:inline-flex">
+            <span className="hidden rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground sm:inline-flex">
               {children.length}{" "}
               {children.length === 1
                 ? "organisation"
@@ -178,8 +183,10 @@ const OrganizationNode = ({
 
       {/* Recursively render child organisations */}
 
+      <AnimatePresence initial={false}>
       {hasChildren && isExpanded && (
-        <div className="ml-4 mt-2 space-y-2 border-l border-gray-200 pl-3 sm:ml-7 sm:pl-5">
+        <motion.div key="children" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ duration: reduceMotion ? 0 : 0.18 }} className="overflow-hidden">
+        <div className="ml-4 mt-2 space-y-2 border-l-2 border-border pl-3 sm:ml-7 sm:pl-5">
           {children.map((child) => (
             <OrganizationNode
               key={child.id}
@@ -189,6 +196,7 @@ const OrganizationNode = ({
               visibleIds={visibleIds}
               onToggle={onToggle}
               onSelect={onSelect}
+              isSearching={isSearching}
               ancestors={[
                 ...ancestors,
                 organization.id,
@@ -196,7 +204,9 @@ const OrganizationNode = ({
             />
           ))}
         </div>
+        </motion.div>
       )}
+      </AnimatePresence>
     </div>
   );
 };
@@ -365,7 +375,7 @@ const OrganizationTree = ({
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-2 text-sm font-medium text-gray-500 transition hover:text-primary"
+          className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground transition hover:text-primary"
         >
           <ArrowLeft size={17} />
           Back to Organisations
@@ -390,11 +400,11 @@ const OrganizationTree = ({
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="surface-card flex items-center justify-between p-5">
           <div>
-            <p className="text-sm font-medium text-gray-500">
+            <p className="text-sm font-medium text-muted-foreground">
               Independent Organisations
             </p>
 
-            <p className="mt-2 text-2xl font-semibold text-gray-900">
+            <p className="mt-2 text-2xl font-semibold text-foreground">
               {
                 organizations.filter(
                   (organization) =>
@@ -411,11 +421,11 @@ const OrganizationTree = ({
 
         <div className="surface-card flex items-center justify-between p-5">
           <div>
-            <p className="text-sm font-medium text-gray-500">
+            <p className="text-sm font-medium text-muted-foreground">
               Affiliated Organisations
             </p>
 
-            <p className="mt-2 text-2xl font-semibold text-gray-900">
+            <p className="mt-2 text-2xl font-semibold text-foreground">
               {
                 organizations.filter(
                   (organization) =>
@@ -434,13 +444,13 @@ const OrganizationTree = ({
       {/* Organisation tree */}
 
       <section className="surface-card overflow-hidden">
-        <div className="space-y-4 border-b border-gray-100 p-5">
+        <div className="space-y-4 border-b border-border p-5 sm:p-6">
           <div>
             <h2 className="section-heading">
               Organisation Structure
             </h2>
 
-            <p className="mt-1 text-sm text-gray-500">
+            <p className="mt-1 text-sm text-muted-foreground">
               Expand an organisation to view its
               affiliated organisations.
             </p>
@@ -451,7 +461,7 @@ const OrganizationTree = ({
           <div className="relative">
             <Search
               size={17}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
             />
 
             <input
@@ -462,7 +472,7 @@ const OrganizationTree = ({
               onChange={(event) =>
                 setSearch(event.target.value)
               }
-              className="w-full rounded-lg border border-gray-200 bg-white py-2.5 pl-10 pr-3 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10"
+              className="h-11 w-full rounded-lg border border-input bg-background pl-10 pr-3 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10"
             />
           </div>
 
@@ -474,7 +484,7 @@ const OrganizationTree = ({
                 type="button"
                 disabled={isSearching}
                 onClick={handleExpandAll}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-600 transition hover:bg-gray-50 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-muted-foreground transition hover:bg-muted disabled:opacity-40"
               >
                 <ChevronsDown size={15} />
                 Expand All
@@ -484,14 +494,14 @@ const OrganizationTree = ({
                 type="button"
                 disabled={isSearching}
                 onClick={handleCollapseAll}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-600 transition hover:bg-gray-50 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-muted-foreground transition hover:bg-muted disabled:opacity-40"
               >
                 <ChevronsUp size={15} />
                 Collapse All
               </button>
             </div>
 
-            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-gray-600">
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground">
               <input
                 type="checkbox"
                 checked={showArchived}
@@ -509,7 +519,7 @@ const OrganizationTree = ({
         {/* Hierarchy content */}
 
         {visibleRoots.length > 0 ? (
-          <div className="overflow-x-auto p-4 sm:p-5">
+          <div className="overflow-x-auto bg-background/40 p-4 sm:p-6">
             <div className="min-w-[340px] space-y-3">
               {visibleRoots.map((root) => (
                 <OrganizationNode
@@ -524,6 +534,7 @@ const OrganizationTree = ({
                       : handleToggle
                   }
                   onSelect={onViewOrganization}
+                  isSearching={isSearching}
                 />
               ))}
             </div>
@@ -536,13 +547,13 @@ const OrganizationTree = ({
               <Network size={26} />
             </div>
 
-            <h3 className="font-semibold text-gray-900">
+            <h3 className="font-semibold text-foreground">
               {isSearching
                 ? "No matching organisations"
                 : "No organisations to display"}
             </h3>
 
-            <p className="mt-2 max-w-sm text-sm text-gray-500">
+            <p className="mt-2 max-w-sm text-sm text-muted-foreground">
               {isSearching
                 ? "Try searching for another organisation."
                 : "Registered organisations and their relationships will appear here."}
@@ -562,8 +573,8 @@ const OrganizationTree = ({
 
         {/* Hierarchy record count */}
 
-        <div className="border-t border-gray-100 px-5 py-4 text-sm text-gray-500">
-          Showing {visibleIds.size} of{" "}
+        <div className="border-t border-border px-5 py-4 text-sm text-muted-foreground">
+          Hierarchy includes {visibleIds.size} of{" "}
           {organizations.length} organisations
         </div>
       </section>
