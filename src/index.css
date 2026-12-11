@@ -652,3 +652,53 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ========================================
+   ORGANISATION FORM CONTROLS
+======================================== */
+
+@utility organization-control {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 3rem;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--foreground);
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  outline: none;
+  transition: border-color 160ms ease, box-shadow 160ms ease,
+    background-color 160ms ease;
+
+  &::placeholder {
+    color: var(--muted-foreground);
+    opacity: 0.85;
+  }
+
+  &:hover:not(:disabled):not([readonly]) {
+    border-color: color-mix(in srgb, var(--input) 50%, var(--primary));
+  }
+
+  &:focus-visible {
+    border-color: var(--ring);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 18%, transparent);
+  }
+
+  &:disabled,
+  &[readonly] {
+    background: var(--muted);
+    color: var(--muted-foreground);
+  }
+
+  &:disabled {
+    opacity: 0.75;
+    cursor: not-allowed;
+  }
+
+  &[aria-invalid="true"] {
+    border-color: var(--destructive);
+  }
+}
