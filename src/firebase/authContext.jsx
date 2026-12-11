@@ -1,80 +1,210 @@
 import { auth, db } from "./firebase.js";
-import { useState, useEffect, createContext, useContext } from "react";
+
+import {
+  useState,
+  useEffect,
+  createContext,
+  useContext,
+} from "react";
+
 import { onAuthStateChanged } from "firebase/auth";
-import { doc, getDoc, updateDoc, serverTimestamp } from "firebase/firestore";
+import { doc, onSnapshot } from "firebase/firestore";
 
-const AuthContext = createContext();
+import {
+  ROLES,
+  ACCOUNT_STATUS,
+  ACCESS_SCOPE,
+  isValidRole,
+} from "../Lib/accessConfig";
 
-// Hook to access auth values across the app
+const AuthContext = createContext(null);
+
+// Access authentication state throughout the application
+
 export const useAuth = () => {
-  return useContext(AuthContext);
+  const context = useContext(AuthContext);
+
+  if (!context) {
+    throw new Error("useAuth must be used within an AuthProvider.");
+  }
+
+  return context;
 };
 
 export function AuthProvider({ children }) {
-  const [currentUser, setCurrentUser] = useState(null);
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [authUser, setAuthUser] = useState(null);
+  const [userProfile, setUserProfile] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [authError, setAuthError] = useState(null);
 
-  // Listen for login or logout changes
+  // Monitor Firebase authentication and user profile changes
+
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, initializeUser);
-    return unsubscribe; // stop listening when component unmounts
+    let unsubscribeProfile = null;
+    let active = true;
+
+    const unsubscribeAuth = onAuthStateChanged(
+      auth,
+      (user) => {
+        unsubscribeProfile?.();
+        unsubscribeProfile = null;
+
+        if (!active) return;
+
+        setAuthUser(user);
+        setUserProfile(null);
+        setAuthError(null);
+        setIsLoading(true);
+
+        if (!user) {
+          setIsLoading(false);
+          return;
+        }
+
+        const userRef = doc(db, "users", user.uid);
+
+        unsubscribeProfile = onSnapshot(
+          userRef,
+          (snapshot) => {
+            if (!active) return;
+
+            if (!snapshot.exists()) {
+              setUserProfile(null);
+              setIsLoading(false);
+              return;
+            }
+
+            setUserProfile(snapshot.data());
+            setAuthError(null);
+            setIsLoading(false);
+          },
+          (error) => {
+            if (!active) return;
+
+            console.error("Error loading user profile:", error);
+
+            setUserProfile(null);
+            setAuthError(error);
+            setIsLoading(false);
+          }
+        );
+      },
+      (error) => {
+        if (!active) return;
+
+        unsubscribeProfile?.();
+        unsubscribeProfile = null;
+
+        setAuthUser(null);
+        setUserProfile(null);
+        setAuthError(error);
+        setIsLoading(false);
+      }
+    );
+
+    return () => {
+      active = false;
+      unsubscribeAuth();
+      unsubscribeProfile?.();
+    };
   }, []);
 
-  // Handles user state when auth changes
-  const initializeUser = async (user) => {
-    if (user) {
-      try {
-        const userRef = doc(db, "users", user.uid);
-        const userDoc = await getDoc(userRef);
+  // Resolve account permissions
 
-        // Merge Firebase Auth data with Firestore data if it exists
-        if (userDoc.exists()) {
-          setCurrentUser({ ...user, ...userDoc.data() });
-        } else {
-          setCurrentUser(user);
-        }
+  const role = userProfile?.role ?? null;
 
-        setIsLoggedIn(true);
+  const status =
+    userProfile?.status ?? ACCOUNT_STATUS.PENDING;
 
-        // Update login information in Firestore
-        await updateDoc(userRef, {
-          loggedIn: true,
-          status: "active",
-          lastLogin: serverTimestamp(),
-        });
-      } catch (error) {
-        console.error("Error initializing user:", error);
-        setCurrentUser(user);
-        setIsLoggedIn(true);
+  const tenantId = userProfile?.tenantId ?? null;
+
+  const organizationId =
+    userProfile?.organizationId ?? null;
+
+  const accessScope =
+    userProfile?.accessScope ?? ACCESS_SCOPE.OWN;
+
+  const isLoggedIn = Boolean(authUser);
+
+  const isEmailVerified =
+    authUser?.emailVerified === true;
+
+  const isPlatformOwner =
+    role === ROLES.PLATFORM_OWNER;
+
+  const isAdmin =
+    role === ROLES.ADMIN;
+
+  const isAttendanceOfficer =
+    role === ROLES.ATTENDANCE;
+
+  // Temporarily support existing user profiles
+
+  const isActiveAccount =
+    status === ACCOUNT_STATUS.ACTIVE ||
+    status === "offline";
+
+  const hasAccess = Boolean(
+    authUser &&
+    isEmailVerified &&
+    userProfile &&
+    !authError &&
+    isValidRole(role) &&
+    isActiveAccount &&
+    (
+      userProfile.access === true ||
+      userProfile.access === "true"
+    )
+  );
+
+  // Check whether the account has organisational metadata
+
+  const hasOrganization = Boolean(
+    tenantId && organizationId
+  );
+
+  // Preserve compatibility with existing components
+
+  const currentUser = authUser
+    ? {
+        ...authUser,
+        ...userProfile,
+        uid: authUser.uid,
+        email: authUser.email,
+        emailVerified: authUser.emailVerified,
       }
-    } else {
-      setCurrentUser(null);
-      setIsLoggedIn(false);
+    : null;
 
-      // Update Firestore when the user logs out
-      try {
-        const currentUid = auth?.currentUser?.uid;
+  // Check whether the user has an authorised role
 
-        if (currentUid) {
-          const userRef = doc(db, "users", currentUid);
-          await updateDoc(userRef, {
-            loggedIn: false,
-            status: "offline",
-          });
-        }
-      } catch (error) {
-        console.error("Error updating logout status:", error);
-      }
-    }
-
-    setIsLoading(false);
+  const hasRole = (...allowedRoles) => {
+    return hasAccess && allowedRoles.includes(role);
   };
 
-  // Values shared across the application
   const value = {
+    // Authentication
     currentUser,
+    authUser,
+    userProfile,
     isLoggedIn,
+    isEmailVerified,
+    isLoading,
+    authError,
+
+    // Account permissions
+    role,
+    status,
+    hasAccess,
+    hasRole,
+    isPlatformOwner,
+    isAdmin,
+    isAttendanceOfficer,
+
+    // Organisational context
+    tenantId,
+    organizationId,
+    accessScope,
+    hasOrganization,
   };
 
   return (
