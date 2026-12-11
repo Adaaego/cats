@@ -10,8 +10,18 @@ import {
 
 import { httpsCallable } from "firebase/functions";
 
-import { db, functions } from "../firebase/firebase";
+import {
+  ref,
+  uploadBytes,
+  getDownloadURL,
+  deleteObject,
+} from "firebase/storage";
 
+import {
+  db,
+  functions,
+  storage,
+} from "../firebase/firebase";
 import { ORGANIZATION_STATUS } from "./organizationConfig";
 
 // Firestore collection references
@@ -33,6 +43,11 @@ const updateOrganizationCallable = httpsCallable(
 const updateOrganizationStatusCallable = httpsCallable(
   functions,
   "updateOrganizationStatus"
+);
+
+const updateOrganizationLogoCallable = httpsCallable(
+  functions,
+  "updateOrganizationLogo"
 );
 
 // Organisation classifications
@@ -417,4 +432,206 @@ export const getOrganizationAdoption = (
     registeredChurchCount,
     adoptionRate,
   };
+};
+
+// Organisation logo configuration
+
+export const ORGANIZATION_LOGO_CONFIG = Object.freeze({
+  maxSize: 2 * 1024 * 1024,
+  acceptedTypes: Object.freeze([
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+  ]),
+});
+
+// Validate the selected logo
+
+export const validateOrganizationLogo = (file) => {
+  if (!(file instanceof File)) {
+    throw new Error("Select a valid image file.");
+  }
+
+  if (
+    !ORGANIZATION_LOGO_CONFIG.acceptedTypes.includes(
+      file.type
+    )
+  ) {
+    throw new Error("Select a PNG, JPEG or WebP image.");
+  }
+
+  if (
+    file.size <= 0 ||
+    file.size > ORGANIZATION_LOGO_CONFIG.maxSize
+  ) {
+    throw new Error("The logo must be no larger than 2 MB.");
+  }
+
+  return true;
+};
+
+// Generate a unique storage path for each logo
+
+const getOrganizationLogoPath = (
+  organizationId,
+  file
+) => {
+  const extensions = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+  };
+
+  const extension = extensions[file.type];
+  const fileId = crypto.randomUUID();
+
+  return `organizations/${organizationId}/logos/${fileId}.${extension}`;
+};
+
+// Safely remove an unused logo
+
+const deleteLogoFile = async (
+  organizationId,
+  path
+) => {
+  if (
+    typeof path !== "string" ||
+    !path.startsWith(
+      `organizations/${organizationId}/logos/`
+    ) ||
+    path.split("/").length !== 4 ||
+    !/^[a-zA-Z0-9-]+\.(jpg|png|webp)$/.test(
+      path.split("/").pop()
+    )
+  ) {
+    return;
+  }
+
+  try {
+    await deleteObject(ref(storage, path));
+  } catch (error) {
+    if (error.code !== "storage/object-not-found") {
+      console.warn(
+        "Unable to clean up organisation logo:",
+        error
+      );
+    }
+  }
+};
+
+// Upload or replace an organisation logo
+
+export const uploadOrganizationLogo = async (
+  organizationId,
+  file
+) => {
+  if (!organizationId) {
+    throw new Error("Organisation ID is required.");
+  }
+
+  validateOrganizationLogo(file);
+
+  const organization = await getOrganization(
+    organizationId
+  );
+
+  if (!organization) {
+    throw new Error("Organisation not found.");
+  }
+
+  if (
+    organization.status === ORGANIZATION_STATUS.ARCHIVED
+  ) {
+    throw new Error(
+      "Archived organisations cannot be updated."
+    );
+  }
+
+  const logoPath = getOrganizationLogoPath(
+    organizationId,
+    file
+  );
+
+  const logoRef = ref(storage, logoPath);
+
+  let logoUrl;
+
+  try {
+    await uploadBytes(logoRef, file, {
+      contentType: file.type,
+      cacheControl: "public,max-age=3600",
+    });
+
+    logoUrl = await getDownloadURL(logoRef);
+  } catch (error) {
+    await deleteLogoFile(organizationId, logoPath);
+    throw error;
+  }
+
+  // Save logo metadata through the Cloud Function
+
+  const result = await updateOrganizationLogoCallable({
+    organizationId,
+    logoPath,
+    expectedLogoPath: organization.logoPath ?? null,
+  });
+
+  // Remove the previous logo after a successful update
+
+  if (
+    organization.logoPath &&
+    organization.logoPath !== logoPath
+  ) {
+    await deleteLogoFile(
+      organizationId,
+      organization.logoPath
+    );
+  }
+
+  return {
+    ...result.data,
+    logoUrl,
+    logoPath,
+  };
+};
+
+// Remove an organisation's current logo
+
+export const removeOrganizationLogo = async (
+  organizationId
+) => {
+  if (!organizationId) {
+    throw new Error("Organisation ID is required.");
+  }
+
+  const organization = await getOrganization(
+    organizationId
+  );
+
+  if (!organization) {
+    throw new Error("Organisation not found.");
+  }
+
+  if (
+    organization.status === ORGANIZATION_STATUS.ARCHIVED
+  ) {
+    throw new Error(
+      "Archived organisations cannot be updated."
+    );
+  }
+
+  const result = await updateOrganizationLogoCallable({
+    organizationId,
+    logoPath: null,
+    expectedLogoPath: organization.logoPath ?? null,
+  });
+
+  if (organization.logoPath) {
+    await deleteLogoFile(
+      organizationId,
+      organization.logoPath
+    );
+  }
+
+  return result.data;
 };
