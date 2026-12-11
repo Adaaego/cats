@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   AnimatePresence,
@@ -16,6 +16,8 @@ import {
   Wallet,
   History,
   Settings,
+  Loader2,
+  AlertCircle,
 } from "lucide-react";
 
 import PlatformSidebar from "../components/platform/PlatformSidebar";
@@ -23,6 +25,11 @@ import PlatformOverview from "../components/platform/PlatformOverview";
 import OrganizationsTab from "../components/platform/OrganizationsTab";
 import OrganizationDetails from "../components/platform/OrganizationDetails";
 import OrganizationTree from "../components/platform/OrganizationTree";
+import UsersTab from "../components/platform/UsersTab";
+
+import {
+  subscribeToOrganizations,
+} from "../Lib/organizationService";
 
 // Platform dashboard sections
 
@@ -134,6 +141,105 @@ function SectionPlaceholder({ section }) {
   );
 }
 
+// Platform-wide users workspace
+
+function PlatformUsersWorkspace() {
+  const [organizations, setOrganizations] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [subscriptionVersion, setSubscriptionVersion] =
+    useState(0);
+
+  // Load organisation records for user assignments.
+  // The subscription is active only while this workspace is mounted.
+
+  useEffect(() => {
+    const unsubscribe = subscribeToOrganizations(
+      (records) => {
+        setOrganizations(records);
+        setError("");
+        setLoading(false);
+      },
+      (err) => {
+        console.error(
+          "Unable to load organisations for user management:",
+          err
+        );
+
+        setError(
+          "Unable to load organisations. Please try again."
+        );
+
+        setLoading(false);
+      }
+    );
+
+    return unsubscribe;
+  }, [subscriptionVersion]);
+
+  // Retry a failed organisation subscription
+
+  const handleRetry = () => {
+    setLoading(true);
+    setError("");
+
+    setSubscriptionVersion(
+      (previous) => previous + 1
+    );
+  };
+
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-3 py-24">
+        <Loader2
+          size={26}
+          className="animate-spin text-primary"
+        />
+
+        <p className="text-sm text-muted-foreground">
+          Loading user workspace...
+        </p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="surface-card flex flex-col items-center justify-center gap-4 px-6 py-16 text-center">
+        <div className="flex size-14 items-center justify-center rounded-xl bg-destructive-soft text-destructive">
+          <AlertCircle size={26} />
+        </div>
+
+        <h2 className="section-heading">
+          Unable to load user workspace
+        </h2>
+
+        <p
+          role="alert"
+          className="text-sm text-muted-foreground"
+        >
+          {error}
+        </p>
+
+        <button
+          type="button"
+          onClick={handleRetry}
+          className="rounded-xl bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+
+  // User records and creation handlers will be connected
+  // once the user management workflow is implemented.
+
+  return (
+    <UsersTab organizations={organizations} />
+  );
+}
+
 export default function PlatformDashboard() {
   const [activeTab, setActiveTab] = useState("overview");
 
@@ -235,6 +341,9 @@ export default function PlatformDashboard() {
 
       case "organizations":
         return renderOrganizationContent();
+
+      case "users":
+        return <PlatformUsersWorkspace />;
 
       default:
         return (
