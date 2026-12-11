@@ -1,16 +1,42 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Church, Mail, Lock, CheckCircle, AlertCircle } from "lucide-react";
-import { sendEmailVerification } from "firebase/auth";
-import { doc, setDoc, serverTimestamp, getDoc } from "firebase/firestore";
+
+import {
+  Church,
+  Mail,
+  Lock,
+  CheckCircle,
+  AlertCircle,
+} from "lucide-react";
+
+import {
+  sendEmailVerification,
+  getIdTokenResult,
+} from "firebase/auth";
+
+import {
+  doc,
+  setDoc,
+  serverTimestamp,
+  getDoc,
+} from "firebase/firestore";
+
 import { db } from "../firebase/firebase";
 import { Button } from "../components/ui/Button";
+
 import {
   doSignInWithEmailAndPassword,
   doCreateWithEmailAndPassword,
   doSignOut,
   doResetPassword,
 } from "../firebase/authMethods";
+
+import {
+  ROLES,
+  ACCOUNT_STATUS,
+  getRoleRoute,
+  isValidRole,
+} from "../Lib/accessConfig";
 
 const REMEMBER_ME_KEY = "st_monica_remember_me";
 const REMEMBERED_EMAIL_KEY = "st_monica_remembered_email";
@@ -27,13 +53,14 @@ const LoginPage = () => {
   const [message, setMessage] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
-  const dashboardPath = "/dashboard";
-  const attendancePath = "/attendance";
-  const accessPendingPath = "/access-pending";
+  // Restore the remembered email address
 
   useEffect(() => {
-    const savedRememberMe = localStorage.getItem(REMEMBER_ME_KEY) === "true";
-    const savedEmail = localStorage.getItem(REMEMBERED_EMAIL_KEY) || "";
+    const savedRememberMe =
+      localStorage.getItem(REMEMBER_ME_KEY) === "true";
+
+    const savedEmail =
+      localStorage.getItem(REMEMBERED_EMAIL_KEY) || "";
 
     if (savedRememberMe && savedEmail) {
       setRememberMe(true);
@@ -41,24 +68,37 @@ const LoginPage = () => {
     }
   }, []);
 
+  // Convert Firebase authentication errors into readable messages
+
   const getAuthErrorMessage = (error) => {
     switch (error?.code) {
       case "auth/invalid-email":
         return "Please enter a valid email address.";
+
       case "auth/user-not-found":
       case "auth/wrong-password":
       case "auth/invalid-credential":
         return "Invalid email or password.";
+
       case "auth/email-already-in-use":
-        return "An authentication account already exists for this email. Try signing in, resetting the password, or resending the verification email.";
+        return "An account already exists for this email. Try signing in, resetting your password, or resending the verification email.";
+
       case "auth/weak-password":
         return "Password should be at least 6 characters long.";
+
       case "auth/too-many-requests":
         return "Too many attempts. Please try again later.";
+
+      case "auth/user-disabled":
+        return "Your account has been disabled. Please contact your administrator.";
+
       default:
-        return error?.message || "Something went wrong. Please try again.";
+        return "Something went wrong. Please try again.";
     }
   };
+
+  // Temporary registration support.
+  // New accounts do not receive access automatically.
 
   const ensureUserDocExists = async (user) => {
     const userRef = doc(db, "users", user.uid);
@@ -74,34 +114,36 @@ const LoginPage = () => {
     }
   };
 
+  // Retrieve the user's existing account profile
+
   const getUserProfile = async (user) => {
     const userRef = doc(db, "users", user.uid);
     const userSnap = await getDoc(userRef);
 
     if (!userSnap.exists()) {
-      return {
-        access: false,
-        role: "member",
-      };
+      return null;
     }
 
-    const data = userSnap.data();
-
-    return {
-      access: data?.access === true || data?.access === "true",
-      role: data?.role || "member",
-    };
+    return userSnap.data();
   };
+
+  // Store or remove the remembered email address
 
   const persistRememberedEmail = (normalizedEmail) => {
     if (rememberMe) {
       localStorage.setItem(REMEMBER_ME_KEY, "true");
-      localStorage.setItem(REMEMBERED_EMAIL_KEY, normalizedEmail);
+
+      localStorage.setItem(
+        REMEMBERED_EMAIL_KEY,
+        normalizedEmail
+      );
     } else {
       localStorage.removeItem(REMEMBER_ME_KEY);
       localStorage.removeItem(REMEMBERED_EMAIL_KEY);
     }
   };
+
+  // Handle account registration and sign-in
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -118,6 +160,8 @@ const LoginPage = () => {
       return;
     }
 
+    // Validate registration passwords
+
     if (mode === "signup") {
       if (!confirmPassword) {
         setError("Please confirm your password.");
@@ -133,11 +177,15 @@ const LoginPage = () => {
     try {
       setIsLoading(true);
 
+      // Temporary registration flow.
+      // This will be replaced by invitation-based onboarding.
+
       if (mode === "signup") {
-        const userCredential = await doCreateWithEmailAndPassword(
-          normalizedEmail,
-          password
-        );
+        const userCredential =
+          await doCreateWithEmailAndPassword(
+            normalizedEmail,
+            password
+          );
 
         const user = userCredential.user;
 
@@ -154,54 +202,104 @@ const LoginPage = () => {
         setMode("signin");
         setPassword("");
         setConfirmPassword("");
-      } else {
-        const userCredential = await doSignInWithEmailAndPassword(
+
+        return;
+      }
+
+      // Authenticate the existing user
+
+      const userCredential =
+        await doSignInWithEmailAndPassword(
           normalizedEmail,
           password
         );
 
-        const user = userCredential.user;
+      const user = userCredential.user;
 
-        await ensureUserDocExists(user);
-        await user.reload();
+      await user.reload();
 
-        if (!user.emailVerified) {
-          await doSignOut();
-          setError(
-            "Your account exists, but your email is not verified yet. Click 'Resend verification email' below."
-          );
-          return;
-        }
+      // Require email verification
 
-        persistRememberedEmail(normalizedEmail);
+      if (!user.emailVerified) {
+        await doSignOut();
 
-        const { access, role } = await getUserProfile(user);
+        setError(
+          "Your email is not verified yet. Click 'Resend verification email' below."
+        );
 
-        if (!access) {
-          await doSignOut();
-          navigate(accessPendingPath, { replace: true });
-          return;
-        }
-
-        if (role === "attendance") {
-          navigate(attendancePath, { replace: true });
-          return;
-        }
-
-        if (role === "admin") {
-          navigate(dashboardPath, { replace: true });
-          return;
-        }
-
-        navigate(dashboardPath, { replace: true });
+        return;
       }
+
+      // Refresh authentication claims to retrieve
+      // the latest account permissions.
+
+      const tokenResult = await getIdTokenResult(
+        user,
+        true
+      );
+
+      // Retrieve the existing Firestore profile.
+      // Signing in must not automatically create a profile.
+
+      const profile = await getUserProfile(user);
+
+      // Validate account access, status and role
+
+      const hasAccess =
+        profile?.access === true &&
+        profile?.status === ACCOUNT_STATUS.ACTIVE &&
+        isValidRole(profile?.role) &&
+        tokenResult.claims.email_verified === true;
+
+      if (!hasAccess) {
+        await doSignOut();
+
+        navigate("/access-pending", {
+          replace: true,
+        });
+
+        return;
+      }
+
+      // Platform Owner access requires both the Firestore
+      // role and a trusted Firebase Authentication claim.
+
+      if (
+        profile.role === ROLES.PLATFORM_OWNER &&
+        tokenResult.claims.platform_owner !== true
+      ) {
+        await doSignOut();
+
+        navigate("/access-pending", {
+          replace: true,
+        });
+
+        return;
+      }
+
+      persistRememberedEmail(normalizedEmail);
+
+      // Redirect the user to their assigned dashboard
+
+      navigate(getRoleRoute(profile.role), {
+        replace: true,
+      });
     } catch (error) {
       console.error("Auth error:", error);
+
+      try {
+        await doSignOut();
+      } catch (signOutError) {
+        console.error("Sign out failed:", signOutError);
+      }
+
       setError(getAuthErrorMessage(error));
     } finally {
       setIsLoading(false);
     }
   };
+
+  // Send a password reset email
 
   const handleForgotPassword = async () => {
     if (isLoading) return;
@@ -212,21 +310,37 @@ const LoginPage = () => {
     const normalizedEmail = email.trim().toLowerCase();
 
     if (!normalizedEmail) {
-      setError("Enter your email address first, then click Forgot Password.");
+      setError(
+        "Enter your email address first, then click Forgot Password."
+      );
+
       return;
     }
 
     try {
       setIsLoading(true);
+
       await doResetPassword(normalizedEmail);
-      setMessage(`Password reset email sent to ${normalizedEmail}.`);
+
+      setMessage(
+        `If an account exists for ${normalizedEmail}, a password reset email will be sent.`
+      );
     } catch (error) {
       console.error("Reset password error:", error);
-      setError(getAuthErrorMessage(error));
+
+      if (error?.code === "auth/user-not-found") {
+        setMessage(
+          `If an account exists for ${normalizedEmail}, a password reset email will be sent.`
+        );
+      } else {
+        setError(getAuthErrorMessage(error));
+      }
     } finally {
       setIsLoading(false);
     }
   };
+
+  // Resend an account verification email
 
   const handleResendVerification = async () => {
     if (isLoading) return;
@@ -240,35 +354,85 @@ const LoginPage = () => {
       setError(
         "Enter the email and password for the account, then click Resend verification email."
       );
+
       return;
     }
 
     try {
       setIsLoading(true);
 
-      const userCredential = await doSignInWithEmailAndPassword(
-        normalizedEmail,
-        password
-      );
+      const userCredential =
+        await doSignInWithEmailAndPassword(
+          normalizedEmail,
+          password
+        );
 
       const user = userCredential.user;
 
-      await ensureUserDocExists(user);
+      await user.reload();
+
+      // Avoid sending another verification email
+      // when the account has already been verified.
+
+      if (user.emailVerified) {
+        await doSignOut();
+
+        setMessage(
+          "Your email address is already verified. You can sign in to your account."
+        );
+
+        return;
+      }
+
       await sendEmailVerification(user);
       await doSignOut();
 
       persistRememberedEmail(normalizedEmail);
 
       setMessage(
-        `Verification email sent to ${normalizedEmail}. Please also check spam or promotions folders.`
+        `Verification email sent to ${normalizedEmail}. Please also check your spam or promotions folders.`
       );
     } catch (error) {
       console.error("Resend verification error:", error);
+
+      try {
+        await doSignOut();
+      } catch (signOutError) {
+        console.error("Sign out failed:", signOutError);
+      }
+
       setError(getAuthErrorMessage(error));
     } finally {
       setIsLoading(false);
     }
   };
+
+  // Handle changes between sign-in and registration
+
+  const handleModeChange = (nextMode) => {
+    if (isLoading) return;
+
+    setMode(nextMode);
+    setError("");
+    setMessage("");
+    setPassword("");
+    setConfirmPassword("");
+  };
+
+  // Handle remembered email preferences
+
+  const handleRememberMeChange = (e) => {
+    const checked = e.target.checked;
+
+    setRememberMe(checked);
+
+    if (!checked) {
+      localStorage.removeItem(REMEMBER_ME_KEY);
+      localStorage.removeItem(REMEMBERED_EMAIL_KEY);
+    }
+  };
+
+  // Shared input styling
 
   const inputClass =
     "w-full px-4 py-3 border border-border rounded-lg bg-background text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all text-base";
@@ -277,52 +441,79 @@ const LoginPage = () => {
     <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-b from-muted/50 to-background px-4 py-10 sm:py-12">
       <div className="w-full max-w-sm sm:max-w-md">
         <div className="bg-card rounded-xl shadow-xl p-6 sm:p-10 border border-border">
+
+          {/* Platform branding */}
+
           <div className="text-center mb-8">
             <div className="inline-flex items-center justify-center w-14 h-14 sm:w-16 sm:h-16 bg-primary/10 rounded-full mb-4">
-              <Church size={26} className="text-primary" strokeWidth={1.8} />
+              <Church
+                size={26}
+                className="text-primary"
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
             </div>
-            <h1 className="text-3xl sm:text-4xl font-bold text-foreground">ST. MONICA</h1>
-            <p className="text-foreground font-semibold mt-1 text-sm sm:text-base">Anglican Church</p>
-            <p className="text-muted-foreground text-xs sm:text-sm mt-2">Management System</p>
+
+            <h1 className="text-2xl sm:text-3xl font-bold text-foreground">
+              Church Management System
+            </h1>
+
+            <p className="mt-2 text-sm text-muted-foreground">
+              {mode === "signup"
+                ? "Create your account"
+                : "Sign in to your account"}
+            </p>
           </div>
+
+          {/* Authentication mode selector */}
 
           <div className="flex mb-6 rounded-lg border border-border overflow-hidden">
             {[
               { id: "signin", label: "Sign In" },
               { id: "signup", label: "Create Account" },
-            ].map((m) => (
+            ].map((item) => (
               <button
-                key={m.id}
+                key={item.id}
                 type="button"
-                onClick={() => {
-                  setMode(m.id);
-                  setError("");
-                  setMessage("");
-                  setPassword("");
-                  setConfirmPassword("");
-                }}
-                className={`flex-1 py-2.5 sm:py-3 text-sm font-semibold transition-colors ${
-                  mode === m.id
+                disabled={isLoading}
+                aria-pressed={mode === item.id}
+                onClick={() => handleModeChange(item.id)}
+                className={`flex-1 py-2.5 sm:py-3 text-sm font-semibold transition-colors disabled:opacity-60 ${
+                  mode === item.id
                     ? "bg-primary text-primary-foreground"
                     : "bg-background text-muted-foreground hover:bg-muted"
                 }`}
               >
-                {m.label}
+                {item.label}
               </button>
             ))}
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
+          {/* Authentication form */}
+
+          <form
+            onSubmit={handleSubmit}
+            className="space-y-4 sm:space-y-5"
+          >
+            {/* Email address */}
+
             <div>
-              <label className="block text-sm font-semibold text-foreground mb-1.5 sm:mb-2">
+              <label
+                htmlFor="email"
+                className="block text-sm font-semibold text-foreground mb-1.5 sm:mb-2"
+              >
                 Email Address
               </label>
+
               <div className="relative">
                 <Mail
                   size={15}
+                  aria-hidden="true"
                   className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
                 />
+
                 <input
+                  id="email"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -334,41 +525,65 @@ const LoginPage = () => {
               </div>
             </div>
 
+            {/* Password */}
+
             <div>
-              <label className="block text-sm font-semibold text-foreground mb-1.5 sm:mb-2">
+              <label
+                htmlFor="password"
+                className="block text-sm font-semibold text-foreground mb-1.5 sm:mb-2"
+              >
                 Password
               </label>
+
               <div className="relative">
                 <Lock
                   size={15}
+                  aria-hidden="true"
                   className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
                 />
+
                 <input
+                  id="password"
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className={`${inputClass} pl-10`}
                   disabled={isLoading}
                   placeholder="Enter your password"
-                  autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                  autoComplete={
+                    mode === "signup"
+                      ? "new-password"
+                      : "current-password"
+                  }
                 />
               </div>
             </div>
 
+            {/* Confirm password for registration */}
+
             {mode === "signup" && (
               <div>
-                <label className="block text-sm font-semibold text-foreground mb-1.5 sm:mb-2">
+                <label
+                  htmlFor="confirm-password"
+                  className="block text-sm font-semibold text-foreground mb-1.5 sm:mb-2"
+                >
                   Confirm Password
                 </label>
+
                 <div className="relative">
                   <Lock
                     size={15}
+                    aria-hidden="true"
                     className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
                   />
+
                   <input
+                    id="confirm-password"
                     type="password"
                     value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    onChange={(e) =>
+                      setConfirmPassword(e.target.value)
+                    }
                     className={`${inputClass} pl-10`}
                     disabled={isLoading}
                     placeholder="Confirm your password"
@@ -378,24 +593,19 @@ const LoginPage = () => {
               </div>
             )}
 
+            {/* Sign-in preferences and account recovery */}
+
             {mode === "signin" && (
               <>
                 <label className="flex items-center gap-3 text-sm text-foreground">
                   <input
                     type="checkbox"
                     checked={rememberMe}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setRememberMe(checked);
-
-                      if (!checked) {
-                        localStorage.removeItem(REMEMBER_ME_KEY);
-                        localStorage.removeItem(REMEMBERED_EMAIL_KEY);
-                      }
-                    }}
+                    onChange={handleRememberMeChange}
                     disabled={isLoading}
                     className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
                   />
+
                   <span>Remember me</span>
                 </label>
 
@@ -408,6 +618,7 @@ const LoginPage = () => {
                   >
                     Forgot password?
                   </button>
+
                   <button
                     type="button"
                     onClick={handleResendVerification}
@@ -420,19 +631,41 @@ const LoginPage = () => {
               </>
             )}
 
+            {/* Authentication error */}
+
             {error && (
-              <div className="flex items-start gap-3 p-3.5 sm:p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm font-medium">
-                <AlertCircle size={16} className="shrink-0 mt-0.5" />
+              <div
+                role="alert"
+                className="flex items-start gap-3 p-3.5 sm:p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm font-medium"
+              >
+                <AlertCircle
+                  size={16}
+                  className="shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+
                 <span>{error}</span>
               </div>
             )}
 
+            {/* Authentication success message */}
+
             {message && (
-              <div className="flex items-start gap-3 p-3.5 sm:p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 text-sm font-medium">
-                <CheckCircle size={16} className="shrink-0 mt-0.5" />
+              <div
+                role="status"
+                className="flex items-start gap-3 p-3.5 sm:p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 text-sm font-medium"
+              >
+                <CheckCircle
+                  size={16}
+                  className="shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+
                 <span>{message}</span>
               </div>
             )}
+
+            {/* Submit button */}
 
             <Button
               type="submit"
@@ -444,10 +677,12 @@ const LoginPage = () => {
                   ? "Creating Account..."
                   : "Signing In..."
                 : mode === "signup"
-                ? "Create Account"
-                : "Sign In"}
+                  ? "Create Account"
+                  : "Sign In"}
             </Button>
           </form>
+
+          {/* Form footer */}
 
           <div className="mt-6 sm:mt-8 pt-5 sm:pt-6 border-t border-border">
             <p className="text-center text-xs text-muted-foreground">
@@ -458,8 +693,11 @@ const LoginPage = () => {
           </div>
         </div>
 
+        {/* Platform copyright */}
+
         <p className="text-center text-xs text-muted-foreground mt-5 sm:mt-6">
-          © 2026 St Monica&apos;s Anglican Church. All rights reserved.
+          © {new Date().getFullYear()} Church Management System.
+          All rights reserved.
         </p>
       </div>
     </div>
