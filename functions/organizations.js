@@ -7,6 +7,8 @@ const {
   FieldValue,
 } = require("firebase-admin/firestore");
 
+const {getStorage, getDownloadURL} = require("firebase-admin/storage");
+
 // Platform owner identity
 
 const SUPER_ADMIN_UID = "pQM2hIy6yHg6Uok7jmE7It8hqAi1";
@@ -24,6 +26,8 @@ const {
   DEFAULT_TYPE_CONFIG,
   ORGANIZATION_TYPE_CONFIG,
   DENOMINATION_CONFIG,
+  ORGANIZATION_HIERARCHY,
+  DENOMINATION_HIERARCHY,
 } = require("./config/organizationConfig.json");
 
 const ORGANIZATION_STATUSES = Object.values(ORGANIZATION_STATUS);
@@ -240,35 +244,35 @@ const validateOrganization = (values = {}) => {
     }
   }
 
-  // Validate declared church count
+  // Validate optional declared church count
 
   let declaredChurchCount = null;
 
-  if (typeConfig.requiresChurchCount) {
+  if (typeConfig.allowsChurchCount) {
     const rawCount = values.declaredChurchCount;
-
-    if (
-      rawCount === "" ||
-      rawCount === null ||
+    const isBlank = rawCount === null ||
       rawCount === undefined ||
-      typeof rawCount === "boolean"
-    ) {
-      throw new HttpsError(
-          "invalid-argument",
-          "Number of affiliated churches is required.",
-      );
-    }
+      (typeof rawCount === "string" && rawCount.trim() === "");
 
-    declaredChurchCount = Number(rawCount);
+    if (!isBlank) {
+      if (typeof rawCount !== "number" &&
+        (typeof rawCount !== "string" ||
+          !/^\d+$/.test(rawCount.trim()))) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Church count must be a non-negative whole number.",
+        );
+      }
 
-    if (
-      !Number.isSafeInteger(declaredChurchCount) ||
-      declaredChurchCount < 0
-    ) {
-      throw new HttpsError(
-          "invalid-argument",
-          "Church count must be a non-negative whole number.",
-      );
+      declaredChurchCount = Number(rawCount);
+
+      if (!Number.isSafeInteger(declaredChurchCount) ||
+        declaredChurchCount < 0) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Church count must be a non-negative whole number.",
+        );
+      }
     }
   }
 
@@ -316,13 +320,42 @@ const validateOrganization = (values = {}) => {
   };
 };
 
+// Apply authoritative parent fields before validating a child.
+
+const inheritParentFields = (values, parent) => {
+  const result = {...values};
+  for (const field of ["denomination", "countryCode",
+    "administrativeArea", "ecclesiasticalArea"]) {
+    if (clean(parent[field])) {
+      result[field] = parent[field];
+    }
+  }
+  return result;
+};
+
+const validateChildType = (parent, type) => {
+  const allowed = DENOMINATION_HIERARCHY?.[parent.denomination]?.[parent.type] ??
+    ORGANIZATION_HIERARCHY?.[parent.type] ?? [];
+  if (!allowed.includes(type)) {
+    throw new HttpsError(
+        "invalid-argument",
+        "Organisation type is not permitted under this parent.",
+    );
+  }
+};
+
 // Create a new organisation
 
 exports.createOrganization = onCall(async (request) => {
   const uid = await requirePlatformOwner(request);
 
   const values = request.data || {};
-  const organization = validateOrganization(values);
+  if (typeof values !== "object" || Array.isArray(values)) {
+    throw new HttpsError("invalid-argument", "Invalid organisation data.");
+  }
+  if (values.parentId != null && values.parentId !== "") {
+    validateId(values.parentId, "Parent organisation ID");
+  }
 
   const db = getFirestore();
 
@@ -339,6 +372,7 @@ exports.createOrganization = onCall(async (request) => {
     null;
 
   await db.runTransaction(async (transaction) => {
+    let organization;
     let tenantId;
     let ancestorIds = [];
 
@@ -367,12 +401,8 @@ exports.createOrganization = onCall(async (request) => {
         );
       }
 
-      if (parent.denomination !== organization.denomination) {
-        throw new HttpsError(
-            "invalid-argument",
-            "Parent organisation denomination must match.",
-        );
-      }
+      organization = validateOrganization(inheritParentFields(values, parent));
+      validateChildType(parent, organization.type);
 
       if (
         !parent.tenantId ||
@@ -404,6 +434,7 @@ exports.createOrganization = onCall(async (request) => {
     } else {
       // Create a tenant for an independent organisation
 
+      organization = validateOrganization(values);
       tenantId = newTenantRef.id;
 
       transaction.create(newTenantRef, {
@@ -421,6 +452,8 @@ exports.createOrganization = onCall(async (request) => {
 
     transaction.create(organizationRef, {
       ...organization,
+      logoPath: null,
+      logoUrl: null,
       tenantId,
       parentId,
       ancestorIds,
@@ -510,11 +543,18 @@ exports.updateOrganization = onCall(async (request) => {
       );
     }
 
-    const organization = validateOrganization({
-      ...existing,
-      ...values,
-      status: existing.status,
-    });
+    let merged = {...existing, ...values, status: existing.status};
+    if (existing.parentId) {
+      const parentSnapshot = await transaction.get(
+          db.collection("organizations").doc(existing.parentId),
+      );
+      if (!parentSnapshot.exists) {
+        throw new HttpsError("failed-precondition", "Parent not found.");
+      }
+      // Existing relationships remain editable even if rules change later.
+      merged = inheritParentFields(merged, parentSnapshot.data());
+    }
+    const organization = validateOrganization(merged);
 
     transaction.update(organizationRef, {
       ...organization,
@@ -641,3 +681,62 @@ exports.updateOrganizationStatus = onCall(
       };
     },
 );
+
+// Update logo metadata using an object from the organisation's own directory.
+
+exports.updateOrganizationLogo = onCall(async (request) => {
+  const uid = await requirePlatformOwner(request);
+  const organizationId = validateId(
+      request.data?.organizationId, "Organisation ID",
+  );
+  const {logoPath, expectedLogoPath} = request.data;
+  const validPath = (path) => typeof path === "string" &&
+    path.startsWith(`organizations/${organizationId}/logos/`) &&
+    path.split("/").length === 4 &&
+    /^[a-zA-Z0-9-]+\.(jpg|png|webp)$/.test(path.split("/").pop());
+  if ((logoPath !== null && !validPath(logoPath)) ||
+      (expectedLogoPath !== null && !validPath(expectedLogoPath))) {
+    throw new HttpsError("invalid-argument", "Invalid logo path.");
+  }
+
+  let logoUrl = null;
+  if (logoPath !== null) {
+    const file = getStorage().bucket().file(logoPath);
+    const [exists] = await file.exists();
+    if (!exists) {
+      throw new HttpsError("not-found", "Logo file not found.");
+    }
+    const [metadata] = await file.getMetadata();
+    const types = {jpg: "image/jpeg", png: "image/png", webp: "image/webp"};
+    const extension = logoPath.split(".").pop();
+    const size = Number(metadata.size);
+    if (metadata.contentType !== types[extension] ||
+        !Number.isFinite(size) || size <= 0 || size > 2 * 1024 * 1024) {
+      throw new HttpsError("invalid-argument", "Invalid logo file.");
+    }
+    logoUrl = await getDownloadURL(file);
+  }
+
+  const db = getFirestore();
+  const organizationRef = db.collection("organizations").doc(organizationId);
+  await db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(organizationRef);
+    if (!snapshot.exists) {
+      throw new HttpsError("not-found", "Organisation does not exist.");
+    }
+    const existing = snapshot.data();
+    if (existing.status === ORGANIZATION_STATUS.ARCHIVED) {
+      throw new HttpsError("failed-precondition", "Organisation is archived.");
+    }
+    if ((existing.logoPath ?? null) !== expectedLogoPath) {
+      throw new HttpsError("aborted", "Logo changed. Refresh and try again.");
+    }
+    transaction.update(organizationRef, {
+      logoPath,
+      logoUrl,
+      updatedBy: uid,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  });
+  return {success: true, organizationId, logoPath, logoUrl};
+});
