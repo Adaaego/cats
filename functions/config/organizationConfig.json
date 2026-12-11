@@ -33,6 +33,46 @@
       }
     }
   },
+
+  "ORGANIZATION_HIERARCHY": {
+  "global": [
+    "continental", "regional", "national", "province",
+    "diocese", "district", "parish", "church", "branch", "other"
+  ],
+  "continental": [
+    "regional", "national", "province", "diocese",
+    "district", "parish", "church", "branch", "other"
+  ],
+  "regional": [
+    "national", "province", "diocese", "district",
+    "parish", "church", "branch", "other"
+  ],
+  "national": [
+    "province", "diocese", "district",
+    "parish", "church", "branch", "other"
+  ],
+  "province": [
+    "diocese", "district", "parish", "church", "branch", "other"
+  ],
+  "diocese": [
+    "district", "parish", "church", "branch", "other"
+  ],
+  "district": [
+    "parish", "church", "branch", "other"
+  ],
+  "parish": ["church", "branch"],
+  "church": ["branch"],
+  "branch": [],
+  "other": []
+},
+"DENOMINATION_HIERARCHY": {
+  "anglican": {
+    "diocese": ["district", "parish"],
+    "district": ["parish"],
+    "parish": ["church", "branch"]
+  }
+},
+
   "ECCLESIASTICAL_AREAS": {
     "GH": {
       "anglican": [
@@ -74,7 +114,7 @@
   ],
   "DEFAULT_TYPE_CONFIG": {
     "requiresSize": false,
-    "requiresChurchCount": false,
+    "allowsChurchCount": false,
     "requiresCountry": true,
     "requiresAdministrativeArea": false,
     "requiresEcclesiasticalArea": false,
@@ -82,21 +122,29 @@
   },
   "ORGANIZATION_TYPE_CONFIG": {
     "global": {
-      "requiresCountry": false
+      "requiresCountry": false,
+      "allowsChurchCount": true
     },
     "continental": {
-      "requiresCountry": false
+      "requiresCountry": false,
+      "allowsChurchCount": true
     },
-    "regional": {},
-    "national": {},
-    "province": {},
+    "regional": {
+      "allowsChurchCount": true
+    },
+    "national": {
+      "allowsChurchCount": true
+    },
+    "province": {
+      "allowsChurchCount": true
+    },
     "diocese": {
       "requiresAdministrativeArea": true,
-      "requiresChurchCount": true
+      "allowsChurchCount": true
     },
     "district": {
       "requiresAdministrativeArea": true,
-      "requiresChurchCount": true
+      "allowsChurchCount": true
     },
     "parish": {
       "requiresAdministrativeArea": true,
