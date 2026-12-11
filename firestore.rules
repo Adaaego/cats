@@ -1,0 +1,195 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Authentication helpers
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isAuthenticated()
+        && request.auth.token.email_verified == true;
+    }
+
+    function isOwnProfile(userId) {
+      return isAuthenticated()
+        && request.auth.uid == userId;
+    }
+
+    function hasUserProfile() {
+      return isAuthenticated()
+        && exists(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        );
+    }
+
+    function userProfile() {
+      return get(
+        /databases/$(database)/documents/users/$(request.auth.uid)
+      ).data;
+    }
+
+    // Account permissions
+
+    function hasActiveAccess() {
+      return isVerified()
+        && hasUserProfile()
+        && userProfile().get("access", false) == true
+        && userProfile().get("status", "pending") == "active";
+    }
+
+    function isPlatformOwner() {
+      return hasActiveAccess()
+        && request.auth.token.get("platform_owner", false) == true
+        && userProfile().get("role", "") == "platform_owner";
+    }
+
+    // Temporary access to existing parish records
+
+    function hasLegacyAccess() {
+      return hasActiveAccess()
+        && userProfile().get("legacyAccess", false) == true;
+    }
+
+    function isLegacyAdmin() {
+      return hasLegacyAccess()
+        && userProfile().get("role", "") == "admin";
+    }
+
+    function isLegacyAttendanceOfficer() {
+      return hasLegacyAccess()
+        && userProfile().get("role", "") == "attendance";
+    }
+
+    function canManageAttendance() {
+      return isLegacyAdmin()
+        || isLegacyAttendanceOfficer();
+    }
+
+    // User profiles
+
+    match /users/{userId} {
+
+      allow read: if isOwnProfile(userId)
+        || isPlatformOwner();
+
+      // Temporary compatibility with existing registration
+
+      allow create: if isOwnProfile(userId)
+        && request.resource.data.keys().hasAll([
+          "email",
+          "role",
+          "access",
+          "createdAt"
+        ])
+        && request.resource.data.keys().hasOnly([
+          "email",
+          "role",
+          "access",
+          "createdAt"
+        ])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.role == "member"
+        && request.resource.data.access == false;
+
+      // Users cannot modify their own permissions
+
+      allow update: if isOwnProfile(userId)
+        && request.resource.data.diff(resource.data)
+          .affectedKeys().hasOnly([
+            "displayName",
+            "photoURL",
+            "lastLogin",
+            "updatedAt"
+          ]);
+
+      allow delete: if false;
+    }
+
+    // Church networks
+
+    match /tenants/{tenantId} {
+      allow read: if isPlatformOwner();
+      allow write: if false;
+    }
+
+    // Organizational hierarchy
+
+    match /organizations/{organizationId} {
+      allow read: if isPlatformOwner();
+      allow write: if false;
+    }
+
+    // User memberships
+
+    match /memberships/{membershipId} {
+      allow read: if isPlatformOwner()
+        || (
+          isAuthenticated()
+          && resource.data.userId == request.auth.uid
+        );
+
+      allow write: if false;
+    }
+
+    // Invitations
+    // Managed exclusively through Cloud Functions
+
+    match /invitations/{invitationId} {
+      allow read, write: if false;
+    }
+
+    // Organization settings
+
+    match /organization_settings/{settingId} {
+      allow read: if isPlatformOwner();
+      allow write: if false;
+    }
+
+    // Member management
+
+    match /members/{memberId} {
+      allow read: if canManageAttendance();
+      allow create, update, delete: if isLegacyAdmin();
+    }
+
+    // Attendance records
+
+    match /attendanceRecords/{recordId} {
+      allow read, create, update: if canManageAttendance();
+      allow delete: if isLegacyAdmin();
+    }
+
+    // Existing financial and administrative collections
+
+    match /{collectionName}/{documentId} {
+
+      allow read, write: if isLegacyAdmin()
+        && collectionName in [
+          "wallets",
+          "incomes",
+          "expenses",
+          "unified_ledger",
+          "budget-items",
+          "service-records",
+          "serviceRecords",
+          "account_categories",
+          "account_items",
+          "account_configuration",
+          "outstanding_obligations",
+          "obligation_payments",
+          "youth-members",
+          "youth-rosters"
+        ];
+    }
+
+    // Deny all unspecified access
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
