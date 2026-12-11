@@ -15,6 +15,7 @@ const {
   createOrganization,
   updateOrganization,
   updateOrganizationStatus,
+  updateOrganizationLogo,
 } = require("./organizations");
 
 // Export organization management functions
@@ -22,3 +23,4 @@ const {
 exports.createOrganization = createOrganization;
 exports.updateOrganization = updateOrganization;
 exports.updateOrganizationStatus = updateOrganizationStatus;
+exports.updateOrganizationLogo = updateOrganizationLogo;
