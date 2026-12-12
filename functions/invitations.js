@@ -545,7 +545,88 @@ const getInvitationLink = onCall(
     },
 );
 
+
+// Retrieve invitation metadata for the platform owner.
+
+const listInvitations = onCall(async (request) => {
+  await requirePlatformOwner(request);
+
+  const data = request.data ?? {};
+  const organizationId = data.organizationId;
+
+  if (
+    organizationId !== undefined &&
+    !isValidDocumentId(organizationId)
+  ) {
+    throw new HttpsError(
+        "invalid-argument",
+        "A valid organisation ID is required.",
+    );
+  }
+
+  const db = getFirestore();
+
+  let query = db.collection("invitations");
+
+  // Restrict results to the directly assigned organisation.
+
+  if (organizationId !== undefined) {
+    query = query.where("organizationId", "==", organizationId);
+  }
+
+  const snapshot = await query.get();
+
+  const invitations = snapshot.docs.map((doc) => {
+    const invitation = doc.data();
+
+    const createdAt = invitation.createdAt;
+    const updatedAt = invitation.updatedAt;
+    const expiresAt = invitation.expiresAt;
+    const acceptedAt = invitation.acceptedAt;
+    const revokedAt = invitation.revokedAt;
+
+    return {
+      invitationId: doc.id,
+
+      email: invitation.email,
+      tenantId: invitation.tenantId,
+      organizationId: invitation.organizationId,
+      organizationName: invitation.organizationName,
+
+      role: invitation.role,
+      accessLevel: invitation.accessLevel,
+      accessScope: invitation.accessScope,
+
+      status: invitation.status,
+
+      linkRecoverable: invitation.encryptedToken?.version === 1,
+
+      createdBy: invitation.createdBy,
+      createdAt: createdAt?.toMillis?.() ?? null,
+      updatedAt: updatedAt?.toMillis?.() ?? null,
+      expiresAt: expiresAt?.toMillis?.() ?? null,
+
+      acceptedAt: acceptedAt?.toMillis?.() ?? null,
+      acceptedBy: invitation.acceptedBy ?? null,
+
+      revokedAt: revokedAt?.toMillis?.() ?? null,
+      revokedBy: invitation.revokedBy ?? null,
+    };
+  });
+
+  // Display the most recently created invitations first.
+
+  invitations.sort((a, b) => {
+    return (b.createdAt ?? 0) - (a.createdAt ?? 0);
+  });
+
+  return {
+    invitations,
+  };
+});
+
 module.exports = {
   createInvitation,
   getInvitationLink,
+  listInvitations,
 };
