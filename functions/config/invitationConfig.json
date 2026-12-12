@@ -1,0 +1,25 @@
+{
+  "INVITATION_CONFIG": {
+    "expiryDays": 7,
+    "tokenBytes": 32,
+    "singleUse": true,
+    "requireEmailVerification": true,
+    "defaultAccessScope": "own",
+    "registrationPath": "/invite"
+  },
+  "INVITATION_STATUS": {
+    "PENDING": "pending",
+    "ACCEPTED": "accepted",
+    "REVOKED": "revoked",
+    "EXPIRED": "expired"
+  },
+  "INVITABLE_ROLES": [
+    "admin",
+    "data_entry",
+    "attendance"
+  ],
+  "ALLOWED_ACCESS_LEVELS": [
+    "contributor",
+    "viewer"
+  ]
+}
