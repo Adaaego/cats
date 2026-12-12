@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import UserForm from "./UserForm";
+import { createInvitation } from "../../Lib/invitationService";
 
 import {
   ORGANIZATION_ROLE_OPTIONS,
@@ -232,11 +233,11 @@ const UsersTab = ({
   organization = null,
   organizations = [],
   users = [],
-  onAddUser,
 }) => {
   const scoped = Boolean(organization?.id);
 
   const [creating, setCreating] = useState(false);
+  const [invitation, setInvitation] = useState(null);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
   const [accessFilter, setAccessFilter] = useState("all");
@@ -368,21 +369,43 @@ const UsersTab = ({
       a.label.localeCompare(b.label)
     );
 
-  // User creation will be connected to the backend
-  // in a subsequent implementation step.
-
+  // Generate an invitation without creating a user account.
   const handleAddUser = async (values) => {
-    if (typeof onAddUser !== "function") {
-      throw new Error(
-        "User creation is not connected yet. No user has been created."
-      );
-    }
-
-    await onAddUser(values);
-
+    const result = await createInvitation(values);
+    setInvitation(result);
     setCreating(false);
-    clearFilters();
   };
+
+  // Keep the one-time link visible until explicitly dismissed.
+  if (invitation) {
+    return (
+      <section className="surface-card space-y-5 p-6">
+        <h2 className="text-xl font-semibold">Invitation generated</h2>
+        <p className="text-sm text-muted-foreground">
+          Share this link with {invitation.email}. No user account has been created yet.
+        </p>
+        <label className="grid gap-2 text-sm font-medium">
+          Registration link
+          <input
+            readOnly
+            value={invitation.invitationUrl}
+            onFocus={(event) => event.target.select()}
+            className={FILTER_CLASS}
+          />
+        </label>
+        <p className="text-sm text-muted-foreground">
+          Copy the link before leaving this page. It cannot be retrieved later.
+        </p>
+        <button
+          type="button"
+          onClick={() => setInvitation(null)}
+          className="rounded-xl border border-input px-5 py-3 text-sm font-medium hover:bg-muted"
+        >
+          Back to users
+        </button>
+      </section>
+    );
+  }
 
   // Display the full-width user creation form.
 

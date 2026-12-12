@@ -227,7 +227,7 @@ const UserForm = ({
 
     const email = values.email.trim().toLowerCase();
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       setError("Enter a valid email address.");
       return;
     }
@@ -256,7 +256,7 @@ const UserForm = ({
     }
 
     if (typeof onSubmit !== "function") {
-      setError("User creation is not connected yet.");
+      setError("Invitation generation is not connected yet.");
       return;
     }
 
@@ -273,7 +273,7 @@ const UserForm = ({
       await onSubmit(payload);
     } catch (err) {
       setError(
-        err.message || "Unable to add user."
+        err.message || "Unable to generate invitation."
       );
     } finally {
       setSaving(false);
@@ -304,8 +304,8 @@ const UserForm = ({
 
           <p className="page-description">
             {organization
-              ? `Configure a new user for ${organization.name}.`
-              : "Assign a new user to an organisation and configure their permissions."}
+              ? `Invite a new user to ${organization.name}.`
+              : "Invite a user to an organisation and configure their permissions."}
           </p>
         </div>
       </header>
@@ -496,7 +496,7 @@ const UserForm = ({
                 <UserPlus size={17} />
               )}
 
-              {saving ? "Saving…" : "Add user"}
+              {saving ? "Generating…" : "Generate invitation"}
             </button>
           </div>
         </footer>
