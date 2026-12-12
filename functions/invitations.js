@@ -1,7 +1,13 @@
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {defineSecret} = require("firebase-functions/params");
 const {getFirestore, Timestamp, FieldValue} =
   require("firebase-admin/firestore");
-const {randomBytes, createHash} = require("node:crypto");
+const {
+  randomBytes,
+  createHash,
+  createCipheriv,
+  createDecipheriv,
+} = require("node:crypto");
 
 const {
   INVITATION_CONFIG,
@@ -11,6 +17,9 @@ const {
 } = require("./config/invitationConfig.json");
 
 const SUPER_ADMIN_UID = "pQM2hIy6yHg6Uok7jmE7It8hqAi1";
+
+const INVITATION_ENCRYPTION_KEY =
+  defineSecret("INVITATION_ENCRYPTION_KEY");
 
 /**
  * Verifies the platform owner's identity and permissions.
@@ -27,7 +36,7 @@ async function requirePlatformOwner(request) {
   ) {
     throw new HttpsError(
         "permission-denied",
-        "Only the platform owner can create invitations.",
+        "Only the platform owner can manage invitations.",
     );
   }
 
@@ -43,11 +52,27 @@ async function requirePlatformOwner(request) {
   ) {
     throw new HttpsError(
         "permission-denied",
-        "Your account does not have permission to create invitations.",
+        "Your account cannot manage invitations.",
     );
   }
 
   return auth.uid;
+}
+
+/**
+ * Validates a Firestore document ID.
+ * @param {string} id Document ID.
+ * @return {boolean} Whether the ID is valid.
+ */
+function isValidDocumentId(id) {
+  return (
+    typeof id === "string" &&
+    id.length > 0 &&
+    !id.includes("/") &&
+    id !== "." &&
+    id !== ".." &&
+    Buffer.byteLength(id, "utf8") <= 1500
+  );
 }
 
 /**
@@ -82,13 +107,7 @@ function validateInvitation(data) {
     );
   }
 
-  if (
-    !organizationId ||
-    organizationId.includes("/") ||
-    organizationId === "." ||
-    organizationId === ".." ||
-    Buffer.byteLength(organizationId, "utf8") > 1500
-  ) {
+  if (!isValidDocumentId(organizationId)) {
     throw new HttpsError(
         "invalid-argument",
         "Select a valid organisation.",
@@ -139,18 +158,104 @@ function hashToken(token) {
 }
 
 /**
+ * Retrieves the invitation encryption key.
+ * @return {Buffer} A 256-bit encryption key.
+ */
+function getEncryptionKey() {
+  const secret = INVITATION_ENCRYPTION_KEY.value();
+  const key = Buffer.from(secret.trim(), "base64");
+
+  if (key.length !== 32) {
+    throw new HttpsError(
+        "internal",
+        "Invalid invitation encryption configuration.",
+    );
+  }
+
+  return key;
+}
+
+/**
+ * Encrypts an invitation token.
+ * @param {string} token Raw invitation token.
+ * @param {string} invitationId Invitation document ID.
+ * @return {Object} Encrypted token metadata.
+ */
+function encryptToken(token, invitationId) {
+  const key = getEncryptionKey();
+  const iv = randomBytes(12);
+
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+
+  cipher.setAAD(Buffer.from(invitationId, "utf8"));
+
+  const ciphertext = Buffer.concat([
+    cipher.update(token, "utf8"),
+    cipher.final(),
+  ]);
+
+  return {
+    ciphertext: ciphertext.toString("base64"),
+    iv: iv.toString("base64"),
+    authTag: cipher.getAuthTag().toString("base64"),
+    version: 1,
+  };
+}
+
+/**
+ * Decrypts a stored invitation token.
+ * @param {Object} encryptedToken Encrypted token metadata.
+ * @param {string} invitationId Invitation document ID.
+ * @return {string} Original invitation token.
+ */
+function decryptToken(encryptedToken, invitationId) {
+  if (!encryptedToken || encryptedToken.version !== 1) {
+    throw new HttpsError(
+        "failed-precondition",
+        "This invitation link cannot be recovered.",
+    );
+  }
+
+  const key = getEncryptionKey();
+
+  try {
+    const iv = Buffer.from(encryptedToken.iv, "base64");
+    const tag = Buffer.from(encryptedToken.authTag, "base64");
+    const ciphertext = Buffer.from(
+        encryptedToken.ciphertext,
+        "base64",
+    );
+
+    const decipher = createDecipheriv("aes-256-gcm", key, iv);
+
+    decipher.setAAD(Buffer.from(invitationId, "utf8"));
+    decipher.setAuthTag(tag);
+
+    return Buffer.concat([
+      decipher.update(ciphertext),
+      decipher.final(),
+    ]).toString("utf8");
+  } catch {
+    throw new HttpsError(
+        "internal",
+        "Unable to recover the invitation link.",
+    );
+  }
+}
+
+/**
  * Calculates the invitation expiry date.
  * @return {Timestamp} Invitation expiry timestamp.
  */
 function getExpiryDate() {
-  const duration =
-    INVITATION_CONFIG.expiryDays * 24 * 60 * 60 * 1000;
+  const days = INVITATION_CONFIG.expiryDays;
+  const duration = days * 24 * 60 * 60 * 1000;
 
   return Timestamp.fromMillis(Date.now() + duration);
 }
 
 /**
- * Generates a deterministic invitation key. for the same organization
+ * Generates a deterministic invitation key.
  * @param {string} email Recipient email address.
  * @param {string} organizationId Assigned organisation ID.
  * @return {string} Unique email and organisation key.
@@ -163,203 +268,284 @@ function getInvitationKey(email, organizationId) {
 
 // Create a new organisation invitation.
 
-const createInvitation = onCall(async (request) => {
-  const createdBy = await requirePlatformOwner(request);
-  const values = validateInvitation(request.data);
+const createInvitation = onCall(
+    {
+      secrets: [INVITATION_ENCRYPTION_KEY],
+    },
+    async (request) => {
+      const createdBy = await requirePlatformOwner(request);
+      const values = validateInvitation(request.data);
 
-  const db = getFirestore();
+      const {email, organizationId, role, accessLevel} = values;
 
-  const token = generateToken();
-  const tokenHash = hashToken(token);
-  const expiresAt = getExpiryDate();
+      const db = getFirestore();
 
-  const invitationKey = getInvitationKey(
-      values.email,
-      values.organizationId,
-  );
+      const token = generateToken();
+      const tokenHash = hashToken(token);
+      const expiresAt = getExpiryDate();
 
-  const invitationRef = db.collection("invitations").doc();
+      const invitationKey = getInvitationKey(email, organizationId);
 
-  const lockRef = db.collection("invitation_locks")
-      .doc(invitationKey);
+      const invitations = db.collection("invitations");
+      const invitationRef = invitations.doc();
 
-  const organizationRef = db.collection("organizations")
-      .doc(values.organizationId);
+      const encryptedToken = encryptToken(token, invitationRef.id);
 
-  const ownerRef = db.collection("users").doc(createdBy);
+      const lockRef = db.collection("invitation_locks")
+          .doc(invitationKey);
 
-  const result = await db.runTransaction(async (transaction) => {
-    // Retrieve trusted organisation and account metadata.
+      const organizationRef = db.collection("organizations")
+          .doc(organizationId);
 
-    const ownerSnapshot = await transaction.get(ownerRef);
-    const organizationSnapshot = await transaction.get(organizationRef);
-    const lockSnapshot = await transaction.get(lockRef);
+      const ownerRef = db.collection("users").doc(createdBy);
 
-    const owner = ownerSnapshot.data();
+      const result = await db.runTransaction(async (transaction) => {
+        // Retrieve trusted organisation and account metadata.
 
-    if (
-      !ownerSnapshot.exists ||
-      owner.role !== "platform_owner" ||
-      owner.access !== true ||
-      owner.status !== "active"
-    ) {
-      throw new HttpsError(
-          "permission-denied",
-          "Your account no longer has permission.",
-      );
-    }
+        const ownerSnapshot = await transaction.get(ownerRef);
+        const orgSnapshot = await transaction.get(organizationRef);
+        const lockSnapshot = await transaction.get(lockRef);
 
-    if (!organizationSnapshot.exists) {
-      throw new HttpsError(
-          "not-found",
-          "The selected organisation does not exist.",
-      );
-    }
+        const owner = ownerSnapshot.data();
 
-    const organization = organizationSnapshot.data();
-
-    if (organization.status !== "active") {
-      throw new HttpsError(
-          "failed-precondition",
-          "Invitations can only be created for active organisations.",
-      );
-    }
-
-    if (
-      typeof organization.tenantId !== "string" ||
-      !organization.tenantId ||
-      organization.tenantId.includes("/") ||
-      organization.tenantId === "." ||
-      organization.tenantId === ".." ||
-      !Array.isArray(organization.ancestorIds)
-    ) {
-      throw new HttpsError(
-          "failed-precondition",
-          "The organisation hierarchy is incomplete.",
-      );
-    }
-
-    const tenantRef = db.collection("tenants")
-        .doc(organization.tenantId);
-
-    const tenantSnapshot = await transaction.get(tenantRef);
-
-    if (
-      !tenantSnapshot.exists ||
-      tenantSnapshot.data().status !== "active"
-    ) {
-      throw new HttpsError(
-          "failed-precondition",
-          "The organisation's tenant is unavailable or inactive.",
-      );
-    }
-
-    // Check whether a pending invitation already exists.
-
-    let previousInvitationRef = null;
-    let previousInvitation = null;
-
-    if (lockSnapshot.exists) {
-      const lock = lockSnapshot.data();
-
-      if (lock.invitationId) {
-        previousInvitationRef = db.collection("invitations")
-            .doc(lock.invitationId);
-
-        const previousSnapshot = await transaction.get(
-            previousInvitationRef,
-        );
-
-        if (previousSnapshot.exists) {
-          previousInvitation = previousSnapshot.data();
+        if (
+          !ownerSnapshot.exists ||
+          owner.role !== "platform_owner" ||
+          owner.access !== true ||
+          owner.status !== "active"
+        ) {
+          throw new HttpsError(
+              "permission-denied",
+              "Your account no longer has permission.",
+          );
         }
-      }
-    }
 
-    if (
-      previousInvitation &&
-      previousInvitation.status === INVITATION_STATUS.PENDING
-    ) {
-      const previousExpiry =
-        previousInvitation.expiresAt?.toMillis?.() ?? 0;
+        if (!orgSnapshot.exists) {
+          throw new HttpsError(
+              "not-found",
+              "The selected organisation does not exist.",
+          );
+        }
 
-      if (previousExpiry > Date.now()) {
+        const organization = orgSnapshot.data();
+
+        if (organization.status !== "active") {
+          throw new HttpsError(
+              "failed-precondition",
+              "Select an active organisation.",
+          );
+        }
+
+        const {tenantId, ancestorIds} = organization;
+
+        if (
+          !isValidDocumentId(tenantId) ||
+          !Array.isArray(ancestorIds)
+        ) {
+          throw new HttpsError(
+              "failed-precondition",
+              "The organisation hierarchy is incomplete.",
+          );
+        }
+
+        const tenantRef = db.collection("tenants").doc(tenantId);
+        const tenantSnapshot = await transaction.get(tenantRef);
+        const tenant = tenantSnapshot.data();
+
+        if (!tenantSnapshot.exists || tenant.status !== "active") {
+          throw new HttpsError(
+              "failed-precondition",
+              "The organisation's tenant is unavailable or inactive.",
+          );
+        }
+
+        // Check for an existing pending invitation.
+
+        let previousRef = null;
+        let previousInvitation = null;
+
+        if (lockSnapshot.exists) {
+          const lock = lockSnapshot.data();
+
+          if (lock.invitationId) {
+            previousRef = invitations.doc(lock.invitationId);
+
+            const previousSnapshot = await transaction.get(previousRef);
+
+            if (previousSnapshot.exists) {
+              previousInvitation = previousSnapshot.data();
+            }
+          }
+        }
+
+        const pendingStatus = INVITATION_STATUS.PENDING;
+
+        if (
+          previousInvitation &&
+          previousInvitation.status === pendingStatus
+        ) {
+          const expiry = previousInvitation.expiresAt;
+          const previousExpiry = expiry?.toMillis?.() ?? 0;
+
+          if (previousExpiry > Date.now()) {
+            throw new HttpsError(
+                "already-exists",
+                "A pending invitation already exists for this user.",
+            );
+          }
+
+          // Mark the previous invitation as expired.
+
+          transaction.update(previousRef, {
+            status: INVITATION_STATUS.EXPIRED,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+
+        // Create the invitation using server-side metadata.
+
+        transaction.create(invitationRef, {
+          email,
+
+          tenantId,
+          organizationId,
+          organizationName: organization.name,
+          ancestorIds,
+
+          role,
+          accessLevel,
+          accessScope: INVITATION_CONFIG.defaultAccessScope,
+
+          status: pendingStatus,
+
+          tokenHash,
+          encryptedToken,
+          invitationKey,
+
+          createdBy,
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+          expiresAt,
+
+          acceptedAt: null,
+          acceptedBy: null,
+          revokedAt: null,
+          revokedBy: null,
+        });
+
+        // Maintain one pending invitation per email and organisation.
+
+        transaction.set(lockRef, {
+          invitationId: invitationRef.id,
+          email,
+          organizationId,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+
+        return {
+          invitationId: invitationRef.id,
+          email,
+          organizationId,
+          organizationName: organization.name,
+          role,
+          accessLevel,
+          status: pendingStatus,
+        };
+      });
+
+      // Return the generated token to the platform owner.
+
+      return {
+        ...result,
+        token,
+        registrationPath: INVITATION_CONFIG.registrationPath,
+        expiresAt: expiresAt.toMillis(),
+      };
+    },
+);
+
+// Retrieve an active invitation token.
+
+const getInvitationLink = onCall(
+    {
+      secrets: [INVITATION_ENCRYPTION_KEY],
+    },
+    async (request) => {
+      await requirePlatformOwner(request);
+
+      const input = request.data?.invitationId;
+
+      const invitationId = typeof input === "string" ?
+        input.trim() : "";
+
+      if (!isValidDocumentId(invitationId)) {
         throw new HttpsError(
-            "already-exists",
-            "A pending invitation already exists for this user.",
+            "invalid-argument",
+            "A valid invitation ID is required.",
         );
       }
 
-      // Mark the previous invitation as expired.
+      const db = getFirestore();
 
-      transaction.update(previousInvitationRef, {
-        status: INVITATION_STATUS.EXPIRED,
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-    }
+      const snapshot = await db.collection("invitations")
+          .doc(invitationId)
+          .get();
 
-    // Create the invitation using server-side metadata.
+      if (!snapshot.exists) {
+        throw new HttpsError(
+            "not-found",
+            "The invitation does not exist.",
+        );
+      }
 
-    transaction.create(invitationRef, {
-      email: values.email,
+      const invitation = snapshot.data();
 
-      tenantId: organization.tenantId,
-      organizationId: values.organizationId,
-      organizationName: organization.name,
-      ancestorIds: organization.ancestorIds,
+      if (invitation.status !== INVITATION_STATUS.PENDING) {
+        throw new HttpsError(
+            "failed-precondition",
+            "This invitation is no longer active.",
+        );
+      }
 
-      role: values.role,
-      accessLevel: values.accessLevel,
-      accessScope: INVITATION_CONFIG.defaultAccessScope,
+      const expiry = invitation.expiresAt;
+      const expiresAt = expiry?.toMillis?.() ?? 0;
 
-      status: INVITATION_STATUS.PENDING,
+      if (expiresAt <= Date.now()) {
+        throw new HttpsError(
+            "failed-precondition",
+            "This invitation has expired.",
+        );
+      }
 
-      tokenHash,
-      invitationKey,
+      if (!invitation.encryptedToken) {
+        throw new HttpsError(
+            "failed-precondition",
+            "Link recovery is unavailable for this invitation.",
+        );
+      }
 
-      createdBy,
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-      expiresAt,
+      const token = decryptToken(
+          invitation.encryptedToken,
+          invitationId,
+      );
 
-      acceptedAt: null,
-      acceptedBy: null,
-      revokedAt: null,
-      revokedBy: null,
-    });
+      if (hashToken(token) !== invitation.tokenHash) {
+        throw new HttpsError(
+            "internal",
+            "Invitation token validation failed.",
+        );
+      }
 
-    // Maintain a unique pending invitation per email
-    // and organisation.
-
-    transaction.set(lockRef, {
-      invitationId: invitationRef.id,
-      email: values.email,
-      organizationId: values.organizationId,
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-
-    return {
-      invitationId: invitationRef.id,
-      email: values.email,
-      organizationId: values.organizationId,
-      organizationName: organization.name,
-      role: values.role,
-      accessLevel: values.accessLevel,
-      status: INVITATION_STATUS.PENDING,
-    };
-  });
-
-  // Return the raw token only when the invitation is created.
-  // The frontend will construct the registration link.
-
-  return {
-    ...result,
-    token,
-    registrationPath: INVITATION_CONFIG.registrationPath,
-    expiresAt: expiresAt.toMillis(),
-  };
-});
+      return {
+        invitationId,
+        token,
+        registrationPath: INVITATION_CONFIG.registrationPath,
+        expiresAt,
+      };
+    },
+);
 
 module.exports = {
   createInvitation,
+  getInvitationLink,
 };
