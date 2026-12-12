@@ -12,7 +12,7 @@ const errors = {
   used: ["Invitation already used", "Sign in to your existing account."],
   unavailable: ["Registration unavailable", "Contact your administrator for assistance."],
   invalid: ["Invalid invitation", "Check your link or request a new invitation."],
-  network: ["Unable to check invitation", "Please try again."],
+  network: ["Unable to check invitation", "We will retry automatically."],
 };
 const inputClass = "w-full rounded-lg border border-border bg-background px-4 py-3 text-foreground disabled:opacity-60";
 
@@ -21,19 +21,53 @@ export default function InvitationRegistrationPage() {
   const [result, setResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
 
-  // Validate on entry and whenever the link changes.
+  // Revalidate while visible without resetting the registration form.
   useEffect(() => {
     let cancelled = false;
+    let inFlight = false;
+    let timer;
+    let terminal = false;
     setResult(null);
-    validateInvitationToken(token).then((invitation) => {
-      if (!cancelled) setResult({ token, attempt, invitation });
-    }).catch((error) => {
-      const reason = error?.details?.reason;
-      const kind = Object.hasOwn(errors, reason) ? reason :
-        error?.code === "functions/not-found" ? "invalid" : "network";
-      if (!cancelled) setResult({ token, attempt, kind });
-    });
-    return () => { cancelled = true; };
+
+    const check = async () => {
+      if (cancelled || inFlight || terminal) return;
+      clearTimeout(timer);
+      if (document.visibilityState === "hidden") return;
+      inFlight = true;
+      try {
+        const invitation = await validateInvitationToken(token);
+        if (!cancelled) setResult({ token, attempt, invitation });
+      } catch (error) {
+        const reason = error?.details?.reason;
+        const kind = Object.hasOwn(errors, reason) ? reason :
+          error?.code === "functions/not-found" ? "invalid" : "network";
+        if (!cancelled) {
+          terminal = ["invalid", "revoked", "replaced", "expired", "used"].includes(kind);
+          setResult({ token, attempt, kind });
+        }
+      } finally {
+        inFlight = false;
+        if (!cancelled && !terminal && document.visibilityState !== "hidden") {
+          timer = setTimeout(check, 5000);
+        }
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") clearTimeout(timer);
+      else check();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", check);
+    window.addEventListener("online", check);
+    check();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", check);
+      window.removeEventListener("online", check);
+    };
   }, [token, attempt]);
 
   const current = result?.token === token && result?.attempt === attempt ? result : null;
