@@ -21,6 +21,10 @@ import {
   getInvitationStatus,
   getInvitationStatusLabel,
   canRetrieveInvitationLink,
+  revokeInvitation,
+  replaceInvitation,
+  canRevokeInvitation,
+  canReplaceInvitation,
 } from "../../Lib/invitationService";
 
 import {
@@ -125,6 +129,10 @@ export default function InvitationsTab({
   const [copiedId, setCopiedId] = useState(null);
   const [linkPreview, setLinkPreview] = useState(null);
   const [actionError, setActionError] = useState("");
+  const [confirmation, setConfirmation] = useState(null);
+  const [changing, setChanging] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const busy = changing || copying || Boolean(retrievingId);
 
   // Load invitations whenever the organisation or refresh changes.
 
@@ -361,7 +369,7 @@ export default function InvitationsTab({
   // Retrieve the invitation link only when requested.
 
   async function handleRetrieveLink(invitation) {
-    if (retrievingId) return;
+    if (busy) return;
 
     if (!canRetrieveInvitationLink(invitation)) {
       setActionError(
@@ -398,7 +406,7 @@ export default function InvitationsTab({
   // Copy a retrieved link to the clipboard.
 
   async function handleCopyLink() {
-    if (!linkPreview) return;
+    if (!linkPreview || busy) return;
 
     setActionError("");
 
@@ -408,6 +416,7 @@ export default function InvitationsTab({
       return;
     }
 
+    setCopying(true);
     try {
       // Recheck the invitation before copying the link.
 
@@ -424,6 +433,44 @@ export default function InvitationsTab({
       setActionError(
         err.message || "Unable to copy the invitation link."
       );
+    } finally {
+      setCopying(false);
+    }
+  }
+
+  // Apply a confirmed lifecycle change and reload authoritative records.
+  async function handleConfirmChange() {
+    if (!confirmation || busy) return;
+    const { invitation, action } = confirmation;
+    setChanging(true);
+    setActionError("");
+    setLinkPreview(null);
+    setCopiedId(null);
+    try {
+      const result = await (action === "replace"
+        ? replaceInvitation(invitation.invitationId)
+        : revokeInvitation(invitation.invitationId));
+      setConfirmation(null);
+      // Remove stale actions even if the subsequent reload fails.
+      setInvitations((records) => records.filter(
+        (item) => item.invitationId !== invitation.invitationId
+      ));
+      if (action === "replace") {
+        setLinkPreview({ ...result, email: invitation.email });
+      }
+      try {
+        const records = organizationId
+          ? await getOrganizationInvitations(organizationId)
+          : await getInvitations();
+        setInvitations(records);
+      } catch {
+        setActionError("Change saved. Refresh to reload invitations.");
+      }
+    } catch (err) {
+      setActionError(err.message || "Unable to update invitation.");
+      setConfirmation(null);
+    } finally {
+      setChanging(false);
     }
   }
 
@@ -505,7 +552,7 @@ export default function InvitationsTab({
         <button
           type="button"
           onClick={refreshInvitations}
-          disabled={Boolean(retrievingId)}
+          disabled={busy || Boolean(confirmation)}
           className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-medium text-foreground transition hover:bg-muted disabled:opacity-50"
         >
           <RefreshCw size={16} />
@@ -595,6 +642,7 @@ export default function InvitationsTab({
             <button
               type="button"
               onClick={handleCopyLink}
+              disabled={busy || Boolean(confirmation)}
               className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
             >
               {copiedId === visibleLinkPreview.invitationId ? (
@@ -636,6 +684,29 @@ export default function InvitationsTab({
           >
             Dismiss
           </button>
+        </div>
+      )}
+
+      {/* Confirm invitation lifecycle changes. */}
+      {confirmation && (
+        <div role="alertdialog" aria-label="Confirm invitation change"
+          className="rounded-xl border border-border bg-card p-5">
+          <h3 className="font-semibold text-foreground">
+            {confirmation.action === "replace" ? "Replace invitation?" : "Revoke invitation?"}
+          </h3>
+          <p className="mt-2 break-all text-sm text-muted-foreground">
+            {confirmation.invitation.email}: the old link will no longer be usable.
+            {confirmation.action === "replace" && " A new link valid for seven days will be generated."}
+          </p>
+          <div className="mt-4 flex gap-2">
+            <button type="button" disabled={changing}
+              onClick={() => setConfirmation(null)}
+              className="rounded-lg border border-border px-4 py-2 text-sm">Cancel</button>
+            <button type="button" disabled={busy} onClick={handleConfirmChange}
+              className="rounded-lg bg-destructive px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+              {changing ? "Saving..." : "Confirm"}
+            </button>
+          </div>
         </div>
       )}
 
@@ -811,6 +882,7 @@ export default function InvitationsTab({
                   <th className="whitespace-nowrap px-4 py-3 font-medium text-muted-foreground">
                     Invitation link
                   </th>
+                  <th className="px-4 py-3 font-medium text-muted-foreground">Actions</th>
                 </tr>
               </thead>
 
@@ -876,7 +948,7 @@ export default function InvitationsTab({
                         {canRetrieve ? (
                           <button
                             type="button"
-                            disabled={Boolean(retrievingId)}
+                            disabled={busy || Boolean(confirmation)}
                             onClick={() =>
                               handleRetrieveLink(invitation)
                             }
@@ -902,6 +974,21 @@ export default function InvitationsTab({
                               : "Unavailable"}
                           </span>
                         )}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-4">
+                        <div className="flex gap-2">
+                          {canRevokeInvitation(invitation) && (
+                            <button type="button" disabled={busy || Boolean(confirmation)}
+                              onClick={() => setConfirmation({ invitation, action: "revoke" })}
+                              className="rounded-lg border border-border px-3 py-2 text-xs text-destructive disabled:opacity-50">Revoke</button>
+                          )}
+                          {canReplaceInvitation(invitation) && (
+                            <button type="button" disabled={busy || Boolean(confirmation)}
+                              onClick={() => setConfirmation({ invitation, action: "replace" })}
+                              className="rounded-lg border border-border px-3 py-2 text-xs text-primary disabled:opacity-50">Replace</button>
+                          )}
+                          {invitation.replacedByInvitationId && <span className="text-xs text-muted-foreground">Replaced</span>}
+                        </div>
                       </td>
                     </tr>
                   );

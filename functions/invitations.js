@@ -576,6 +576,17 @@ const listInvitations = onCall(async (request) => {
 
   const snapshot = await query.get();
 
+  const lockRefs = [...new Set(snapshot.docs.map((doc) => {
+    const {email, organizationId} = doc.data();
+    return getInvitationKey(email, organizationId);
+  }))].map((key) => db.collection("invitation_locks").doc(key));
+  const latest = new Set();
+  for (let i = 0; i < lockRefs.length; i += 100) {
+    const locks = await db.getAll(...lockRefs.slice(i, i + 100));
+    locks.forEach((lock) => {
+      if (lock.exists) latest.add(lock.data().invitationId);
+    });
+  }
   const invitations = snapshot.docs.map((doc) => {
     const invitation = doc.data();
 
@@ -600,6 +611,7 @@ const listInvitations = onCall(async (request) => {
       status: invitation.status,
 
       linkRecoverable: invitation.encryptedToken?.version === 1,
+      isLatest: latest.has(doc.id),
 
       createdBy: invitation.createdBy,
       createdAt: createdAt?.toMillis?.() ?? null,
@@ -611,6 +623,9 @@ const listInvitations = onCall(async (request) => {
 
       revokedAt: revokedAt?.toMillis?.() ?? null,
       revokedBy: invitation.revokedBy ?? null,
+      revocationReason: invitation.revocationReason ?? null,
+      replacedByInvitationId: invitation.replacedByInvitationId ?? null,
+      replacesInvitationId: invitation.replacesInvitationId ?? null,
     };
   });
 
@@ -625,8 +640,125 @@ const listInvitations = onCall(async (request) => {
   };
 });
 
+// Revoke or replace an invitation atomically.
+const changeInvitation = async (request, replace) => {
+  const uid = await requirePlatformOwner(request);
+  const invitationId = request.data?.invitationId;
+  if (!isValidDocumentId(invitationId)) {
+    throw new HttpsError("invalid-argument", "Invalid invitation ID.");
+  }
+  const db = getFirestore();
+  const invitations = db.collection("invitations");
+  const oldRef = invitations.doc(invitationId);
+  const newRef = replace ? invitations.doc() : null;
+  const token = replace ? generateToken() : null;
+  const encryptedToken = replace ? encryptToken(token, newRef.id) : null;
+  return db.runTransaction(async (transaction) => {
+    const ownerRef = db.collection("users").doc(uid);
+    const ownerSnapshot = await transaction.get(ownerRef);
+    const owner = ownerSnapshot.data();
+    if (!ownerSnapshot.exists || owner.role !== "platform_owner" ||
+        owner.access !== true || owner.status !== "active") {
+      throw new HttpsError("permission-denied", "Permission denied.");
+    }
+    const snapshot = await transaction.get(oldRef);
+    if (!snapshot.exists) {
+      throw new HttpsError("not-found", "Invitation not found.");
+    }
+    const old = snapshot.data();
+    const pending = old.status === INVITATION_STATUS.PENDING;
+    const active = pending && (old.expiresAt?.toMillis?.() ?? 0) > Date.now();
+    const replaceable = pending || old.status === INVITATION_STATUS.EXPIRED ||
+      old.status === INVITATION_STATUS.REVOKED;
+    if ((!replace && !active) || (replace && !replaceable)) {
+      throw new HttpsError("failed-precondition", "Invalid invitation status.");
+    }
+    const {email, organizationId, role, accessLevel} = validateInvitation(old);
+    const invitationKey = getInvitationKey(email, organizationId);
+    const lockRef = db.collection("invitation_locks").doc(invitationKey);
+    const lock = await transaction.get(lockRef);
+    // Only the latest invitation may be replaced or revoked.
+    if (!lock.exists || lock.data().invitationId !== invitationId ||
+        old.replacedByInvitationId) {
+      throw new HttpsError("failed-precondition", "A newer invitation exists.");
+    }
+    const stamp = FieldValue.serverTimestamp();
+    if (!replace) {
+      transaction.update(oldRef, {
+        status: INVITATION_STATUS.REVOKED,
+        revokedAt: stamp,
+        revokedBy: uid,
+        revocationReason: "manual",
+        updatedAt: stamp,
+        encryptedToken: FieldValue.delete(),
+      });
+      return {invitationId, status: INVITATION_STATUS.REVOKED};
+    }
+    const orgRef = db.collection("organizations").doc(organizationId);
+    const orgSnapshot = await transaction.get(orgRef);
+    const organization = orgSnapshot.data();
+    if (!orgSnapshot.exists || organization.status !== "active" ||
+        !isValidDocumentId(organization.tenantId) ||
+        !Array.isArray(organization.ancestorIds)) {
+      throw new HttpsError("failed-precondition", "Organisation unavailable.");
+    }
+    const {tenantId, ancestorIds} = organization;
+    const tenantRef = db.collection("tenants").doc(tenantId);
+    const tenant = await transaction.get(tenantRef);
+    if (!tenant.exists || tenant.data().status !== "active" ||
+        tenantId !== old.tenantId) {
+      throw new HttpsError("failed-precondition", "Tenant unavailable.");
+    }
+    const expiresAt = getExpiryDate();
+    const status = INVITATION_STATUS.PENDING;
+    const oldChanges = {
+      replacedByInvitationId: newRef.id,
+      updatedAt: stamp,
+      encryptedToken: FieldValue.delete(),
+    };
+    if (active) {
+      Object.assign(oldChanges, {
+        status: INVITATION_STATUS.REVOKED,
+        revokedAt: stamp,
+        revokedBy: uid,
+        revocationReason: "replacement",
+      });
+    } else if (pending) {
+      oldChanges.status = INVITATION_STATUS.EXPIRED;
+    }
+    transaction.update(oldRef, oldChanges);
+    transaction.create(newRef, {
+      email, tenantId, organizationId,
+      organizationName: organization.name,
+      ancestorIds, role, accessLevel,
+      accessScope: old.accessScope ?? INVITATION_CONFIG.defaultAccessScope,
+      status, tokenHash: hashToken(token), encryptedToken, invitationKey,
+      createdBy: uid, createdAt: stamp, updatedAt: stamp, expiresAt,
+      acceptedAt: null, acceptedBy: null, revokedAt: null, revokedBy: null,
+      replacesInvitationId: invitationId,
+    });
+    transaction.set(lockRef, {
+      invitationId: newRef.id, email, organizationId, updatedAt: stamp,
+    });
+    return {
+      invitationId: newRef.id, email, organizationId,
+      organizationName: organization.name, role, accessLevel, status,
+      token, registrationPath: INVITATION_CONFIG.registrationPath,
+      expiresAt: expiresAt.toMillis(),
+    };
+  });
+};
+
+const revokeInvitation = onCall((request) => changeInvitation(request, false));
+const replaceInvitation = onCall(
+    {secrets: [INVITATION_ENCRYPTION_KEY]},
+    (request) => changeInvitation(request, true),
+);
+
 module.exports = {
   createInvitation,
   getInvitationLink,
   listInvitations,
+  revokeInvitation,
+  replaceInvitation,
 };
