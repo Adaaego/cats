@@ -131,7 +131,7 @@ const OrganizationForm = ({ organization = null, parentOrganization = null, orga
     if (count !== null && (!Number.isSafeInteger(count) || count < 0)) return fail("Enter a valid whole number of affiliated churches.");
     const payload = { ...values, name: values.name.trim(), parentId: values.parentId || null,
       size: typeConfig.requiresSize ? values.size : null, declaredChurchCount: count,
-      contactEmail: values.contactEmail.trim(), contactPhone: values.contactPhone.trim() };
+      address: values.address.trim(), contactEmail: values.contactEmail.trim(), contactPhone: values.contactPhone.trim() };
     setSaving(true);
     let result = savedResult;
     try {
@@ -155,7 +155,6 @@ const OrganizationForm = ({ organization = null, parentOrganization = null, orga
   };
   const location = [getAdministrativeAreaName(parent?.countryCode, parent?.administrativeArea), getCountryLabel(parent?.countryCode)].filter(Boolean).join(", ");
   const inheritedEcclesiastical = inherited?.ecclesiasticalArea && ecclesiasticalOptions.some((option) => option.value === inherited.ecclesiasticalArea);
-  const showLocation = values.type && (!inherited?.countryCode || (values.countryCode && !inherited?.administrativeArea) || ((typeConfig.requiresEcclesiasticalArea || values.ecclesiasticalArea) && !inheritedEcclesiastical));
 
   return (
     <div className="w-full min-w-0 space-y-6">
@@ -179,12 +178,15 @@ const OrganizationForm = ({ organization = null, parentOrganization = null, orga
             {values.type && typeConfig.requiresSize && <div className="space-y-3"><p className="text-sm font-medium">Organisation size <span className="text-destructive">*</span></p><Choices label="Organisation size" options={ORGANIZATION_SIZES} value={values.size} onChange={(value) => change("size", value)} /></div>}
             {values.type && typeConfig.allowsChurchCount && <Field label="Total affiliated churches (optional)"><input type="number" min="0" step="1" className={CONTROL} value={values.declaredChurchCount} onChange={(e) => change("declaredChurchCount", e.target.value)} placeholder="If known" /><span className="text-xs font-normal text-muted-foreground">Includes churches not yet registered on the platform.</span></Field>}
           </Section>
-          {showLocation && <Section title="Location" description="Provide geographical and ecclesiastical details not already inherited.">
+          {values.type && <Section title="Location" description="Provide geographical details and an optional physical address.">
             <div className="grid gap-5 sm:grid-cols-2">
               {!inherited?.countryCode && <Field label="Country" required={typeConfig.requiresCountry}><Select options={COUNTRIES} required={typeConfig.requiresCountry} value={values.countryCode} onChange={(e) => change("countryCode", e.target.value)} /></Field>}
               {values.countryCode && !inherited?.administrativeArea && <Field label={areaLabel} required={typeConfig.requiresAdministrativeArea}><Select options={getAdministrativeAreas(values.countryCode)} required={typeConfig.requiresAdministrativeArea} value={values.administrativeArea} onChange={(e) => change("administrativeArea", e.target.value)} /></Field>}
               {values.countryCode && values.denomination && !inheritedEcclesiastical && (typeConfig.requiresEcclesiasticalArea || values.ecclesiasticalArea) && <Field label={ecclesiasticalLabel} required={typeConfig.requiresEcclesiasticalArea}><Select options={ecclesiasticalOptions} required={typeConfig.requiresEcclesiasticalArea} value={values.ecclesiasticalArea} onChange={(e) => change("ecclesiasticalArea", e.target.value)} /></Field>}
             </div>
+            <Field label="Physical address (optional)">
+              <textarea className={CONTROL} rows={3} maxLength={500} value={values.address} onChange={(e) => change("address", e.target.value)} placeholder="Enter the organisation’s physical address" />
+            </Field>
           </Section>}
           </fieldset>
           <Section title="Branding" description="The official logo will identify this organisation throughout the platform.">

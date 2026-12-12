@@ -26,6 +26,7 @@ import OrganizationsTab from "../components/platform/OrganizationsTab";
 import OrganizationDetails from "../components/platform/OrganizationDetails";
 import OrganizationTree from "../components/platform/OrganizationTree";
 import UsersTab from "../components/platform/UsersTab";
+import InvitationsTab from "../components/platform/InvitationsTab";
 
 import {
   subscribeToOrganizations,
@@ -143,7 +144,7 @@ function SectionPlaceholder({ section }) {
 
 // Platform-wide users workspace
 
-function PlatformUsersWorkspace() {
+function PlatformUsersWorkspace({ invitations = false }) {
   const [organizations, setOrganizations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -197,7 +198,7 @@ function PlatformUsersWorkspace() {
         />
 
         <p className="text-sm text-muted-foreground">
-          Loading user workspace...
+          {invitations ? "Loading invitation workspace..." : "Loading user workspace..."}
         </p>
       </div>
     );
@@ -211,7 +212,7 @@ function PlatformUsersWorkspace() {
         </div>
 
         <h2 className="section-heading">
-          Unable to load user workspace
+          {invitations ? "Unable to load invitation workspace" : "Unable to load user workspace"}
         </h2>
 
         <p
@@ -236,7 +237,8 @@ function PlatformUsersWorkspace() {
   // once the user management workflow is implemented.
 
   return (
-    <UsersTab organizations={organizations} />
+    invitations ? <InvitationsTab organizations={organizations} /> :
+      <UsersTab organizations={organizations} />
   );
 }
 
@@ -344,6 +346,9 @@ export default function PlatformDashboard() {
 
       case "users":
         return <PlatformUsersWorkspace />;
+
+      case "invitations":
+        return <PlatformUsersWorkspace invitations />;
 
       default:
         return (

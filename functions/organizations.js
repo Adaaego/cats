@@ -287,6 +287,17 @@ const validateOrganization = (values = {}) => {
     );
   }
 
+  // Validate optional physical address
+
+  if (values.address != null && typeof values.address !== "string") {
+    throw new HttpsError("invalid-argument", "Address must be text.");
+  }
+
+  const address = clean(values.address);
+  if (address.length > 500) {
+    throw new HttpsError("invalid-argument", "Address is too long.");
+  }
+
   // Validate contact information
 
   const contactEmail = clean(
@@ -314,6 +325,7 @@ const validateOrganization = (values = {}) => {
     ecclesiasticalArea: ecclesiasticalArea || null,
     size,
     declaredChurchCount,
+    address: address || null,
     contactEmail: contactEmail || null,
     contactPhone: contactPhone || null,
     status,

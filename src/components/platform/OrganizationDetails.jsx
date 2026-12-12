@@ -18,6 +18,7 @@ import {
 
 import OrganizationForm from "./OrganizationForm";
 import UsersTab from "./UsersTab";
+import InvitationsTab from "./InvitationsTab";
 
 import {
   ORGANIZATION_STATUS,
@@ -674,6 +675,10 @@ const OrganizationDetails = ({
               }
             />
 
+            <div className="col-span-2">
+              <DetailField label="Physical Address" value={organization.address || "Not provided"} />
+            </div>
+
             {(typeConfig.requiresEcclesiasticalArea ||
               organization.ecclesiasticalArea) && (
               <DetailField
@@ -857,12 +862,11 @@ const OrganizationDetails = ({
         />
       )}
       {activeTab === "invitations" && (
-        <DetailCard title="Organisation Invitations" icon={Mail} description="Manage invitations to join this organisation.">
-          <div className="rounded-xl border border-dashed border-border p-8 text-center">
-            <p className="text-sm font-medium text-foreground">Invitation management coming soon</p>
-            <p className="mt-1 text-xs text-muted-foreground">Invitations will appear here once the invitation service is connected.</p>
-          </div>
-        </DetailCard>
+        <InvitationsTab
+          key={organization.id}
+          organization={organization}
+          organizations={organizations}
+        />
       )}
       {activeTab === "subscription" && (
         <DetailCard title="Subscription" icon={CalendarDays} description="Manage subscription plans and billing arrangements.">
