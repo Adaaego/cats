@@ -22,6 +22,7 @@ const {
 
 const {
   createInvitation,
+  getInvitationLink,
 } = require("./invitations");
 
 // Export organization management functions
@@ -34,3 +35,4 @@ exports.updateOrganizationLogo = updateOrganizationLogo;
 // Export invitation management functions
 
 exports.createInvitation = createInvitation;
+exports.getInvitationLink = getInvitationLink;
