@@ -20,6 +20,7 @@ const {
   revokeInvitation,
   replaceInvitation,
   validateInvitationToken,
+  acceptInvitation,
 } = require("./invitations");
 
 exports.createOrganization = createOrganization;
@@ -32,3 +33,4 @@ exports.listInvitations = listInvitations;
 exports.revokeInvitation = revokeInvitation;
 exports.replaceInvitation = replaceInvitation;
 exports.validateInvitationToken = validateInvitationToken;
+exports.acceptInvitation = acceptInvitation;

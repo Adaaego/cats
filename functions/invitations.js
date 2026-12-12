@@ -833,6 +833,127 @@ const validateInvitationToken = onCall(async (request) => {
   }, {readOnly: true});
 });
 
+// Activate a verified recipient atomically.
+const acceptInvitation = onCall(async (request) => {
+  const auth = request.auth;
+  if (!auth || auth.token.email_verified !== true ||
+      auth.uid === SUPER_ADMIN_UID) {
+    throw new HttpsError("permission-denied", "Verify your email first.");
+  }
+  const displayName = typeof request.data?.displayName === "string" ?
+    request.data.displayName.trim() : "";
+  const token = request.data?.token;
+  const length = Math.ceil(INVITATION_CONFIG.tokenBytes * 4 / 3);
+  if (typeof token !== "string" || token.length !== length ||
+      !/^[A-Za-z0-9_-]+$/.test(token)) {
+    throw new HttpsError("not-found", "Invalid invitation link.");
+  }
+
+  const db = getFirestore();
+  const query = db.collection("invitations")
+      .where("tokenHash", "==", hashToken(token)).limit(2);
+
+  return db.runTransaction(async (transaction) => {
+    const matches = await transaction.get(query);
+    if (matches.size !== 1) {
+      throw new HttpsError("not-found", "Invalid invitation link.");
+    }
+    const snapshot = matches.docs[0];
+    const invitation = snapshot.data();
+    const reject = (reason, message) => {
+      throw new HttpsError("failed-precondition", message, {reason});
+    };
+
+    const {email, organizationId, role, accessLevel} =
+      validateInvitation(invitation);
+    if (auth.token.email?.toLowerCase() !== email) {
+      throw new HttpsError("permission-denied", "Email does not match.");
+    }
+    const userRef = db.collection("users").doc(auth.uid);
+    const profile = await transaction.get(userRef);
+    const membershipId = hashToken(JSON.stringify([auth.uid, organizationId]));
+    const membershipRef = db.collection("memberships").doc(membershipId);
+    const membership = await transaction.get(membershipRef);
+    if (invitation.status === INVITATION_STATUS.ACCEPTED &&
+        invitation.acceptedBy === auth.uid && profile.exists &&
+        membership.exists && profile.data().organizationId === organizationId &&
+        profile.data().status === "active" && profile.data().access === true &&
+        profile.data().role === role && membership.data().status === "active") {
+      return {role, organizationId};
+    }
+    if (profile.exists || membership.exists) {
+      reject("unavailable", "An account profile already exists.");
+    }
+    if (!displayName || displayName.length > 150) {
+      throw new HttpsError("invalid-argument", "Enter your full name.");
+    }
+    if (invitation.replacedByInvitationId) {
+      reject("replaced", "This invitation has been replaced.");
+    }
+    if (invitation.status === INVITATION_STATUS.REVOKED) {
+      reject("revoked", "This invitation has been revoked.");
+    }
+    if (invitation.status === INVITATION_STATUS.ACCEPTED) {
+      reject("used", "This invitation has already been used.");
+    }
+    const expiresAt = invitation.expiresAt?.toMillis?.() ?? 0;
+    if (invitation.status === INVITATION_STATUS.EXPIRED ||
+        expiresAt <= Date.now()) {
+      reject("expired", "This invitation has expired.");
+    }
+    if (invitation.status !== INVITATION_STATUS.PENDING) {
+      reject("unavailable", "This invitation is unavailable.");
+    }
+
+    const key = getInvitationKey(email, organizationId);
+    const lockRef = db.collection("invitation_locks").doc(key);
+    const orgRef = db.collection("organizations").doc(organizationId);
+    const lock = await transaction.get(lockRef);
+    const org = await transaction.get(orgRef);
+    const organization = org.data();
+    if (!lock.exists || lock.data().invitationId !== snapshot.id) {
+      reject("unavailable", "This invitation is no longer current.");
+    }
+    if (!org.exists || organization.status !== "active" ||
+        !isValidDocumentId(organization.tenantId) ||
+        organization.tenantId !== invitation.tenantId ||
+        !Array.isArray(organization.ancestorIds)) {
+      reject("unavailable", "Registration is currently unavailable.");
+    }
+    const tenantRef = db.collection("tenants").doc(organization.tenantId);
+    const tenant = await transaction.get(tenantRef);
+    if (!tenant.exists || tenant.data().status !== "active") {
+      reject("unavailable", "Registration is currently unavailable.");
+    }
+    if (expiresAt <= Date.now()) {
+      reject("expired", "This invitation has expired.");
+    }
+    const common = {
+      tenantId: organization.tenantId,
+      organizationId,
+      ancestorIds: organization.ancestorIds,
+      role,
+      accessLevel,
+      accessScope: INVITATION_CONFIG.defaultAccessScope,
+      status: "active",
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    };
+    transaction.create(userRef, {
+      ...common, email, displayName, access: true, legacyAccess: false,
+    });
+    transaction.create(membershipRef, {...common, userId: auth.uid});
+    transaction.update(snapshot.ref, {
+      status: INVITATION_STATUS.ACCEPTED,
+      acceptedBy: auth.uid,
+      acceptedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+      encryptedToken: FieldValue.delete(),
+    });
+    return {role, organizationId};
+  });
+});
+
 module.exports = {
   createInvitation,
   getInvitationLink,
@@ -840,4 +961,5 @@ module.exports = {
   revokeInvitation,
   replaceInvitation,
   validateInvitationToken,
+  acceptInvitation,
 };

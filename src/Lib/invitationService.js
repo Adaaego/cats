@@ -88,3 +88,8 @@ export async function validateInvitationToken(token) {
   }
   return (await validateInvitationTokenCallable({ token })).data;
 }
+
+const acceptInvitationCallable = httpsCallable(functions, "acceptInvitation");
+export async function acceptInvitation(token, displayName) {
+  return (await acceptInvitationCallable({ token, displayName })).data;
+}
