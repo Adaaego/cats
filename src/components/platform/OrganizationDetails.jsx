@@ -10,7 +10,6 @@ import {
   Mail,
   Phone,
   Church,
-  Users,
   CalendarDays,
   Loader2,
   AlertCircle,
@@ -18,6 +17,7 @@ import {
 } from "lucide-react";
 
 import OrganizationForm from "./OrganizationForm";
+import UsersTab from "./UsersTab";
 
 import {
   ORGANIZATION_STATUS,
@@ -851,26 +851,10 @@ const OrganizationDetails = ({
       )}
 
       {activeTab === "users" && (
-
-
-      <DetailCard
-        title="Organisation Users"
-        description="Administrators and attendance officers assigned to this organisation."
-        icon={Users}
-      >
-        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border px-5 py-8 text-center">
-          <Users size={25} className="mb-3 text-gray-400" />
-
-          <p className="text-sm font-medium text-foreground">
-            User management coming soon
-          </p>
-
-          <p className="mt-1 text-xs text-muted-foreground">
-            Assigned users will appear here once user
-            management is connected.
-          </p>
-        </div>
-      </DetailCard>
+        <UsersTab
+          organization={organization}
+          organizations={organizations}
+        />
       )}
       {activeTab === "invitations" && (
         <DetailCard title="Organisation Invitations" icon={Mail} description="Manage invitations to join this organisation.">
