@@ -755,10 +755,89 @@ const replaceInvitation = onCall(
     (request) => changeInvitation(request, true),
 );
 
+// Validate a registration link without consuming the invitation.
+const validateInvitationToken = onCall(async (request) => {
+  const token = request.data?.token;
+  const length = Math.ceil(INVITATION_CONFIG.tokenBytes * 4 / 3);
+  if (typeof token !== "string" || token.length !== length ||
+      !/^[A-Za-z0-9_-]+$/.test(token)) {
+    throw new HttpsError("not-found", "Invalid invitation link.");
+  }
+
+  const db = getFirestore();
+  const query = db.collection("invitations")
+      .where("tokenHash", "==", hashToken(token)).limit(2);
+
+  return db.runTransaction(async (transaction) => {
+    const matches = await transaction.get(query);
+    if (matches.size !== 1) {
+      throw new HttpsError("not-found", "Invalid invitation link.");
+    }
+    const snapshot = matches.docs[0];
+    const invitation = snapshot.data();
+    const reject = (reason, message) => {
+      throw new HttpsError("failed-precondition", message, {reason});
+    };
+
+    if (invitation.replacedByInvitationId) {
+      reject("replaced", "This invitation has been replaced.");
+    }
+    if (invitation.status === INVITATION_STATUS.REVOKED) {
+      reject("revoked", "This invitation has been revoked.");
+    }
+    if (invitation.status === INVITATION_STATUS.ACCEPTED) {
+      reject("used", "This invitation has already been used.");
+    }
+    const expiresAt = invitation.expiresAt?.toMillis?.() ?? 0;
+    if (invitation.status === INVITATION_STATUS.EXPIRED ||
+        expiresAt <= Date.now()) {
+      reject("expired", "This invitation has expired.");
+    }
+    if (invitation.status !== INVITATION_STATUS.PENDING) {
+      reject("unavailable", "This invitation is unavailable.");
+    }
+
+    const {email, organizationId, role, accessLevel} =
+      validateInvitation(invitation);
+    const key = getInvitationKey(email, organizationId);
+    const lockRef = db.collection("invitation_locks").doc(key);
+    const orgRef = db.collection("organizations").doc(organizationId);
+    const lock = await transaction.get(lockRef);
+    const org = await transaction.get(orgRef);
+    const organization = org.data();
+    if (!lock.exists || lock.data().invitationId !== snapshot.id) {
+      reject("unavailable", "This invitation is no longer current.");
+    }
+    if (!org.exists || organization.status !== "active" ||
+        !isValidDocumentId(organization.tenantId) ||
+        organization.tenantId !== invitation.tenantId ||
+        !Array.isArray(organization.ancestorIds)) {
+      reject("unavailable", "Registration is currently unavailable.");
+    }
+    const tenantRef = db.collection("tenants").doc(organization.tenantId);
+    const tenant = await transaction.get(tenantRef);
+    if (!tenant.exists || tenant.data().status !== "active") {
+      reject("unavailable", "Registration is currently unavailable.");
+    }
+    if (expiresAt <= Date.now()) {
+      reject("expired", "This invitation has expired.");
+    }
+    return {
+      email,
+      organizationName: organization.name,
+      organizationLogoUrl: organization.logoUrl ?? null,
+      role,
+      accessLevel,
+      expiresAt,
+    };
+  }, {readOnly: true});
+});
+
 module.exports = {
   createInvitation,
   getInvitationLink,
   listInvitations,
   revokeInvitation,
   replaceInvitation,
+  validateInvitationToken,
 };

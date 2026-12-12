@@ -2,42 +2,25 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import "./index.css";
-
-// App shell
 import App from "./App.jsx";
-
-// Pages
 import LoginPage from "./pages/LoginPage.jsx";
+import InvitationRegistrationPage from "./pages/InvitationRegistrationPage.jsx";
 import Dashboard from "./pages/ManagementDashboard.jsx";
 import AccessPendingPage from "./pages/AccessPendingPage.jsx";
 import AttendancePage from "./pages/AttendancePage.jsx";
 import PlatformDashboard from "./pages/PlatformDashboard.jsx";
-
-// Route protection
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
-
-// Context
 import { AuthProvider } from "./firebase/authContext.jsx";
-
-// Centralized access configuration
 import { ROLES } from "./Lib/accessConfig";
 
-// Application routes
 const router = createBrowserRouter([
   {
     path: "/",
     element: <App />,
     children: [
-      {
-        index: true,
-        element: <LoginPage />,
-      },
-      {
-        path: "access-pending",
-        element: <AccessPendingPage />,
-      },
-
-      // Platform Owner dashboard
+      { index: true, element: <LoginPage /> },
+      { path: "invite/:token", element: <InvitationRegistrationPage /> },
+      { path: "access-pending", element: <AccessPendingPage /> },
       {
         path: "platform",
         element: (
@@ -46,8 +29,6 @@ const router = createBrowserRouter([
           </ProtectedRoute>
         ),
       },
-
-      // Organisation Administrator dashboard
       {
         path: "dashboard",
         element: (
@@ -56,8 +37,6 @@ const router = createBrowserRouter([
           </ProtectedRoute>
         ),
       },
-
-      // Attendance Officer dashboard
       {
         path: "attendance",
         element: (

@@ -7,6 +7,8 @@ const listInvitationsCallable = httpsCallable(functions, "listInvitations");
 const revokeInvitationCallable = httpsCallable(functions, "revokeInvitation");
 const replaceInvitationCallable = httpsCallable(functions, "replaceInvitation");
 
+const validateInvitationTokenCallable = httpsCallable(functions, "validateInvitationToken");
+
 export function buildInvitationUrl(token, registrationPath = "/invite") {
   if (typeof token !== "string" || !token.trim()) {
     throw new Error("A valid invitation token is required.");
@@ -78,4 +80,11 @@ export async function revokeInvitation(invitationId) {
 export async function replaceInvitation(invitationId) {
   if (!invitationId) throw new Error("An invitation ID is required.");
   return withLink((await replaceInvitationCallable({ invitationId })).data);
+}
+
+export async function validateInvitationToken(token) {
+  if (typeof token !== "string" || !token.trim()) {
+    throw new Error("A valid invitation token is required.");
+  }
+  return (await validateInvitationTokenCallable({ token })).data;
 }

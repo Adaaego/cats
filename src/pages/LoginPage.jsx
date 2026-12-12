@@ -16,8 +16,6 @@ import {
 
 import {
   doc,
-  setDoc,
-  serverTimestamp,
   getDoc,
 } from "firebase/firestore";
 
@@ -26,7 +24,6 @@ import { Button } from "../components/ui/Button";
 
 import {
   doSignInWithEmailAndPassword,
-  doCreateWithEmailAndPassword,
   doSignOut,
   doResetPassword,
 } from "../firebase/authMethods";
@@ -45,10 +42,8 @@ const REMEMBERED_EMAIL_KEY = "st_monica_remembered_email";
 const LoginPage = () => {
   const navigate = useNavigate();
 
-  const [mode, setMode] = useState("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -98,23 +93,6 @@ const LoginPage = () => {
     }
   };
 
-  // Temporary registration support.
-  // New accounts do not receive access automatically.
-
-  const ensureUserDocExists = async (user) => {
-    const userRef = doc(db, "users", user.uid);
-    const userSnap = await getDoc(userRef);
-
-    if (!userSnap.exists()) {
-      await setDoc(userRef, {
-        email: user.email,
-        role: "member",
-        access: false,
-        createdAt: serverTimestamp(),
-      });
-    }
-  };
-
   // Retrieve the user's existing account profile
 
   const getUserProfile = async (user) => {
@@ -144,7 +122,7 @@ const LoginPage = () => {
     }
   };
 
-  // Handle account registration and sign-in
+  // Handle account sign-in
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -161,51 +139,8 @@ const LoginPage = () => {
       return;
     }
 
-    // Validate registration passwords
-
-    if (mode === "signup") {
-      if (!confirmPassword) {
-        setError("Please confirm your password.");
-        return;
-      }
-
-      if (password !== confirmPassword) {
-        setError("Passwords do not match.");
-        return;
-      }
-    }
-
     try {
       setIsLoading(true);
-
-      // Temporary registration flow.
-      // This will be replaced by invitation-based onboarding.
-
-      if (mode === "signup") {
-        const userCredential =
-          await doCreateWithEmailAndPassword(
-            normalizedEmail,
-            password
-          );
-
-        const user = userCredential.user;
-
-        await ensureUserDocExists(user);
-        await sendEmailVerification(user);
-        await doSignOut();
-
-        persistRememberedEmail(normalizedEmail);
-
-        setMessage(
-          `Account created successfully. A verification email has been sent to ${normalizedEmail}. Please verify your email before signing in.`
-        );
-
-        setMode("signin");
-        setPassword("");
-        setConfirmPassword("");
-
-        return;
-      }
 
       // Authenticate the existing user
 
@@ -407,18 +342,6 @@ const LoginPage = () => {
     }
   };
 
-  // Handle changes between sign-in and registration
-
-  const handleModeChange = (nextMode) => {
-    if (isLoading) return;
-
-    setMode(nextMode);
-    setError("");
-    setMessage("");
-    setPassword("");
-    setConfirmPassword("");
-  };
-
   // Handle remembered email preferences
 
   const handleRememberMeChange = (e) => {
@@ -459,34 +382,8 @@ const LoginPage = () => {
             </h1>
 
             <p className="mt-2 text-sm text-muted-foreground">
-              {mode === "signup"
-                ? "Create your account"
-                : "Sign in to your account"}
+              Sign in to your account
             </p>
-          </div>
-
-          {/* Authentication mode selector */}
-
-          <div className="flex mb-6 rounded-lg border border-border overflow-hidden">
-            {[
-              { id: "signin", label: "Sign In" },
-              { id: "signup", label: "Create Account" },
-            ].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                disabled={isLoading}
-                aria-pressed={mode === item.id}
-                onClick={() => handleModeChange(item.id)}
-                className={`flex-1 py-2.5 sm:py-3 text-sm font-semibold transition-colors disabled:opacity-60 ${
-                  mode === item.id
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-background text-muted-foreground hover:bg-muted"
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
           </div>
 
           {/* Authentication form */}
@@ -550,53 +447,14 @@ const LoginPage = () => {
                   className={`${inputClass} pl-10`}
                   disabled={isLoading}
                   placeholder="Enter your password"
-                  autoComplete={
-                    mode === "signup"
-                      ? "new-password"
-                      : "current-password"
-                  }
+                  autoComplete="current-password"
                 />
               </div>
             </div>
 
-            {/* Confirm password for registration */}
-
-            {mode === "signup" && (
-              <div>
-                <label
-                  htmlFor="confirm-password"
-                  className="block text-sm font-semibold text-foreground mb-1.5 sm:mb-2"
-                >
-                  Confirm Password
-                </label>
-
-                <div className="relative">
-                  <Lock
-                    size={15}
-                    aria-hidden="true"
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
-                  />
-
-                  <input
-                    id="confirm-password"
-                    type="password"
-                    value={confirmPassword}
-                    onChange={(e) =>
-                      setConfirmPassword(e.target.value)
-                    }
-                    className={`${inputClass} pl-10`}
-                    disabled={isLoading}
-                    placeholder="Confirm your password"
-                    autoComplete="new-password"
-                  />
-                </div>
-              </div>
-            )}
-
             {/* Sign-in preferences and account recovery */}
 
-            {mode === "signin" && (
-              <>
+            <>
                 <label className="flex items-center gap-3 text-sm text-foreground">
                   <input
                     type="checkbox"
@@ -628,8 +486,7 @@ const LoginPage = () => {
                     Resend verification email
                   </button>
                 </div>
-              </>
-            )}
+            </>
 
             {/* Authentication error */}
 
@@ -672,13 +529,7 @@ const LoginPage = () => {
               disabled={isLoading}
               className="w-full px-4 py-3 text-base mt-1"
             >
-              {isLoading
-                ? mode === "signup"
-                  ? "Creating Account..."
-                  : "Signing In..."
-                : mode === "signup"
-                  ? "Create Account"
-                  : "Sign In"}
+              {isLoading ? "Signing In..." : "Sign In"}
             </Button>
           </form>
 
@@ -686,9 +537,7 @@ const LoginPage = () => {
 
           <div className="mt-6 sm:mt-8 pt-5 sm:pt-6 border-t border-border">
             <p className="text-center text-xs text-muted-foreground">
-              {mode === "signup"
-                ? "Create an account to get started"
-                : "Enter your details to continue"}
+              Need an account? Contact your administrator for an invitation.
             </p>
           </div>
         </div>
