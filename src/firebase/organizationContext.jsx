@@ -13,13 +13,15 @@ export function useOrganization() {
   return context;
 }
 
-// Mount only after scoped organisation read rules have been deployed.
+// The provider must sit inside AuthProvider so subscriptions use the
+// authenticated account assignment rather than a route or form value.
 export function OrganizationProvider({ children }) {
   const auth = useAuth();
   const { hasAccess, authUser, tenantId, organizationId, role, accessLevel, accessScope } = auth;
   const uid = authUser?.uid;
-  const scoped = Boolean(hasAccess && uid && tenantId && organizationId && role !== ROLES.PLATFORM_OWNER && auth.userProfile?.legacyAccess !== true);
-  const key = scoped ? JSON.stringify([uid, tenantId, organizationId, role, accessLevel, accessScope]) : null;
+  const membershipId = auth.userProfile?.membershipId;
+  const scoped = Boolean(hasAccess && uid && tenantId && organizationId && role !== ROLES.PLATFORM_OWNER);
+  const key = scoped ? JSON.stringify([uid, tenantId, organizationId, role, accessLevel, accessScope, membershipId]) : null;
   const [state, setState] = useState(null);
 
   useEffect(() => {
@@ -43,7 +45,8 @@ export function OrganizationProvider({ children }) {
       publish();
     }, fail);
     const stopMember = onSnapshot(query(collection(db, "memberships"), where("userId", "==", uid)), { includeMetadataChanges: true }, (snapshot) => {
-      const matches = snapshot.docs.filter((item) => item.data().organizationId === organizationId);
+      // Match the server-managed membership pointer used by the rules.
+      const matches = snapshot.docs.filter((item) => item.id === membershipId && item.data().organizationId === organizationId);
       membership = !snapshot.metadata.fromCache && matches.length === 1 ? matches[0].data() : null;
       memberReady = !snapshot.metadata.fromCache;
       publish();
@@ -52,7 +55,7 @@ export function OrganizationProvider({ children }) {
       active = false;
       try { stopOrg(); } finally { stopMember(); }
     };
-  }, [key, uid, organizationId]);
+  }, [key, uid, organizationId, membershipId]);
 
   const current = key && state?.key === key ? state : null;
   const organization = current?.organization ?? null;

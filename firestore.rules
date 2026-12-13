@@ -1,82 +1,71 @@
 rules_version = '2';
-
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // Authentication helpers
-    function isAuthenticated() {
-      return request.auth != null;
-    }
-    function isVerified() {
-      return isAuthenticated()
-        && request.auth.token.email_verified == true;
-    }
-    function isOwnProfile(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
-    }
-    function hasUserProfile() {
-      return isAuthenticated()
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
-    }
-    function userProfile() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
-    }
-
-    // Account permissions
+    function isAuthenticated() { return request.auth != null; }
+    function isVerified() { return isAuthenticated() && request.auth.token.email_verified == true; }
+    function isOwnProfile(userId) { return isAuthenticated() && request.auth.uid == userId; }
+    function userProfile() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
     function hasActiveAccess() {
-      return isVerified() && hasUserProfile()
-        && userProfile().get("access", false) == true
-        && userProfile().get("status", "pending") == "active";
+      return isVerified()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && userProfile().get('access', false) == true
+        && userProfile().get('status', 'pending') == 'active';
     }
     function isPlatformOwner() {
-      return hasActiveAccess()
-        && request.auth.uid == "pQM2hIy6yHg6Uok7jmE7It8hqAi1"
-        && userProfile().get("role", "") == "platform_owner";
+      return hasActiveAccess() && request.auth.uid == 'pQM2hIy6yHg6Uok7jmE7It8hqAi1'
+        && userProfile().get('role', '') == 'platform_owner';
     }
-
-    // Legacy parish access remains unchanged until migration is agreed.
-    function hasLegacyAccess() {
-      return hasActiveAccess()
-        && userProfile().get("legacyAccess", false) == true;
+    // The membership pointer must be provisioned by the server. A missing or
+    // inconsistent pointer denies access rather than trusting a client assignment.
+    function validMembership(p, organizationId) {
+      let m = get(/databases/$(database)/documents/memberships/$(p.membershipId)).data;
+      return m.get('status', '') == 'active' && m.get('userId', '') == request.auth.uid
+        && m.get('organizationId', '') == organizationId && m.get('tenantId', '') == p.tenantId
+        && m.get('role', '') == p.role && m.get('accessLevel', '') == p.accessLevel
+        && m.get('accessScope', '') == 'own';
     }
-    function isLegacyAdmin() {
-      return hasLegacyAccess() && userProfile().get("role", "") == "admin";
+    function assignedAdmin(organizationId) {
+      let p = userProfile();
+      return p.get('role', '') == 'admin' && p.get('organizationId', '') == organizationId
+        && p.get('tenantId', '') != '' && p.get('accessScope', '') == 'own'
+        && p.get('accessLevel', '') in ['contributor', 'viewer']
+        && p.get('membershipId', '') is string && p.get('membershipId', '') != ''
+        && validMembership(p, organizationId);
     }
-    function isLegacyAttendanceOfficer() {
-      return hasLegacyAccess() && userProfile().get("role", "") == "attendance";
+    function activeOrganization(organizationId) {
+      let o = get(/databases/$(database)/documents/organizations/$(organizationId)).data;
+      return o.get('status', '') == 'active' && o.get('tenantId', '') == userProfile().tenantId
+        && o.get('type', '') in ['parish', 'church', 'branch']
+        && get(/databases/$(database)/documents/tenants/$(o.tenantId)).data.get('status', '') == 'active';
     }
-    function canManageAttendance() {
-      return isLegacyAdmin() || isLegacyAttendanceOfficer();
+    function canReadWorkspace(organizationId) {
+      return hasActiveAccess() && assignedAdmin(organizationId) && activeOrganization(organizationId);
     }
-
-    // Bootstrap only the assigned organisation's metadata. The profile's
-    // assignment is server-managed; users cannot change these fields.
-    // Operational records remain denied until membership-based rules exist.
-    function canReadAssignedOrganization(organizationId) {
-      return hasActiveAccess()
-        && userProfile().get("legacyAccess", false) == false
-        && userProfile().get("role", "") in ["admin", "data_entry", "attendance"]
-        && userProfile().get("accessLevel", "") in ["contributor", "viewer"]
-        && userProfile().get("organizationId", "") == organizationId
-        && userProfile().get("tenantId", "") != ""
-        && resource.data.get("tenantId", "") == userProfile().get("tenantId", "")
-        && resource.data.get("status", "") == "active"
-        && get(/databases/$(database)/documents/tenants/$(resource.data.tenantId)).data.get("status", "") == "active";
+    function canContribute(organizationId) {
+      return canReadWorkspace(organizationId) && userProfile().accessLevel == 'contributor';
     }
-
+    function operationalCollection(name) {
+      return name in ['wallets', 'incomes', 'expenses', 'unified_ledger', 'budget-items',
+        'service-records', 'serviceRecords', 'account_categories', 'account_items',
+        'account_configuration', 'outstanding_obligations', 'obligation_payments',
+        'members', 'attendanceRecords', 'youth-members', 'youth-rosters'];
+    }
+    // Authorisation comes from the document path and server-managed profile,
+    // never from identity or permission fields supplied in an operational record.
+    function protectedFields() {
+      return ['uid', 'userId', 'organizationId', 'tenantId', 'role', 'accessLevel',
+        'accessScope', 'access', 'legacyAccess', 'membershipId', 'parentId', 'ancestorIds',
+        'ownerId', 'createdBy', 'updatedBy', 'permissions', 'claims', 'metadata'];
+    }
     match /users/{userId} {
       allow read: if isOwnProfile(userId) || isPlatformOwner();
-      // Preserve temporary compatibility with existing registration.
       allow create: if isOwnProfile(userId)
-        && request.resource.data.keys().hasAll(["email", "role", "access", "createdAt"])
-        && request.resource.data.keys().hasOnly(["email", "role", "access", "createdAt"])
+        && request.resource.data.keys().hasAll(['email', 'role', 'access', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['email', 'role', 'access', 'createdAt'])
         && request.resource.data.email == request.auth.token.email
-        && request.resource.data.role == "member"
-        && request.resource.data.access == false;
+        && request.resource.data.role == 'member' && request.resource.data.access == false;
       allow update: if isOwnProfile(userId)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          "displayName", "photoURL", "lastLogin", "updatedAt"
-        ]);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoURL', 'lastLogin', 'updatedAt']);
       allow delete: if false;
     }
     match /tenants/{tenantId} {
@@ -84,43 +73,29 @@ service cloud.firestore {
       allow write: if false;
     }
     match /organizations/{organizationId} {
-      allow get: if isPlatformOwner() || canReadAssignedOrganization(organizationId);
+      allow get: if isPlatformOwner() || canReadWorkspace(organizationId);
       allow list: if isPlatformOwner();
       allow write: if false;
-      // No subcollection access is granted by this document rule.
+      match /{collectionName}/{documentId} {
+        allow read: if canReadWorkspace(organizationId)
+          && (operationalCollection(collectionName) || collectionName == 'audit_logs');
+        allow create: if canContribute(organizationId) && operationalCollection(collectionName)
+          && !request.resource.data.keys().hasAny(protectedFields());
+        allow update: if canContribute(organizationId) && operationalCollection(collectionName)
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(protectedFields());
+        allow delete: if canContribute(organizationId) && operationalCollection(collectionName);
+      }
     }
     match /memberships/{membershipId} {
-      allow read: if isPlatformOwner()
-        || (isAuthenticated() && resource.data.userId == request.auth.uid);
+      allow read: if isPlatformOwner() || (isAuthenticated() && resource.data.userId == request.auth.uid);
       allow write: if false;
     }
-    match /invitations/{invitationId} {
-      allow read, write: if false;
-    }
+    match /invitations/{invitationId} { allow read, write: if false; }
     match /organization_settings/{settingId} {
       allow read: if isPlatformOwner();
       allow write: if false;
     }
-    match /members/{memberId} {
-      allow read: if canManageAttendance();
-      allow create, update, delete: if isLegacyAdmin();
-    }
-    match /attendanceRecords/{recordId} {
-      allow read, create, update: if canManageAttendance();
-      allow delete: if isLegacyAdmin();
-    }
-    match /{collectionName}/{documentId} {
-      allow read, write: if isLegacyAdmin()
-        && collectionName in [
-          "wallets", "incomes", "expenses", "unified_ledger", "budget-items",
-          "service-records", "serviceRecords", "account_categories", "account_items",
-          "account_configuration", "outstanding_obligations", "obligation_payments",
-          "youth-members", "youth-rosters"
-        ];
-    }
-    // All new operational paths stay closed in this batch.
-    match /{document=**} {
-      allow read, write: if false;
-    }
+    // Root operational collections and unrecognised paths remain closed.
+    match /{document=**} { allow read, write: if false; }
   }
 }

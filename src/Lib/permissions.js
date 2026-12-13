@@ -20,6 +20,7 @@ export const PERMISSIONS = Object.freeze({
   FINANCE_READ: "finance.read",
   FINANCE_CREATE: "finance.create",
   FINANCE_EDIT: "finance.edit",
+  FINANCE_DELETE: "finance.delete",
   OWN_SUBMISSIONS_READ: "submissions.own.read",
   ACCOUNTS_READ: "accounts.read",
   ACCOUNTS_MANAGE: "accounts.manage",
@@ -28,9 +29,11 @@ export const PERMISSIONS = Object.freeze({
   MEMBERS_READ: "members.read",
   MEMBERS_CREATE: "members.create",
   MEMBERS_EDIT: "members.edit",
+  MEMBERS_DELETE: "members.delete",
   ATTENDANCE_READ: "attendance.read",
   ATTENDANCE_CREATE: "attendance.create",
   ATTENDANCE_EDIT: "attendance.edit",
+  ATTENDANCE_DELETE: "attendance.delete",
   STATISTICS_READ: "statistics.read",
   MONITORING_READ: "monitoring.read",
 });
@@ -45,7 +48,7 @@ const readPermissions = {
   [ROLES.ATTENDANCE]: attendanceRead,
 };
 const writePermissions = {
-  [ROLES.ADMIN]: [P.FINANCE_CREATE, P.FINANCE_EDIT, P.ACCOUNTS_MANAGE, P.BUDGET_MANAGE, P.OBLIGATIONS_MANAGE, ...attendanceWrite],
+  [ROLES.ADMIN]: [P.FINANCE_CREATE, P.FINANCE_EDIT, P.FINANCE_DELETE, P.MEMBERS_DELETE, P.ATTENDANCE_DELETE, P.ACCOUNTS_MANAGE, P.BUDGET_MANAGE, P.OBLIGATIONS_MANAGE, ...attendanceWrite],
   [ROLES.DATA_ENTRY]: [P.FINANCE_CREATE, P.ACCOUNTS_READ],
   [ROLES.ATTENDANCE]: attendanceWrite,
 };

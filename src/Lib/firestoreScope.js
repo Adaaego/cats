@@ -1,7 +1,7 @@
 import { collection, doc } from "firebase/firestore";
 import { db } from "../firebase/firebase.js";
 
-// Keep collection names explicit so a typo cannot silently create a new
+// Keep collection names explicit so a typo cannot silently create an unintended
 // collection or accidentally fall back to the old single-parish database.
 export const WORKSPACE_COLLECTIONS = Object.freeze([
   "wallets",
@@ -17,6 +17,11 @@ export const WORKSPACE_COLLECTIONS = Object.freeze([
   "obligation_payments",
   "members",
   "attendanceRecords",
+  "youth-members",
+  "youth-rosters",
+  // Both service record names are used by existing modules. Keep them
+  // separate until the service review establishes their intended schema.
+  "serviceRecords",
   "audit_logs",
 ]);
 

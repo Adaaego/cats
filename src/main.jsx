@@ -10,6 +10,7 @@ import AccessPendingPage from "./pages/AccessPendingPage.jsx";
 import AttendancePage from "./pages/AttendancePage.jsx";
 import PlatformDashboard from "./pages/PlatformDashboard.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
+import { OrganizationProvider } from "./firebase/organizationContext.jsx";
 import { AuthProvider } from "./firebase/authContext.jsx";
 import { ROLES } from "./Lib/accessConfig";
 
@@ -53,7 +54,9 @@ const router = createBrowserRouter([
 createRoot(document.getElementById("root")).render(
   <StrictMode>
     <AuthProvider>
-      <RouterProvider router={router} />
+      <OrganizationProvider>
+        <RouterProvider router={router} />
+      </OrganizationProvider>
     </AuthProvider>
   </StrictMode>
 );

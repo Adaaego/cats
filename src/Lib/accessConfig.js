@@ -81,7 +81,7 @@ export const ACCESS_LEVEL_LABELS = Object.freeze({
 
 export const ACCESS_LEVEL_DESCRIPTIONS = Object.freeze({
   [ACCESS_LEVELS.CONTRIBUTOR]:
-    "View, create and update records permitted by the assigned role.",
+    "View, create, update and delete records permitted by the assigned role.",
 
   [ACCESS_LEVELS.VIEWER]:
     "View records permitted by the assigned role without making changes.",
