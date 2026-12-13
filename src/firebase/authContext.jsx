@@ -14,29 +14,99 @@ export function AuthProvider({ children }) {
   const [state, setState] = useState({ authUser: null, userProfile: null, isLoading: true, authError: null, verified: false });
   useEffect(() => {
     let version = 0;
+    let session = 0;
+    let uid = null;
     let stopProfile;
+    let profile = null;
+    let profileReady = false;
+    let verified = false;
+    let tokenReady = false;
+    let currentUser = null;
+    let disposed = false;
+
+    // Keep one profile listener per signed-in user. A routine token refresh
+    // should not tear down the dashboard and all of its live subscriptions.
+    function clearProfile() {
+      session++;
+      const unsubscribe = stopProfile;
+      stopProfile = undefined;
+      profile = null;
+      profileReady = false;
+      unsubscribe?.();
+    }
+
+    function publish() {
+      if (disposed || !tokenReady || !profileReady) return;
+      setState({ authUser: currentUser, userProfile: profile,
+        isLoading: false, authError: null, verified });
+    }
+
+    function fail(authError) {
+      clearProfile();
+      tokenReady = false;
+      verified = false;
+      setState({ authUser: currentUser, userProfile: null,
+        isLoading: false, authError, verified: false });
+    }
+
     const stop = onIdTokenChanged(auth, async (user) => {
+      if (disposed) return;
       const v = ++version;
-      stopProfile?.();
-      setState({ authUser: user, userProfile: null, isLoading: !!user, authError: null, verified: false });
+      const nextUid = user?.uid ?? null;
+      const changed = nextUid !== uid;
+      currentUser = user;
+      if (changed || !user) {
+        clearProfile();
+        uid = nextUid;
+        verified = false;
+        tokenReady = false;
+        // Never carry a previous account's profile into a new session.
+        setState({ authUser: user, userProfile: null,
+          isLoading: !!user, authError: null, verified: false });
+      }
       if (!user) return;
       try {
         const token = await getIdTokenResult(user);
-        if (v !== version) return;
-        const verified = token.claims.email_verified === true && user.emailVerified === true;
-        stopProfile = onSnapshot(doc(db, "users", user.uid), (snapshot) => {
-          if (v === version) setState({ authUser: user, userProfile: snapshot.data() ?? null, isLoading: false, authError: null, verified });
-        }, (authError) => {
-          if (v === version) setState({ authUser: user, userProfile: null, isLoading: false, authError, verified: false });
-        });
-      } catch (authError) {
-        if (v === version) setState({ authUser: user, userProfile: null, isLoading: false, authError, verified: false });
+        if (disposed || v !== version) return;
+        verified = token.claims.email_verified === true && user.emailVerified === true;
+        tokenReady = true;
+        if (!verified) {
+          clearProfile();
+          setState({ authUser: user, userProfile: null,
+            isLoading: false, authError: null, verified: false });
+          return;
+        }
+        if (stopProfile) {
+          publish();
+          return;
+        }
+        const activeSession = session;
+        stopProfile = onSnapshot(doc(db, "users", user.uid),
+          { includeMetadataChanges: true }, (snapshot) => {
+            if (disposed || activeSession !== session) return;
+            // Wait for server confirmation before granting a new session access.
+            if (snapshot.metadata.fromCache) return;
+            profile = snapshot.data() ?? null;
+            profileReady = true;
+            publish();
+          }, (error) => {
+            if (!disposed && activeSession === session) fail(error);
+          });
+      } catch (error) {
+        if (!disposed && v === version) fail(error);
       }
-    }, (authError) => {
-      version++; stopProfile?.();
-      setState({ authUser: null, userProfile: null, isLoading: false, authError, verified: false });
+    }, (error) => {
+      if (disposed) return;
+      version++;
+      currentUser = null;
+      uid = null;
+      fail(error);
     });
-    return () => { version++; stop(); stopProfile?.(); };
+    return () => {
+      disposed = true;
+      version++;
+      try { stop(); } finally { clearProfile(); }
+    };
   }, []);
   const { authUser, userProfile, isLoading, authError, verified } = state;
   if (!isLoading) initialized.current = true;
