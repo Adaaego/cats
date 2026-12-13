@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
+
+import {
+  AnimatePresence,
+  motion,
+  useReducedMotion,
+} from "motion/react";
 
 import Sidebar from "../components/Sidebar";
 import AttendanceTab from "../components/AttendanceTab";
@@ -13,256 +19,141 @@ import YouthChurchTab from "../components/YouthChurchTab";
 import ChartOfAccountsTab from "../components/ChartOfAccountsTab";
 import OutstandingObligationsTab from "../components/OutstandingObligationsTab";
 
+// Keep all supported dashboard sections in one place.
+// Their order determines the direction of the page transition.
+
+const DASHBOARD_TABS = {
+  entries: NewEntriesTab,
+  records: RecordsTab,
+  balances: BalancesTab,
+  "income-expense": IncomeAndExpenseTab,
+  "budget-management": BudgetManagementTab,
+  "monthly-reports": MonthlyReportsTab,
+  "chart-of-accounts": ChartOfAccountsTab,
+  "outstanding-obligations": OutstandingObligationsTab,
+  members: MembersTab,
+  attendance: AttendanceTab,
+  "youth-church": YouthChurchTab,
+};
+
+const TAB_ORDER = Object.keys(DASHBOARD_TABS);
+
+// Motion manages the exit and entry lifecycle, removing the need
+// for manual timers that could overlap during rapid navigation.
+
+const panelVariants = {
+  initial: ({ direction, reduceMotion }) => ({
+    opacity: 0,
+    x: reduceMotion ? 0 : direction * 12,
+  }),
+
+  animate: {
+    opacity: 1,
+    x: 0,
+  },
+
+  exit: ({ direction, reduceMotion }) => ({
+    opacity: 0,
+    x: reduceMotion ? 0 : direction * -12,
+  }),
+};
+
 export default function Dashboard() {
-  /*
-   * `activeTab` represents the tab the user has selected.
-   * `displayTab` represents the tab currently rendered on screen.
-   *
-   * Keeping these separate allows the current tab to animate out
-   * before the next tab is displayed.
-   */
-  const [activeTab, setActiveTab] = useState("entries");
-  const [displayTab, setDisplayTab] = useState("entries");
+  const [navigation, setNavigation] = useState({
+    activeTab: "entries",
+    direction: 1,
+  });
 
-  /*
-   * Controls the animation state used when switching between
-   * dashboard sections.
-   */
-  const [transitionState, setTransitionState] = useState("idle");
+  const reduceMotion = useReducedMotion();
 
-  /*
-   * Stores transition timer references so they can be cleared if
-   * the dashboard unmounts before an animation has completed.
-   */
-  const timers = useRef([]);
+  // Track the last section that actually entered the screen.
+  // This keeps transition direction consistent when users select
+  // several tabs before the current exit animation finishes.
 
-  /*
-   * Defines the visual order of the sidebar tabs.
-   *
-   * This order is also used to determine whether a tab transition
-   * should move forward or backward.
-   */
-  const tabOrder = useMemo(
-    () => [
-      "entries",
-      "balances",
-      "records",
-      "budget-management",
-      "income-expense",
-      "monthly-reports",
-      "members",
-      "attendance",
-      "youth-church",
-    ],
-    []
-  );
+  const displayedTab = useRef("entries");
 
-  /*
-   * Determines the direction of the tab transition based on the
-   * position of the selected tab in the sidebar.
-   */
-  const direction = useMemo(() => {
-    const currentIndex = tabOrder.indexOf(displayTab);
-    const nextIndex = tabOrder.indexOf(activeTab);
+  const { activeTab, direction } = navigation;
 
-    return nextIndex >= currentIndex ? "forward" : "back";
-  }, [activeTab, displayTab, tabOrder]);
+  const ActiveTab = DASHBOARD_TABS[activeTab];
 
-  /*
-   * Clear any active timers when the dashboard unmounts.
-   * This prevents delayed state updates after the component is gone.
-   */
-  useEffect(() => {
-    return () => {
-      timers.current.forEach((timer) => clearTimeout(timer));
-      timers.current = [];
-    };
-  }, []);
-
-  /*
-   * Handles transitions between dashboard tabs.
-   *
-   * The current tab fades/slides out first. Once that animation
-   * completes, the new tab is rendered and animated into view.
-   */
-  useEffect(() => {
-    if (activeTab === displayTab) return;
-
-    setTransitionState("exiting");
-
-    const exitTimer = setTimeout(() => {
-      setDisplayTab(activeTab);
-      setTransitionState("pre-enter");
-
-      /*
-       * Allow the browser to render the pre-enter position before
-       * starting the incoming animation.
-       */
-      requestAnimationFrame(() => {
-        setTransitionState("entering");
-      });
-
-      const enterTimer = setTimeout(() => {
-        setTransitionState("idle");
-      }, 220);
-
-      timers.current.push(enterTimer);
-    }, 180);
-
-    timers.current.push(exitTimer);
-  }, [activeTab, displayTab]);
-
-  /*
-   * Renders the component associated with the currently displayed tab.
-   *
-   * The sidebar only changes `activeTab`; the transition logic above
-   * determines when `displayTab` is updated.
-   */
-  const renderContent = () => {
-    switch (displayTab) {
-      case "entries":
-        return <NewEntriesTab />;
-
-      case "balances":
-        return <BalancesTab />;
-
-      case "records":
-        return <RecordsTab />;
-
-      case "income-expense":
-        return <IncomeAndExpenseTab />;
-
-      case "monthly-reports":
-        return <MonthlyReportsTab />;
-
-      case "chart-of-accounts":
-        return <ChartOfAccountsTab />;
-
-      case "outstanding-obligations":
-        return <OutstandingObligationsTab />;
-
-      case "members":
-        return <MembersTab />;
-
-      case "attendance":
-        return <AttendanceTab />;
-
-      case "budget-management":
-        return <BudgetManagementTab />;
-
-      case "youth-church":
-        return <YouthChurchTab />;
-
-      default:
-        return <NewEntriesTab />;
-    }
+  const transitionContext = {
+    direction,
+    reduceMotion: Boolean(reduceMotion),
   };
 
-  /*
-   * Builds the classes used for the current tab transition state.
-   */
-  const panelClass = [
-    "tab-panel",
-    transitionState === "idle" ? "tab-idle" : "",
-    transitionState === "exiting" ? `tab-exit tab-${direction}` : "",
-    transitionState === "pre-enter"
-      ? `tab-pre-enter tab-${direction}`
-      : "",
-    transitionState === "entering" ? "tab-enter" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  // Ignore unsupported tab identifiers and repeated selections.
+  // Selecting the current tab should not remount its component
+  // or unnecessarily restart its Firestore subscriptions.
+
+  const handleTabChange = (nextTab) => {
+    if (!Object.hasOwn(DASHBOARD_TABS, nextTab)) return;
+
+    const currentIndex = TAB_ORDER.indexOf(displayedTab.current);
+    const nextIndex = TAB_ORDER.indexOf(nextTab);
+
+    setNavigation((previous) => {
+      if (previous.activeTab === nextTab) {
+        return previous;
+      }
+
+      return {
+        activeTab: nextTab,
+        direction: nextIndex >= currentIndex ? 1 : -1,
+      };
+    });
+  };
 
   return (
-    <>
-      <style>{`
-        /*
-         * Dashboard-level transition used when moving between
-         * sidebar sections.
-         */
-        .tab-panel {
-          will-change: transform, opacity;
+    <div className="flex h-screen bg-[#F6F6F6]">
+      {/* Dashboard navigation */}
 
-          transition:
-            opacity 180ms ease,
-            transform 180ms cubic-bezier(.22, .61, .36, 1);
-        }
+      <Sidebar
+        activeTab={activeTab}
+        onTabChange={handleTabChange}
+      />
 
-        .tab-idle {
-          opacity: 1;
-          transform: translate3d(0, 0, 0);
-        }
+      {/* Main dashboard content */}
 
-        .tab-exit {
-          opacity: 0;
-        }
+      <main className="flex-1 min-w-0 overflow-auto bg-[#F6F6F6]">
+        {/* Allow space for the fixed mobile navigation header. */}
 
-        .tab-exit.tab-forward {
-          transform: translate3d(-12px, 0, 0);
-        }
-
-        .tab-exit.tab-back {
-          transform: translate3d(12px, 0, 0);
-        }
-
-        .tab-pre-enter {
-          opacity: 0;
-        }
-
-        .tab-pre-enter.tab-forward {
-          transform: translate3d(12px, 0, 0);
-        }
-
-        .tab-pre-enter.tab-back {
-          transform: translate3d(-12px, 0, 0);
-        }
-
-        .tab-enter {
-          opacity: 1;
-          transform: translate3d(0, 0, 0);
-        }
-
-        /*
-         * Respect the user's operating-system accessibility preference
-         * by removing transitions when reduced motion is enabled.
-         */
-        @media (prefers-reduced-motion: reduce) {
-          .tab-panel {
-            transition: none !important;
-          }
-        }
-      `}</style>
-
-      {/*
-       * Dashboard shell
-       *
-       * Sidebar:
-       *   White background is handled inside the Sidebar component.
-       *
-       * Main content:
-       *   #F6F6F6 provides a soft neutral background that is warmer
-       *   and less harsh than pure white while still keeping the
-       *   dashboard clean and minimal.
-       */}
-      <div className="flex h-screen bg-[#F6F6F6]">
-        <Sidebar
-          activeTab={activeTab}
-          onTabChange={setActiveTab}
-        />
-
-        <main className="flex-1 min-w-0 overflow-auto bg-[#F6F6F6]">
+        <div className="pt-14 px-4 pb-6 sm:px-5 lg:p-8">
           {/*
-           * Mobile needs top spacing for the fixed mobile header.
-           * Desktop does not need it because the sidebar sits beside
-           * the content rather than above it.
+           * Wait for the outgoing section to finish animating
+           * before mounting the next section.
+           *
+           * This allows the outgoing component to clean up its
+           * subscriptions before the incoming component starts
+           * its own real-time listeners.
            */}
-          <div className="pt-14 px-4 pb-6 sm:px-5 lg:p-8">
-            <div className={panelClass}>
-              {renderContent()}
-            </div>
-          </div>
-        </main>
-      </div>
-    </>
+
+          <AnimatePresence
+            mode="wait"
+            initial={false}
+            custom={transitionContext}
+          >
+            <motion.div
+              key={activeTab}
+              custom={transitionContext}
+              variants={panelVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              transition={{
+                duration: reduceMotion ? 0 : 0.18,
+                ease: [0.22, 0.61, 0.36, 1],
+              }}
+              onAnimationStart={(definition) => {
+                if (definition === "animate") {
+                  displayedTab.current = activeTab;
+                }
+              }}
+            >
+              <ActiveTab />
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </main>
+    </div>
   );
 }
