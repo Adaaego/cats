@@ -1,3 +1,4 @@
+import { disposeSubscriptions } from "../Lib/disposeSubscriptions";
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -142,9 +143,8 @@ const IncomeAndExpenseTab = () => {
     );
 
     return () => {
-      unsubscribeServices();
-      unsubscribeIncomes();
-      unsubscribeExpenses();
+      // Attempt every cleanup even if one Firestore listener fails to detach.
+      disposeSubscriptions(unsubscribeServices, unsubscribeIncomes, unsubscribeExpenses);
     };
   }, []);
 

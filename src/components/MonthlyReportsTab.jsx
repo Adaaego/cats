@@ -1,3 +1,4 @@
+import { disposeSubscriptions } from "../Lib/disposeSubscriptions";
 import { useEffect, useMemo, useState } from "react";
 import { Printer } from "lucide-react";
 import { collection, onSnapshot } from "firebase/firestore";
@@ -86,9 +87,8 @@ const MonthlyReportsTab = () => {
     );
 
     return () => {
-      unsubscribeServices();
-      unsubscribeIncomes();
-      unsubscribeExpenses();
+      // Attempt every cleanup even if one Firestore listener fails to detach.
+      disposeSubscriptions(unsubscribeServices, unsubscribeIncomes, unsubscribeExpenses);
     };
   }, []);
 

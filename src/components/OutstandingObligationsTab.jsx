@@ -1,3 +1,4 @@
+import { disposeSubscriptions } from "../Lib/disposeSubscriptions";
 import { useEffect, useMemo, useState } from "react";
 import { Plus, ClipboardList } from "lucide-react";
 
@@ -95,8 +96,8 @@ export default function OutstandingObligationsTab() {
     );
 
     return () => {
-      unsubscribeObligations();
-      unsubscribePayments();
+      // Attempt every cleanup even if one Firestore listener fails to detach.
+      disposeSubscriptions(unsubscribeObligations, unsubscribePayments);
     };
   }, []);
 
