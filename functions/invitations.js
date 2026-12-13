@@ -939,8 +939,16 @@ const acceptInvitation = onCall(async (request) => {
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     };
+    // Store the membership reference alongside the organisation assignment.
+    // If workspace authorization fails, verify that this ID points to the
+    // membership document for the same user, tenant and organisation.
     transaction.create(userRef, {
-      ...common, email, displayName, access: true, legacyAccess: false,
+      ...common,
+      membershipId,
+      email,
+      displayName,
+      access: true,
+      legacyAccess: false,
     });
     transaction.create(membershipRef, {...common, userId: auth.uid});
     transaction.update(snapshot.ref, {
