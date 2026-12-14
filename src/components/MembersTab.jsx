@@ -14,7 +14,51 @@ import {
 } from "lucide-react";
 
 import { members as memberService } from "../Lib/memberService";
+import { birthdayMonths, formatBirthday } from "../Lib/birthday";
 import { exportMembersToCSV } from "../Lib/csvExports";
+
+// Separate selectors allow a birthday to be recorded without a birth year.
+function BirthdayPicker({ value, onChange, disabled }) {
+  const [day, month, year = ""] = value ? value.split("-") : ["", "", ""];
+  const currentYear = new Date().getFullYear();
+  const maxDay = month ? new Date(Number(year) || 2000, Number(month), 0).getDate() : 31;
+  const years = Array.from({ length: currentYear - 1899 }, (_, i) => currentYear - i);
+  if (year && !years.includes(Number(year))) years.push(Number(year));
+  const change = (nextDay, nextMonth, nextYear) => {
+    const limit = nextMonth ? new Date(Number(nextYear) || 2000, Number(nextMonth), 0).getDate() : 31;
+    // Clear an incompatible day rather than silently changing the birthday.
+    if (Number(nextDay) > limit) nextDay = "";
+    onChange(nextMonth ? `${nextDay}-${nextMonth}${nextYear ? `-${nextYear}` : ""}` : "");
+  };
+  const style = "w-full min-w-0 rounded-lg border border-input bg-background p-2 text-sm";
+  return (
+    <fieldset disabled={disabled} className="min-w-0">
+      <legend className="block text-sm font-medium mb-2">Birthdate (optional)</legend>
+      <div className="grid grid-cols-[1.4fr_0.8fr_1fr] gap-2">
+        <label className="min-w-0 text-xs">Month
+          <select className={style} value={month} onChange={e => change(day, e.target.value, year)}>
+            <option value="">Month</option>
+            {birthdayMonths.map((name, i) => <option key={name} value={String(i + 1).padStart(2, "0")}>{name}</option>)}
+          </select>
+        </label>
+        <label className="min-w-0 text-xs">Day
+          <select className={style} value={day} disabled={!month} required={!!month} onChange={e => change(e.target.value, month, year)}>
+            <option value="">Day</option>
+            {Array.from({ length: maxDay }, (_, i) => <option key={i} value={String(i + 1).padStart(2, "0")}>{i + 1}</option>)}
+          </select>
+        </label>
+        <label className="min-w-0 text-xs">Year (optional)
+          <select className={style} value={year} disabled={!month} onChange={e => change(day, month, e.target.value)}>
+            <option value="">Unknown</option>
+            {years.map(y => <option key={y} value={String(y)}>{y}</option>)}
+          </select>
+        </label>
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">Leave the year blank if unknown.</p>
+      {month && <button type="button" className="mt-1 text-xs text-primary" onClick={() => onChange("")}>Clear birthdate</button>}
+    </fieldset>
+  );
+}
 
 export default function MembersTab() {
   // The dashboard remounts when the authenticated workspace changes.
@@ -347,7 +391,11 @@ export default function MembersTab() {
                 />
               </div>
 
-              <div><label htmlFor="member-birthday" className="block text-sm mb-2">Birthday (optional)</label><input id="member-birthday" className="w-full rounded-lg border border-input bg-background p-3" placeholder="DD-MM or DD-MM-YYYY" value={formData.birthday} onChange={e => setFormData(p => ({...p, birthday:e.target.value}))} /></div>
+              <BirthdayPicker
+                value={formData.birthday}
+                disabled={isSubmitting}
+                onChange={birthday => setFormData(p => ({ ...p, birthday }))}
+              />
               <div>
                 <label className="block text-[14px] font-medium text-foreground mb-2" htmlFor="member-status">
                   Status
@@ -517,7 +565,7 @@ export default function MembersTab() {
                     {member.phoneNumber}
                   </td>
 
-                  <td className="px-6 py-4 text-center text-sm text-muted-foreground">{member.birthday || "—"}</td>
+                  <td className="px-6 py-4 text-center text-sm text-muted-foreground">{formatBirthday(member.birthday) || "—"}</td>
                   <td className="px-6 py-4 text-center">
                     {/*
                      * Green is retained only for active status because it
@@ -671,7 +719,7 @@ export default function MembersTab() {
                       <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-primary">
                         {String(member.fullName || "").trim().split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase() || "?"}
                       </span>
-                      <span>{member.fullName}<span className="block text-xs text-muted-foreground">{member.birthday ? `Birthdate: ${member.birthday}` : ""}</span></span>
+                      <span>{member.fullName}<span className="block text-xs text-muted-foreground">{member.birthday ? `Birthdate: ${formatBirthday(member.birthday)}` : ""}</span></span>
                     </span>
                   </p>
 

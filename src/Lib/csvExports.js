@@ -1,3 +1,5 @@
+import { formatBirthday } from "./birthday";
+
 export function downloadCSV(data, filename) {
   const blob = new Blob([data], { type: "text/csv;charset=utf-8;" });
   const link = document.createElement("a");
@@ -79,11 +81,12 @@ export function exportMembersToCSV(members, filename = "church-members.csv") {
     return;
   }
 
-  const headers = ["Full Name", "Phone Number", "Status"];
+  const headers = ["Full Name", "Phone Number", "Birthdate", "Status"];
 
   const rows = members.map((member) => [
     member.fullName || "",
     member.phoneNumber || "",
+    formatBirthday(member.birthday),
     member.status || "active",
   ]);
 
