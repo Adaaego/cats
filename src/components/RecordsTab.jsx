@@ -1,3 +1,4 @@
+import { useOrganization } from "../firebase/organizationContext";
 import { useEffect, useMemo, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 
@@ -48,6 +49,8 @@ const getQuarter = (monthIndex) =>
   Math.floor(monthIndex / 3) + 1;
 
 export default function RecordsTab() {
+  // The dashboard remounts when the authenticated workspace changes.
+  const workspace = useOrganization();
   const reduceMotion = useReducedMotion();
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -83,7 +86,7 @@ export default function RecordsTab() {
    * updates automatically when new service records are created.
    */
   useEffect(() => {
-    const unsubscribe = subscribeToServiceRecords(
+    const unsubscribe = subscribeToServiceRecords(workspace, 
       (data) => {
         setRecords(data);
         setLoading(false);

@@ -1,3 +1,4 @@
+import { useOrganization } from "../firebase/organizationContext";
 import { useState } from "react";
 
 import {
@@ -106,6 +107,8 @@ const panelVariants = {
 };
 
 export default function NewEntriesTab() {
+  // The dashboard remounts when the authenticated workspace changes.
+  const workspace = useOrganization();
   const reduceMotion = useReducedMotion();
 
   const [view, setView] = useState("menu");
@@ -131,6 +134,8 @@ export default function NewEntriesTab() {
     direction,
     reduceMotion,
   };
+
+  if (!workspace.can("finance.create")) return <p>Read-only workspace.</p>;
 
   return (
     <div className="w-full min-w-0">

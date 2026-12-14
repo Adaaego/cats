@@ -1,16 +1,15 @@
+import { createWorkspaceScope } from "../Lib/firestoreScope";
+import { useOrganization } from "../firebase/organizationContext";
 import { disposeSubscriptions } from "../Lib/disposeSubscriptions";
 import { useEffect, useMemo, useState } from "react";
 
 import {
-  collection,
-  doc,
   getDoc,
   onSnapshot,
   serverTimestamp,
   setDoc,
 } from "firebase/firestore";
 
-import { db } from "../firebase/firebase";
 import {
   subscribeToObligations,
   outstanding,
@@ -155,6 +154,8 @@ const CreateWalletForm = ({
   onSuccess,
   onCancel,
 }) => {
+  const workspace = useOrganization();
+  const scope = createWorkspaceScope(workspace);
   const [walletName, setWalletName] = useState("");
   const [walletValue, setWalletValue] = useState("");
   const [error, setError] = useState("");
@@ -163,7 +164,7 @@ const CreateWalletForm = ({
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (isSaving) return;
+    if (isSaving || !workspace.can("finance.create")) return;
 
     const trimmedName = walletName.trim();
     const parsedValue = Number(walletValue);
@@ -193,7 +194,7 @@ const CreateWalletForm = ({
       setIsSaving(true);
       setError("");
 
-      const walletRef = doc(db, "wallets", walletId);
+      const walletRef = scope.doc("wallets", walletId);
       const existingWallet = await getDoc(walletRef);
 
       /*
@@ -402,6 +403,9 @@ const CreateWalletForm = ({
 };
 
 const BalancesTab = () => {
+  // The dashboard remounts when the authenticated workspace changes.
+  const workspace = useOrganization();
+  const scope = createWorkspaceScope(workspace);
   const [walletList, setWalletList] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [obligations, setObligations] = useState([]);
@@ -430,7 +434,7 @@ const BalancesTab = () => {
    */
   useEffect(() => {
     const unsubscribeWallets = onSnapshot(
-      collection(db, "wallets"),
+      scope.collection("wallets"),
       (snapshot) => {
         const walletData = snapshot.docs
           .map((docSnap) =>
@@ -459,7 +463,7 @@ const BalancesTab = () => {
     );
 
     const unsubscribeLedger = onSnapshot(
-      collection(db, "unified_ledger"),
+      scope.collection("unified_ledger"),
       (snapshot) => {
         const ledgerData = snapshot.docs
           .map((docSnap) =>
@@ -499,7 +503,7 @@ const BalancesTab = () => {
       }
     );
 
-    const unsubscribeObligations = subscribeToObligations(
+    const unsubscribeObligations = subscribeToObligations(workspace, 
       (records) => {
         setObligations(records);
         setObligationError("");
@@ -686,6 +690,7 @@ const BalancesTab = () => {
           </div>
 
           <button
+            disabled={!workspace.can("finance.create")}
             onClick={() =>
               setShowCreateWallet(
                 (previous) => !previous
@@ -730,7 +735,7 @@ const BalancesTab = () => {
 
         <div className="mb-5">
           <CreateWalletForm
-            showForm={showCreateWallet}
+            showForm={showCreateWallet && workspace.can("finance.create")}
             onSuccess={() =>
               setShowCreateWallet(false)
             }

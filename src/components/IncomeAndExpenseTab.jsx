@@ -1,3 +1,5 @@
+import { createWorkspaceScope } from "../Lib/firestoreScope";
+import { useOrganization } from "../firebase/organizationContext";
 import { disposeSubscriptions } from "../Lib/disposeSubscriptions";
 import { useEffect, useMemo, useState } from "react";
 
@@ -12,8 +14,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 
-import { collection, onSnapshot } from "firebase/firestore";
-import { db } from "../firebase/firebase";
+import { onSnapshot } from "firebase/firestore";
 import { subscribeToServiceRecords } from "../Lib/serviceRecords";
 
 const ITEMS_PER_PAGE = 20;
@@ -40,6 +41,9 @@ const MONTH_NAMES = [
 ];
 
 const IncomeAndExpenseTab = () => {
+  // The dashboard remounts when the authenticated workspace changes.
+  const workspace = useOrganization();
+  const scope = createWorkspaceScope(workspace);
   const [serviceRecords, setServiceRecords] = useState([]);
   const [incomes, setIncomes] = useState([]);
   const [expenses, setExpenses] = useState([]);
@@ -85,7 +89,7 @@ const IncomeAndExpenseTab = () => {
    * separately, but this page combines them into one transaction history.
    */
   useEffect(() => {
-    const unsubscribeServices = subscribeToServiceRecords(
+    const unsubscribeServices = subscribeToServiceRecords(workspace, 
       (data) => {
         setServiceRecords(data);
         setServicesLoading(false);
@@ -101,7 +105,7 @@ const IncomeAndExpenseTab = () => {
     );
 
     const unsubscribeIncomes = onSnapshot(
-      collection(db, "incomes"),
+      scope.collection("incomes"),
       (snapshot) => {
         const data = snapshot.docs.map((doc) => ({
           id: doc.id,
@@ -122,7 +126,7 @@ const IncomeAndExpenseTab = () => {
     );
 
     const unsubscribeExpenses = onSnapshot(
-      collection(db, "expenses"),
+      scope.collection("expenses"),
       (snapshot) => {
         const data = snapshot.docs.map((doc) => ({
           id: doc.id,

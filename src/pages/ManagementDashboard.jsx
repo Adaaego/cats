@@ -1,3 +1,5 @@
+import { useOrganization } from "../firebase/organizationContext";
+import { useAuth } from "../firebase/authContext";
 import { useRef, useState } from "react";
 
 import {
@@ -59,8 +61,17 @@ const panelVariants = {
 };
 
 export default function Dashboard() {
+  const workspace = useOrganization();
+  const { authUser } = useAuth();
+  if (!workspace.authorized) return null;
+  // Remount all tab state and listeners when the account or permissions change.
+  const key = JSON.stringify([authUser?.uid, workspace.organizationId, workspace.tenantId, workspace.permissions]);
+  return <DashboardContent key={key} canCreate={workspace.can("finance.create")} />;
+}
+
+function DashboardContent({ canCreate }) {
   const [navigation, setNavigation] = useState({
-    activeTab: "entries",
+    activeTab: canCreate ? "entries" : "records",
     direction: 1,
   });
 
@@ -70,7 +81,7 @@ export default function Dashboard() {
   // This keeps transition direction consistent when users select
   // several tabs before the current exit animation finishes.
 
-  const displayedTab = useRef("entries");
+  const displayedTab = useRef(canCreate ? "entries" : "records");
 
   const { activeTab, direction } = navigation;
 
@@ -86,7 +97,7 @@ export default function Dashboard() {
   // or unnecessarily restart its Firestore subscriptions.
 
   const handleTabChange = (nextTab) => {
-    if (!Object.hasOwn(DASHBOARD_TABS, nextTab)) return;
+    if (!Object.hasOwn(DASHBOARD_TABS, nextTab) || (nextTab === "entries" && !canCreate)) return;
 
     const currentIndex = TAB_ORDER.indexOf(displayedTab.current);
     const nextIndex = TAB_ORDER.indexOf(nextTab);

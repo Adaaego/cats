@@ -1,3 +1,4 @@
+import { useOrganization } from "../firebase/organizationContext";
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -15,6 +16,8 @@ import { members as memberService } from "../Lib/memberService";
 import { exportMembersToCSV } from "../Lib/csvExports";
 
 export default function MembersTab() {
+  // The dashboard remounts when the authenticated workspace changes.
+  const workspace = useOrganization();
   /*
    * Member data is initially populated from the service cache so the
    * page can display previously loaded data immediately while the
@@ -44,7 +47,7 @@ export default function MembersTab() {
    * status changes are reflected without requiring a page refresh.
    */
   useEffect(() => {
-    const unsubscribe = memberService.subscribe(
+    const unsubscribe = memberService.subscribe(workspace, 
       (list) => {
         setMembers(list);
         setLoading(false);
@@ -70,6 +73,7 @@ export default function MembersTab() {
    */
   const handleAddMember = async (e) => {
     e.preventDefault();
+    if (!workspace.can("members.create")) return;
 
     if (
       !formData.fullName.trim() ||
@@ -81,7 +85,7 @@ export default function MembersTab() {
     setIsSubmitting(true);
 
     try {
-      await memberService.add(formData);
+      await memberService.add(workspace, formData);
 
       setFormData({
         fullName: "",
@@ -109,8 +113,9 @@ export default function MembersTab() {
     id,
     currentStatus
   ) => {
+    if (!workspace.can("members.edit")) return;
     try {
-      await memberService.updateStatus(
+      await memberService.updateStatus(workspace, 
         id,
         currentStatus === "active"
           ? "inactive"
@@ -129,6 +134,7 @@ export default function MembersTab() {
   };
 
   const handleDeleteMember = async (id) => {
+    if (!workspace.can("members.delete")) return;
     const confirmed = window.confirm(
       "Are you sure you want to delete this member?"
     );
@@ -136,7 +142,7 @@ export default function MembersTab() {
     if (!confirmed) return;
 
     try {
-      await memberService.delete(id);
+      await memberService.delete(workspace, id);
     } catch (error) {
       console.error(
         "Error deleting member:",
@@ -174,7 +180,7 @@ export default function MembersTab() {
           <button type="button" onClick={() => exportMembersToCSV(members)} className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-semibold text-foreground transition-colors hover:bg-secondary">
             <Download size={16} /> Export CSV
           </button>
-          <button type="button" aria-expanded={showForm} aria-controls="add-member-form" onClick={() => setShowForm(previous => !previous)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90">
+          <button type="button" disabled={!workspace.can("members.create")} aria-expanded={showForm} aria-controls="add-member-form" onClick={() => setShowForm(previous => !previous)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90">
             {showForm ? <><X size={16} /> Cancel</> : <><UserPlus size={16} /> Add Member</>}
           </button>
         </div>
@@ -489,7 +495,8 @@ export default function MembersTab() {
                      * communicates a meaningful state. Inactive stays neutral.
                      */}
                     <button
-                      onClick={() =>
+                      disabled={!workspace.can("members.edit")}
+                  onClick={() =>
                         handleToggleStatus(
                           member.id,
                           member.status ||
@@ -561,7 +568,8 @@ export default function MembersTab() {
                       </button>
 
                       <button
-                        onClick={() =>
+                        disabled={!workspace.can("members.delete")}
+                  onClick={() =>
                           handleDeleteMember(
                             member.id
                           )
@@ -643,6 +651,7 @@ export default function MembersTab() {
                 </div>
 
                 <button
+                  disabled={!workspace.can("members.edit")}
                   onClick={() =>
                     handleToggleStatus(
                       member.id,
@@ -715,6 +724,7 @@ export default function MembersTab() {
                 </button>
 
                 <button
+                  disabled={!workspace.can("members.delete")}
                   onClick={() =>
                     handleDeleteMember(
                       member.id

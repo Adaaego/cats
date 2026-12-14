@@ -1,3 +1,4 @@
+import { useOrganization } from "../firebase/organizationContext";
 import {
   FilePen,
   FileText,
@@ -65,6 +66,8 @@ export default function Sidebar({
   activeTab,
   onTabChange,
 }) {
+  // The dashboard remounts when the authenticated workspace changes.
+  const workspace = useOrganization();
   const navigate = useNavigate();
   const reduceMotion = useReducedMotion();
 
@@ -170,11 +173,11 @@ export default function Sidebar({
             aria-hidden={collapsed}
           >
             <h1 className="text-sm font-bold tracking-tight text-sidebar-foreground">
-              St. Monica
+              {workspace.organization?.name || "Parish"}
             </h1>
 
             <p className="mt-1 text-[11px] text-sidebar-muted">
-              Baatsona Parish
+              Parish workspace
             </p>
           </motion.div>
 
@@ -221,7 +224,7 @@ export default function Sidebar({
                   <span aria-hidden="true" className="absolute inset-x-2 top-1/2 border-t border-sidebar-border" />
                 )}
               </motion.div>
-              {group.items.map(({ id, label, Icon, badge }) => {
+              {group.items.filter(item => item.id !== "entries" || workspace.can("finance.create")).map(({ id, label, Icon, badge }) => {
             const isActive = activeTab === id;
 
             return (
@@ -433,11 +436,11 @@ export default function Sidebar({
 
           <div>
             <p className="text-[13px] font-bold leading-tight">
-              St. Monica
+              {workspace.organization?.name || "Parish"}
             </p>
 
             <p className="mt-0.5 text-[10px] text-sidebar-muted">
-              Baatsona Parish
+              Parish workspace
             </p>
           </div>
         </div>

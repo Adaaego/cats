@@ -1,8 +1,9 @@
+import { createWorkspaceScope } from "../Lib/firestoreScope";
+import { useOrganization } from "../firebase/organizationContext";
 import { disposeSubscriptions } from "../Lib/disposeSubscriptions";
 import { useEffect, useMemo, useState } from "react";
 import { Printer } from "lucide-react";
-import { collection, onSnapshot } from "firebase/firestore";
-import { db } from "../firebase/firebase";
+import { onSnapshot } from "firebase/firestore";
 import { subscribeToServiceRecords } from "../Lib/serviceRecords";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -36,6 +37,9 @@ const getWeeks = (year, month) => {
   return weeks;
 };
 const MonthlyReportsTab = () => {
+  // The dashboard remounts when the authenticated workspace changes.
+  const workspace = useOrganization();
+  const scope = createWorkspaceScope(workspace);
   const now = new Date();
   const [reportView,setReportView] = useState("detailed");
   const [selectedMonth,setSelectedMonth] = useState(now.getMonth());
@@ -48,7 +52,7 @@ const MonthlyReportsTab = () => {
   const [loadingExpenses,setLoadingExpenses] = useState(true);
   const [loadError,setLoadError] = useState(false);
   useEffect(() => {
-    const unsubscribeServices = subscribeToServiceRecords(
+    const unsubscribeServices = subscribeToServiceRecords(workspace, 
       (data) => {
         setServiceRecords(data);
         setLoadingServices(false);
@@ -61,7 +65,7 @@ const MonthlyReportsTab = () => {
     );
 
     const unsubscribeIncomes = onSnapshot(
-      collection(db, "incomes"),
+      scope.collection("incomes"),
       (snapshot) => {
         setIncomes(snapshot.docs.map((doc) => ({ id: doc.id, type: "income", ...doc.data() })));
         setLoadingIncomes(false);
@@ -74,7 +78,7 @@ const MonthlyReportsTab = () => {
     );
 
     const unsubscribeExpenses = onSnapshot(
-      collection(db, "expenses"),
+      scope.collection("expenses"),
       (snapshot) => {
         setExpenses(snapshot.docs.map((doc) => ({ id: doc.id, type: "expense", ...doc.data() })));
         setLoadingExpenses(false);

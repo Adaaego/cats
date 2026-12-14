@@ -1,3 +1,4 @@
+import { useOrganization } from "../firebase/organizationContext";
 import { disposeSubscriptions } from "../Lib/disposeSubscriptions";
 import { useEffect, useMemo, useState } from "react";
 import { Plus, ClipboardList } from "lucide-react";
@@ -43,6 +44,8 @@ const TABLE_HEADERS = [
 ];
 
 export default function OutstandingObligationsTab() {
+  // The dashboard remounts when the authenticated workspace changes.
+  const workspace = useOrganization();
   // Obligation and payment data
 
   const [rows, setRows] = useState([]);
@@ -73,7 +76,7 @@ export default function OutstandingObligationsTab() {
    * unmounts to prevent duplicate Firestore listeners.
    */
   useEffect(() => {
-    const unsubscribeObligations = subscribeToObligations(
+    const unsubscribeObligations = subscribeToObligations(workspace, 
       (data) => {
         setRows(data);
         setLoading(false);
@@ -85,7 +88,7 @@ export default function OutstandingObligationsTab() {
       }
     );
 
-    const unsubscribePayments = subscribeToObligationPayments(
+    const unsubscribePayments = subscribeToObligationPayments(workspace, 
       (data) => {
         setPayments(data);
         setPaymentError("");
@@ -301,7 +304,7 @@ export default function OutstandingObligationsTab() {
 
   // Display the obligation creation form
 
-  if (adding) {
+  if (adding && workspace.can("obligations.manage")) {
     return (
       <ObligationForm
         onBack={() => setAdding(false)}
@@ -331,6 +334,7 @@ export default function OutstandingObligationsTab() {
 
         <button
           type="button"
+          disabled={!workspace.can("obligations.manage")}
           onClick={() => setAdding(true)}
           className="flex items-center gap-2 rounded-xl bg-primary text-primary-foreground px-4 py-3 text-sm font-semibold"
         >

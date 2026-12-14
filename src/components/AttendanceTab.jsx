@@ -1,3 +1,4 @@
+import { useOrganization } from "../firebase/organizationContext";
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -53,6 +54,8 @@ const snapToSunday = (dateStr) => {
 };
 
 export default function AttendanceTab() {
+  // The dashboard remounts when the authenticated workspace changes.
+  const workspace = useOrganization();
   const [members, setMembers] = useState(
     () =>
       memberService.getCached?.() || []
@@ -156,7 +159,7 @@ export default function AttendanceTab() {
    */
   useEffect(() => {
     const unsubscribe =
-      memberService.subscribe(
+      memberService.subscribe(workspace, 
         (list) => {
           setMembers(
             list.filter(
@@ -191,7 +194,7 @@ export default function AttendanceTab() {
     setLoadingAttendance(true);
 
     const unsubscribe =
-      subscribeToAttendanceWindow(
+      subscribeToAttendanceWindow(workspace, 
         sundayDates[0],
 
         sundayDates[
@@ -237,7 +240,7 @@ export default function AttendanceTab() {
     );
 
     const unsubscribe =
-      subscribeToAttendanceWindow(
+      subscribeToAttendanceWindow(workspace, 
         toDateStr(start),
         toDateStr(today),
 

@@ -1,3 +1,4 @@
+import { useOrganization } from "../firebase/organizationContext";
 import { useEffect, useState } from 'react';
 import { ListTree, Plus, Search, ChevronDown, ChevronRight, Pencil, Archive, RotateCcw } from 'lucide-react';
 import { initializeAccounts, subscribeToAccounts, createCategory, createItem, renameCategory, renameItem, archiveCategory, archiveItem, restoreCategory, restoreItem } from '../Lib/accountService';
@@ -7,6 +8,8 @@ const primary = 'px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-
 const secondary = 'px-3 py-2 rounded-lg border border-border text-sm font-medium hover:bg-muted disabled:opacity-50';
 
 export default function ChartOfAccountsTab() {
+  // The dashboard remounts when the authenticated workspace changes.
+  const workspace = useOrganization();
   const [accounts, setAccounts] = useState({ categories: [], items: [] });
   const [type, setType] = useState('income');
   const [status, setStatus] = useState('active');
@@ -28,9 +31,9 @@ export default function ChartOfAccountsTab() {
     setLoading(true);
     setLoadError('');
     const fail = err => { if (!cancelled) { setLoadError(err.message || 'Unable to load accounts.'); setLoading(false); } };
-    initializeAccounts().then(() => {
+    (workspace.can("accounts.manage") ? initializeAccounts(workspace) : Promise.resolve()).then(() => {
       if (cancelled) return;
-      stop = subscribeToAccounts(data => {
+      stop = subscribeToAccounts(workspace, data => {
         if (!cancelled) { setAccounts(data); setLoading(false); }
       }, fail);
     }).catch(fail);
@@ -38,20 +41,21 @@ export default function ChartOfAccountsTab() {
   }, [retry]);
 
   const openEditor = (kind, record = null, categoryId = null) => {
+    if (!workspace.can("accounts.manage")) return;
     setEditor({ kind, record, categoryId, type });
     setName(record?.name || ''); setError(''); setNotice('');
   };
   const save = async event => {
     event.preventDefault();
-    if (busy || !editor || !name.trim()) return;
+    if (!workspace.can("accounts.manage") || busy || !editor || !name.trim()) return;
     setBusy(true); setError('');
     try {
       if (editor.kind === 'category') {
-        if (editor.record) await renameCategory(editor.record.id, name);
-        else { const id = await createCategory({ name, type: editor.type }); setExpanded(prev => ({ ...prev, [id]: true })); }
+        if (editor.record) await renameCategory(workspace, editor.record.id, name);
+        else { const id = await createCategory(workspace, { name, type: editor.type }); setExpanded(prev => ({ ...prev, [id]: true })); }
       } else {
-        if (editor.record) await renameItem(editor.record.id, name);
-        else await createItem({ name, categoryId: editor.categoryId });
+        if (editor.record) await renameItem(workspace, editor.record.id, name);
+        else await createItem(workspace, { name, categoryId: editor.categoryId });
         setExpanded(prev => ({ ...prev, [editor.categoryId]: true }));
       }
       setEditor(null); setNotice('Account saved successfully.');
@@ -59,14 +63,14 @@ export default function ChartOfAccountsTab() {
     finally { setBusy(false); }
   };
   const toggleActive = async (record, kind) => {
-    if (busy) return;
+    if (!workspace.can("accounts.manage") || busy) return;
     const action = record.isActive ? 'Archive' : 'Restore';
     const detail = kind === 'category' && record.isActive ? ' Its items will also be hidden from entry forms until the category is restored.' : '';
     if (!window.confirm(`${action} ${record.name}?${detail}`)) return;
     setBusy(true); setError(''); setNotice('');
     try {
       const fn = kind === 'category' ? (record.isActive ? archiveCategory : restoreCategory) : (record.isActive ? archiveItem : restoreItem);
-      await fn(record.id); setNotice(`${record.name} ${record.isActive ? 'archived' : 'restored'}.`);
+      await fn(workspace, record.id); setNotice(`${record.name} ${record.isActive ? 'archived' : 'restored'}.`);
     } catch (err) { setError(err.message || 'Unable to update account.'); }
     finally { setBusy(false); }
   };
@@ -80,14 +84,14 @@ export default function ChartOfAccountsTab() {
     return { category, children, visible };
   }).filter(({ category, visible }) => visible.length || (statusMatches(category.isActive) && matches(category)));
   const actions = (record, kind, categoryId) => <div className="flex gap-1 shrink-0">
-    <button type="button" disabled={busy || !!editor} className={secondary} title={`Rename ${record.name}`} aria-label={`Rename ${record.name}`} onClick={() => openEditor(kind, record, categoryId)}><Pencil size={15}/></button>
-    <button type="button" disabled={busy || !!editor} className={secondary} title={record.isActive ? 'Archive' : 'Restore'} aria-label={`${record.isActive ? 'Archive' : 'Restore'} ${record.name}`} onClick={() => toggleActive(record, kind)}>{record.isActive ? <Archive size={15}/> : <RotateCcw size={15}/>}</button>
+    <button type="button" disabled={!workspace.can("accounts.manage") || busy || !!editor} className={secondary} title={`Rename ${record.name}`} aria-label={`Rename ${record.name}`} onClick={() => openEditor(kind, record, categoryId)}><Pencil size={15}/></button>
+    <button type="button" disabled={!workspace.can("accounts.manage") || busy || !!editor} className={secondary} title={record.isActive ? 'Archive' : 'Restore'} aria-label={`${record.isActive ? 'Archive' : 'Restore'} ${record.name}`} onClick={() => toggleActive(record, kind)}>{record.isActive ? <Archive size={15}/> : <RotateCcw size={15}/>}</button>
   </div>;
 
   return <div className="page-container animate-page-enter space-y-6">
     <div className="flex flex-wrap items-center justify-between gap-4">
       <div><p className="eyebrow text-primary mb-2">Parish finances</p><h1 className="page-heading">Chart of Accounts</h1><p className="page-description mt-2">Manage the categories and items used across budgets and financial entries.</p></div>
-      <button className={primary} disabled={busy || loading || !!loadError || !!editor} onClick={() => openEditor('category')}><span className="flex items-center gap-2"><Plus size={16}/> Add Category</span></button>
+      <button className={primary} disabled={!workspace.can("accounts.manage") || busy || loading || !!loadError || !!editor} onClick={() => openEditor('category')}><span className="flex items-center gap-2"><Plus size={16}/> Add Category</span></button>
     </div>
     <div className="surface-card p-4 sm:p-5 space-y-4">
       <div className="flex flex-wrap gap-2" aria-label="Account type">{['income','expense'].map(value => <button key={value} disabled={busy || !!editor} aria-pressed={type === value} onClick={() => {setType(value); setNotice(''); setError('');}} className={type === value ? primary : secondary}>{value === 'income' ? 'Income' : 'Expenses'}</button>)}</div>
@@ -99,7 +103,7 @@ export default function ChartOfAccountsTab() {
     {editor && <form onSubmit={save} className="surface-card p-5 space-y-3"><h2 className="section-heading">{editor.record ? 'Rename' : 'Add'} {editor.kind}</h2><label htmlFor="account-name" className="text-sm font-semibold">Name</label><input id="account-name" autoFocus className={field} value={name} disabled={busy} onChange={e => setName(e.target.value)} required/>{editor.record && <p className="text-xs text-muted-foreground">Existing transaction labels and accounting codes will not change.</p>}<div className="flex gap-2"><button type="submit" className={primary} disabled={busy || !name.trim()}>{busy ? 'Saving…' : 'Save'}</button><button type="button" className={secondary} disabled={busy} onClick={() => {setEditor(null);setError('');}}>Cancel</button></div></form>}
     {loading ? <p className="text-sm text-muted-foreground">Loading accounts…</p> : !loadError && (groups.length ? groups.map(({category, children, visible}) => {
       const open = !!expanded[category.id] || !!term || status === 'archived';
-      return <section key={category.id} className="surface-card overflow-hidden"><div className="flex flex-wrap items-center gap-3 p-4"><button type="button" className="flex flex-1 min-w-0 items-center gap-3 text-left" aria-expanded={open} onClick={() => setExpanded(prev => ({...prev,[category.id]: !prev[category.id]}))}>{open ? <ChevronDown size={18}/> : <ChevronRight size={18}/>}<ListTree size={19} className="text-primary shrink-0"/><span className="min-w-0"><span className="block font-semibold break-words">{category.name}</span><span className="text-xs text-muted-foreground">{children.length} items · {category.isDefault ? 'Default' : 'Custom'}{!category.isActive ? ' · Archived' : ''}</span></span></button>{actions(category,'category')}{category.isActive && <button className={secondary} disabled={busy || !!editor} onClick={() => openEditor('item',null,category.id)}>+ Add Item</button>}</div>{open && <div className="border-t border-border divide-y divide-border">{visible.length ? visible.map(item => <div key={item.id} className="flex items-center gap-3 px-4 sm:px-8 py-3"><div className="flex-1 min-w-0"><p className="text-sm font-medium break-words">{item.name}</p><p className="text-xs text-muted-foreground break-all">{item.code} · {item.isDefault ? 'Default' : 'Custom'}{!item.isActive ? ' · Archived' : !category.isActive ? ' · Category archived' : ''}</p></div>{actions(item,'item',category.id)}</div>) : <p className="p-4 text-sm text-muted-foreground">No matching items.</p>}</div>}</section>;
+      return <section key={category.id} className="surface-card overflow-hidden"><div className="flex flex-wrap items-center gap-3 p-4"><button type="button" className="flex flex-1 min-w-0 items-center gap-3 text-left" aria-expanded={open} onClick={() => setExpanded(prev => ({...prev,[category.id]: !prev[category.id]}))}>{open ? <ChevronDown size={18}/> : <ChevronRight size={18}/>}<ListTree size={19} className="text-primary shrink-0"/><span className="min-w-0"><span className="block font-semibold break-words">{category.name}</span><span className="text-xs text-muted-foreground">{children.length} items · {category.isDefault ? 'Default' : 'Custom'}{!category.isActive ? ' · Archived' : ''}</span></span></button>{actions(category,'category')}{category.isActive && <button className={secondary} disabled={!workspace.can("accounts.manage") || busy || !!editor} onClick={() => openEditor('item',null,category.id)}>+ Add Item</button>}</div>{open && <div className="border-t border-border divide-y divide-border">{visible.length ? visible.map(item => <div key={item.id} className="flex items-center gap-3 px-4 sm:px-8 py-3"><div className="flex-1 min-w-0"><p className="text-sm font-medium break-words">{item.name}</p><p className="text-xs text-muted-foreground break-all">{item.code} · {item.isDefault ? 'Default' : 'Custom'}{!item.isActive ? ' · Archived' : !category.isActive ? ' · Category archived' : ''}</p></div>{actions(item,'item',category.id)}</div>) : <p className="p-4 text-sm text-muted-foreground">No matching items.</p>}</div>}</section>;
     }) : <div className="surface-card p-8 text-center text-sm text-muted-foreground">No matching accounts.</div>)}
     <p className="text-xs text-muted-foreground">Archived accounts are hidden from new entries. Historical transactions are retained.</p>
   </div>;

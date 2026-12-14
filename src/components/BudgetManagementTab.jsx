@@ -1,10 +1,10 @@
+import { createWorkspaceScope } from "../Lib/firestoreScope";
+import { useOrganization } from "../firebase/organizationContext";
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import {
-  collection,
   deleteDoc,
-  doc,
   getDocs,
 } from 'firebase/firestore';
 
@@ -16,7 +16,6 @@ import {
   Scale,
 } from 'lucide-react';
 
-import { db } from '../firebase/firebase';
 
 const MONTHS = [
   'January',
@@ -681,6 +680,9 @@ const EmptyTableRow = ({
 );
 
 const BudgetManagementTab = () => {
+  // The dashboard remounts when the authenticated workspace changes.
+  const workspace = useOrganization();
+  const scope = createWorkspaceScope(workspace);
   const now = new Date();
 
   const [viewType, setViewType] =
@@ -815,14 +817,11 @@ const BudgetManagementTab = () => {
         ledgerSnapshot,
       ] = await Promise.all([
         getDocs(
-          collection(db, 'budget-items')
+          scope.collection('budget-items')
         ),
 
         getDocs(
-          collection(
-            db,
-            'unified_ledger'
-          )
+          scope.collection('unified_ledger')
         ),
       ]);
 
@@ -927,10 +926,12 @@ const BudgetManagementTab = () => {
   };
 
   const handleDeleteItem = (item) => {
+    if (!workspace.can("budget.manage")) return;
     setPendingDeleteItem(item);
   };
 
   const confirmDeleteItem = async () => {
+    if (!workspace.can("budget.manage")) return;
     if (!pendingDeleteItem) {
       return;
     }
@@ -956,11 +957,7 @@ const BudgetManagementTab = () => {
 
     try {
       await deleteDoc(
-        doc(
-          db,
-          'budget-items',
-          itemToDelete.id
-        )
+        scope.doc('budget-items', itemToDelete.id)
       );
     } catch (error) {
       console.error(
@@ -1519,6 +1516,7 @@ const BudgetManagementTab = () => {
                             >
                               <div className="flex items-center justify-center">
                                 <button
+                                  disabled={!workspace.can("budget.manage")}
                                   onClick={() =>
                                     handleDeleteItem(
                                       item
@@ -1776,7 +1774,8 @@ const BudgetManagementTab = () => {
                               >
                                 <div className="flex items-center justify-center">
                                   <button
-                                    onClick={() =>
+                                    disabled={!workspace.can("budget.manage")}
+                                  onClick={() =>
                                       handleDeleteItem(
                                         item
                                       )
