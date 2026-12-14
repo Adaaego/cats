@@ -1,8 +1,8 @@
+import { useOrganization } from "../../firebase/organizationContext";
+import { createWorkspaceScope } from "../../Lib/firestoreScope";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowDownLeft, TrendingUp, Wallet, CheckCircle } from "lucide-react";
 import {
-  collection,
-  doc,
   onSnapshot,
   runTransaction,
   serverTimestamp,
@@ -33,6 +33,11 @@ const normalizeWallet = (id, data) => ({
 });
 
 const IncomeForm = ({ onBack }) => {
+  const workspace = useOrganization();
+  // The dashboard remounts forms when the authorized workspace changes.
+  // Use that workspace for every reference, including related transaction records.
+  const scope = createWorkspaceScope(workspace);
+
   const [accounts, setAccounts] = useState({ categories: [], items: [] });
   const [loadingAccounts, setLoadingAccounts] = useState(true);
   const [accountError, setAccountError] = useState("");
@@ -50,9 +55,9 @@ const IncomeForm = ({ onBack }) => {
       setAccountError("Unable to load accounting configuration. Reopen the form to retry.");
       setLoadingAccounts(false);
     };
-    initializeAccounts().then(() => {
+    initializeAccounts(workspace).then(() => {
       if (!active) return;
-      unsubscribe = subscribeToAccounts(data => {
+      unsubscribe = subscribeToAccounts(workspace, data => {
         if (!active) return;
         setAccounts(data);
         setLoadingAccounts(false);
@@ -93,7 +98,7 @@ const IncomeForm = ({ onBack }) => {
 
   useEffect(() => {
     const unsubscribe = onSnapshot(
-      collection(db, "wallets"),
+      scope.collection("wallets"),
       (snapshot) => {
         const wallets = snapshot.docs
           .map((docSnap) => normalizeWallet(docSnap.id, docSnap.data()))
@@ -147,8 +152,8 @@ const IncomeForm = ({ onBack }) => {
     setErrorMsg("");
     try {
       const id = adding === "category"
-        ? await createCategory({ name: newName, type: "income" })
-        : await createItem({ name: newName, categoryId: categoryDefinition?.id });
+        ? await createCategory(workspace, { name: newName, type: "income" })
+        : await createItem(workspace, { name: newName, categoryId: categoryDefinition?.id });
       setPendingSelection({ type: adding, id });
       setAdding("");
       setNewName("");
@@ -243,6 +248,10 @@ const IncomeForm = ({ onBack }) => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!workspace.can("finance.create")) {
+      setErrorMsg("You do not have permission to submit this form.");
+      return;
+    }
     setSuccessMsg("");
     setErrorMsg("");
 
@@ -257,16 +266,16 @@ const IncomeForm = ({ onBack }) => {
 
     try {
       const amount = parseFloat(formData.amount);
-      const incomeRef = doc(collection(db, "incomes"));
-      const ledgerRef = doc(collection(db, "unified_ledger"));
-      const walletRef = doc(db, "wallets", formData.sourceWalletId);
+      const incomeRef = scope.newDoc("incomes");
+      const ledgerRef = scope.newDoc("unified_ledger");
+      const walletRef = scope.doc("wallets", formData.sourceWalletId);
       const monthKey = createMonthKey(formData.date);
 
       await runTransaction(db, async (transaction) => {
         const [walletSnap, categorySnap, itemSnap] = await Promise.all([
           transaction.get(walletRef),
-          transaction.get(doc(db, "account_categories", categoryDefinition.id)),
-          transaction.get(doc(db, "account_items", selectedIncomeType.accountItemId)),
+          transaction.get(scope.doc("account_categories", categoryDefinition.id)),
+          transaction.get(scope.doc("account_items", selectedIncomeType.accountItemId)),
         ]);
         if (!categorySnap.exists() || !categorySnap.data().isActive ||
             !itemSnap.exists() || !itemSnap.data().isActive ||

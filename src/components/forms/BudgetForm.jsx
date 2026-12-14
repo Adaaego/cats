@@ -1,7 +1,8 @@
+import { useOrganization } from "../../firebase/organizationContext";
+import { createWorkspaceScope } from "../../Lib/firestoreScope";
 import { useEffect, useMemo, useState } from 'react';
-import { addDoc, collection, getDocs, limit, query, where } from 'firebase/firestore';
+import { addDoc, getDocs, limit, query, where } from 'firebase/firestore';
 import { ArrowLeft, CalendarDays, CheckCircle2, ChevronDown, PiggyBank, TrendingUp } from 'lucide-react';
-import { db } from '../../firebase/firebase';
 import FormField from './FormField';
 import { initializeAccounts, subscribeToAccounts, getAccountOptions, createCategory, createItem } from '../../Lib/accountService';
 
@@ -71,6 +72,11 @@ const buildMonthlyProjectionMap = (months, totalAmount, spreadMethod) => {
 };
 
 export default function BudgetForm({ onBack }) {
+  const workspace = useOrganization();
+  // The dashboard remounts forms when the authorized workspace changes.
+  // Use that workspace for every reference, including related transaction records.
+  const scope = createWorkspaceScope(workspace);
+
   const currentYear = String(new Date().getFullYear());
 
   const [accounts, setAccounts] = useState({ categories: [], items: [] });
@@ -125,9 +131,9 @@ export default function BudgetForm({ onBack }) {
       setAccountsReady(false);
       setAccountsError(error.message || 'Unable to load accounting configuration.');
     };
-    initializeAccounts().then(() => {
+    initializeAccounts(workspace).then(() => {
       if (!active) return;
-      unsubscribe = subscribeToAccounts((data) => {
+      unsubscribe = subscribeToAccounts(workspace, (data) => {
         if (!active) return;
         setAccounts(data);
         setAccountsReady(true);
@@ -148,7 +154,7 @@ export default function BudgetForm({ onBack }) {
     setCategoryError('');
     try {
       const name = newCategoryName.trim();
-      await createCategory({ name, type: selectedCategory });
+      await createCategory(workspace, { name, type: selectedCategory });
       setSelectedItemCategory(name);
       setSelectedType('');
       setCustomItemLabel('');
@@ -278,7 +284,7 @@ export default function BudgetForm({ onBack }) {
 
         if (comparisonPeriod.budgetFor === 'month') {
           budgetQuery = query(
-            collection(db, 'budget-items'),
+            scope.collection('budget-items'),
             where('categoryType', '==', selectedCategory),
             where('itemCategory', '==', selectedItemCategory),
             where('itemKey', '==', selectedItemKey),
@@ -289,7 +295,7 @@ export default function BudgetForm({ onBack }) {
           );
         } else {
           budgetQuery = query(
-            collection(db, 'budget-items'),
+            scope.collection('budget-items'),
             where('categoryType', '==', selectedCategory),
             where('itemCategory', '==', selectedItemCategory),
             where('itemKey', '==', selectedItemKey),
@@ -518,6 +524,10 @@ export default function BudgetForm({ onBack }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!workspace.can("budget.manage")) {
+      setErrorMsg("You do not have permission to submit this form.");
+      return;
+    }
     setIsLoading(true);
     setSuccessMsg('');
     setErrorMsg('');
@@ -626,10 +636,10 @@ export default function BudgetForm({ onBack }) {
           }
           accountItemId = existing.id;
         } else {
-          accountItemId = await createItem({ name: customItemLabel, categoryId: categoryDefinition.id });
+          accountItemId = await createItem(workspace, { name: customItemLabel, categoryId: categoryDefinition.id });
         }
       }
-      await addDoc(collection(db, 'budget-items'), {
+      await addDoc(scope.collection('budget-items'), {
         accountItemId,
         categoryId: categoryDefinition.id,
         budgetFor: periodData.budgetFor,

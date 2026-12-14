@@ -1,8 +1,8 @@
+import { useOrganization } from "../../firebase/organizationContext";
+import { createWorkspaceScope } from "../../Lib/firestoreScope";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, CheckCircle, ChevronDown, Sun, CalendarDays, Wallet, Users } from "lucide-react";
 import {
-  collection,
-  doc,
   onSnapshot,
   runTransaction,
   serverTimestamp,
@@ -25,6 +25,11 @@ const normalizeWallet = (id, data) => ({
 });
 
 export default function SundayForm({ onBack }) {
+  const workspace = useOrganization();
+  // The dashboard remounts forms when the authorized workspace changes.
+  // Use that workspace for every reference, including related transaction records.
+  const scope = createWorkspaceScope(workspace);
+
   const [walletList, setWalletList] = useState([]);
   const [loadingWallets, setLoadingWallets] = useState(true);
 
@@ -45,7 +50,7 @@ export default function SundayForm({ onBack }) {
 
   useEffect(() => {
     const unsubscribe = onSnapshot(
-      collection(db, "wallets"),
+      scope.collection("wallets"),
       (snapshot) => {
         const wallets = snapshot.docs
           .map((docSnap) => normalizeWallet(docSnap.id, docSnap.data()))
@@ -95,6 +100,10 @@ export default function SundayForm({ onBack }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!workspace.can("finance.create")) {
+      setErrorMsg("You do not have permission to submit this form.");
+      return;
+    }
     setIsLoading(true);
     setSuccessMsg("");
     setErrorMsg("");
@@ -115,8 +124,8 @@ export default function SundayForm({ onBack }) {
         throw new Error("Please enter at least one income amount");
       }
 
-      const serviceRecordRef = doc(collection(db, "service-records"));
-      const walletRef = doc(db, "wallets", formData.sourceWalletId);
+      const serviceRecordRef = scope.newDoc("service-records");
+      const walletRef = scope.doc("wallets", formData.sourceWalletId);
       const monthKey = createMonthKey(formData.date);
 
       await runTransaction(db, async (transaction) => {
@@ -157,7 +166,7 @@ export default function SundayForm({ onBack }) {
         transaction.set(serviceRecordRef, serviceData);
 
         if (offeringAmount > 0) {
-          const ledgerRef = doc(collection(db, "unified_ledger"));
+          const ledgerRef = scope.newDoc("unified_ledger");
           transaction.set(ledgerRef, {
             budgetCode: "sunday-service",
             amount: offeringAmount,
@@ -175,7 +184,7 @@ export default function SundayForm({ onBack }) {
         }
 
         if (childrenOfferingAmount > 0) {
-          const ledgerRef = doc(collection(db, "unified_ledger"));
+          const ledgerRef = scope.newDoc("unified_ledger");
           transaction.set(ledgerRef, {
             budgetCode: "children-service",
             amount: childrenOfferingAmount,
@@ -193,7 +202,7 @@ export default function SundayForm({ onBack }) {
         }
 
         if (contributionsAmount > 0) {
-          const ledgerRef = doc(collection(db, "unified_ledger"));
+          const ledgerRef = scope.newDoc("unified_ledger");
           transaction.set(ledgerRef, {
             budgetCode: "special-offering",
             amount: contributionsAmount,
@@ -211,7 +220,7 @@ export default function SundayForm({ onBack }) {
         }
 
         if (titheAmount > 0) {
-          const ledgerRef = doc(collection(db, "unified_ledger"));
+          const ledgerRef = scope.newDoc("unified_ledger");
           transaction.set(ledgerRef, {
             budgetCode: "tithes",
             amount: titheAmount,

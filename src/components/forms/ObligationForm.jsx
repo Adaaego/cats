@@ -1,3 +1,4 @@
+import { useOrganization } from "../../firebase/organizationContext";
 import { useEffect, useState } from "react";
 
 import {
@@ -16,6 +17,10 @@ const fieldClass =
   "w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm text-foreground";
 
 export default function ObligationForm({ onBack }) {
+  const workspace = useOrganization();
+  // The dashboard remounts forms when the authorized workspace changes.
+  // Use that workspace for every reference, including related transaction records.
+
   // Chart of Accounts data
 
   const [accounts, setAccounts] = useState({
@@ -55,11 +60,11 @@ export default function ObligationForm({ onBack }) {
 
     const loadAccounts = async () => {
       try {
-        await initializeAccounts();
+        await initializeAccounts(workspace);
 
         if (!active) return;
 
-        unsubscribe = subscribeToAccounts(
+        unsubscribe = subscribeToAccounts(workspace,
           (data) => {
             if (!active) return;
 
@@ -136,6 +141,10 @@ export default function ObligationForm({ onBack }) {
    */
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (!workspace.can("obligations.manage")) {
+      setError("You do not have permission to submit this form.");
+      return;
+    }
 
     if (saving || !ready) return;
 
@@ -143,7 +152,7 @@ export default function ObligationForm({ onBack }) {
     setError("");
 
     try {
-      await createObligation(form);
+      await createObligation(workspace, form);
 
       onBack();
     } catch (error) {

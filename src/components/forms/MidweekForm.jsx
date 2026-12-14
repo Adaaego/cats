@@ -1,8 +1,8 @@
+import { useOrganization } from "../../firebase/organizationContext";
+import { createWorkspaceScope } from "../../Lib/firestoreScope";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, CheckCircle, ChevronDown, CalendarDays, Wallet, Users } from "lucide-react";
 import {
-  collection,
-  doc,
   onSnapshot,
   runTransaction,
   serverTimestamp,
@@ -22,6 +22,11 @@ const normalizeWallet = (id, data) => ({
 });
 
 export default function MidweekForm({ onBack }) {
+  const workspace = useOrganization();
+  // The dashboard remounts forms when the authorized workspace changes.
+  // Use that workspace for every reference, including related transaction records.
+  const scope = createWorkspaceScope(workspace);
+
   const [walletList, setWalletList] = useState([]);
   const [loadingWallets, setLoadingWallets] = useState(true);
 
@@ -44,7 +49,7 @@ export default function MidweekForm({ onBack }) {
 
   useEffect(() => {
     const unsubscribe = onSnapshot(
-      collection(db, "wallets"),
+      scope.collection("wallets"),
       (snapshot) => {
         const wallets = snapshot.docs
           .map((docSnap) => normalizeWallet(docSnap.id, docSnap.data()))
@@ -80,6 +85,10 @@ export default function MidweekForm({ onBack }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!workspace.can("finance.create")) {
+      setErrorMsg("You do not have permission to submit this form.");
+      return;
+    }
     setIsLoading(true);
     setSuccessMsg("");
     setErrorMsg("");
@@ -97,9 +106,9 @@ export default function MidweekForm({ onBack }) {
         throw new Error("Selected wallet does not exist");
       }
 
-      const serviceRecordRef = doc(collection(db, "service-records"));
-      const ledgerRef = doc(collection(db, "unified_ledger"));
-      const walletRef = doc(db, "wallets", formData.sourceWalletId);
+      const serviceRecordRef = scope.newDoc("service-records");
+      const ledgerRef = scope.newDoc("unified_ledger");
+      const walletRef = scope.doc("wallets", formData.sourceWalletId);
       const monthKey = createMonthKey(formData.date);
 
       await runTransaction(db, async (transaction) => {

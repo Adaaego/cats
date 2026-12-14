@@ -1,8 +1,8 @@
+import { useOrganization } from "../../firebase/organizationContext";
+import { createWorkspaceScope } from "../../Lib/firestoreScope";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowUpRight, Receipt, Wallet, CheckCircle } from "lucide-react";
 import {
-  collection,
-  doc,
   onSnapshot,
   runTransaction,
   serverTimestamp,
@@ -27,6 +27,11 @@ const normalizeWallet = (id, data) => ({
 });
 
 const ExpenseForm = ({ onBack }) => {
+  const workspace = useOrganization();
+  // The dashboard remounts forms when the authorized workspace changes.
+  // Use that workspace for every reference, including related transaction records.
+  const scope = createWorkspaceScope(workspace);
+
   // Settlement mode uses the original obligation's accounting references.
   const [mode, setMode] = useState("regular");
   const [obligations, setObligations] = useState([]);
@@ -38,7 +43,7 @@ const ExpenseForm = ({ onBack }) => {
   const openObligations = obligations.filter(row => outstanding(row) > 0);
 
   useEffect(() => {
-    return subscribeToObligations(
+    return subscribeToObligations(workspace,
       (rows) => {
         setObligations(rows);
         setLoadingObligations(false);
@@ -68,9 +73,9 @@ const ExpenseForm = ({ onBack }) => {
       setAccountError("Unable to load accounting configuration. Reopen the form to retry.");
       setLoadingAccounts(false);
     };
-    initializeAccounts().then(() => {
+    initializeAccounts(workspace).then(() => {
       if (!active) return;
-      unsubscribe = subscribeToAccounts(data => {
+      unsubscribe = subscribeToAccounts(workspace, data => {
         if (!active) return;
         setAccounts(data);
         setLoadingAccounts(false);
@@ -111,7 +116,7 @@ const ExpenseForm = ({ onBack }) => {
 
   useEffect(() => {
     const unsubscribe = onSnapshot(
-      collection(db, "wallets"),
+      scope.collection("wallets"),
       (snapshot) => {
         const wallets = snapshot.docs
           .map((docSnap) => normalizeWallet(docSnap.id, docSnap.data()))
@@ -165,8 +170,8 @@ const ExpenseForm = ({ onBack }) => {
     setErrorMsg("");
     try {
       const id = adding === "category"
-        ? await createCategory({ name: newName, type: "expense" })
-        : await createItem({ name: newName, categoryId: categoryDefinition?.id });
+        ? await createCategory(workspace, { name: newName, type: "expense" })
+        : await createItem(workspace, { name: newName, categoryId: categoryDefinition?.id });
       setPendingSelection({ type: adding, id });
       setAdding("");
       setNewName("");
@@ -272,6 +277,10 @@ const ExpenseForm = ({ onBack }) => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!workspace.can("finance.create")) {
+      setErrorMsg("You do not have permission to submit this form.");
+      return;
+    }
     if (isLoading || successMsg) return;
     setSuccessMsg("");
     setErrorMsg("");
@@ -287,9 +296,9 @@ const ExpenseForm = ({ onBack }) => {
 
     try {
       const amount = Math.round(Number(formData.amount) * 100) / 100;
-      const expenseRef = doc(collection(db, "expenses"));
-      const ledgerRef = doc(collection(db, "unified_ledger"));
-      const walletRef = doc(db, "wallets", formData.sourceWalletId);
+      const expenseRef = scope.newDoc("expenses");
+      const ledgerRef = scope.newDoc("unified_ledger");
+      const walletRef = scope.doc("wallets", formData.sourceWalletId);
       const monthKey = createMonthKey(formData.date);
 
       await runTransaction(db, async (transaction) => {
@@ -300,7 +309,7 @@ const ExpenseForm = ({ onBack }) => {
         // All transaction reads precede writes. Recheck the latest balance
         // so concurrent payments cannot over-settle the same obligation.
         if (settling) {
-          const obligationRef = doc(db, "outstanding_obligations", obligationId);
+          const obligationRef = scope.doc("outstanding_obligations", obligationId);
           const snapshot = await transaction.get(obligationRef);
           if (!snapshot.exists()) throw new Error("Obligation no longer exists.");
           const row = snapshot.data();
@@ -323,8 +332,8 @@ const ExpenseForm = ({ onBack }) => {
           settlement = { obligationRef, paidAmount, outstandingAmount };
         } else {
           const [categorySnap, itemSnap] = await Promise.all([
-            transaction.get(doc(db, "account_categories", categoryDefinition.id)),
-            transaction.get(doc(db, "account_items", selectedExpenseType.accountItemId)),
+            transaction.get(scope.doc("account_categories", categoryDefinition.id)),
+            transaction.get(scope.doc("account_items", selectedExpenseType.accountItemId)),
           ]);
           if (!categorySnap.exists() || !categorySnap.data().isActive ||
               !itemSnap.exists() || !itemSnap.data().isActive ||
@@ -355,7 +364,7 @@ const ExpenseForm = ({ onBack }) => {
           ) || 0;
 
         const newBalance = settling ? Math.round((currentBalance - amount) * 100) / 100 : currentBalance - amount;
-        const paymentRef = settling ? doc(db, "obligation_payments", expenseRef.id) : null;
+        const paymentRef = settling ? scope.doc("obligation_payments", expenseRef.id) : null;
         const paymentLink = settling ? { obligationId, obligationPaymentId: paymentRef.id } : {};
 
         const expenseData = {
