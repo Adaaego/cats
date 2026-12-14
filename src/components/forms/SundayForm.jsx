@@ -42,6 +42,7 @@ export default function SundayForm({ onBack }) {
     numberChildren: "",
     numberAdults: "",
     sourceWalletId: "",
+        approvedBy: "",
   });
 
   const [isLoading, setIsLoading] = useState(false);
@@ -104,6 +105,10 @@ export default function SundayForm({ onBack }) {
       setErrorMsg("You do not have permission to submit this form.");
       return;
     }
+    if (!formData.approvedBy.trim()) {
+      setErrorMsg("Enter the name of the approver.");
+      return;
+    }
     setIsLoading(true);
     setSuccessMsg("");
     setErrorMsg("");
@@ -159,6 +164,7 @@ export default function SundayForm({ onBack }) {
           type: "sunday-service",
           sourceWalletId: selectedWallet.id,
           sourceWalletName: selectedWallet.name,
+          approvedBy: formData.approvedBy.trim(),
           totalAmount,
           timestamp: serverTimestamp(),
         };
@@ -175,6 +181,7 @@ export default function SundayForm({ onBack }) {
             monthKey,
             walletId: selectedWallet.id,
             walletName: selectedWallet.name,
+            approvedBy: formData.approvedBy.trim(),
             sourceCollection: "service-records",
             sourceRecordId: serviceRecordRef.id,
             serviceType: "sunday",
@@ -193,6 +200,7 @@ export default function SundayForm({ onBack }) {
             monthKey,
             walletId: selectedWallet.id,
             walletName: selectedWallet.name,
+            approvedBy: formData.approvedBy.trim(),
             sourceCollection: "service-records",
             sourceRecordId: serviceRecordRef.id,
             serviceType: "sunday",
@@ -211,6 +219,7 @@ export default function SundayForm({ onBack }) {
             monthKey,
             walletId: selectedWallet.id,
             walletName: selectedWallet.name,
+            approvedBy: formData.approvedBy.trim(),
             sourceCollection: "service-records",
             sourceRecordId: serviceRecordRef.id,
             serviceType: "sunday",
@@ -229,6 +238,7 @@ export default function SundayForm({ onBack }) {
             monthKey,
             walletId: selectedWallet.id,
             walletName: selectedWallet.name,
+            approvedBy: formData.approvedBy.trim(),
             sourceCollection: "service-records",
             sourceRecordId: serviceRecordRef.id,
             serviceType: "sunday",
@@ -255,6 +265,7 @@ export default function SundayForm({ onBack }) {
         numberChildren: "",
         numberAdults: "",
         sourceWalletId: "",
+        approvedBy: "",
       });
 
       setTimeout(() => onBack(), 1500);
@@ -295,6 +306,8 @@ export default function SundayForm({ onBack }) {
             onChange={handleInputChange}
             required
           /></div>
+
+          <FormField label="Approved By" name="approvedBy" type="text" value={formData.approvedBy} onChange={handleInputChange} required />
 
           <div className="border-t border-border pt-6">
             <h3 className="section-heading flex items-center gap-3 mb-4"><span className="icon-container bg-success-soft text-success"><Wallet size={20} /></span>

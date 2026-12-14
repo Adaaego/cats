@@ -525,18 +525,20 @@ export default function Sidebar({
 // Reusable parish branding icon
 
 function ParishLogo({ compact = false }) {
+  const {logoUrl} = useOrganization();
+  const [failedUrl, setFailedUrl] = useState(null);
   return (
     <div
       className={`flex shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10 ${
         compact ? "size-8" : "size-10"
       }`}
     >
-      <Church
+      {logoUrl && failedUrl !== logoUrl ? <img src={logoUrl} alt="Parish logo" className="h-full w-full object-contain p-1 rounded-xl" onError={() => setFailedUrl(logoUrl)} /> : <Church
         size={compact ? 17 : 21}
         strokeWidth={1.7}
         className="text-[#D9C39A]"
         aria-hidden="true"
-      />
+      />}
     </div>
   );
 }

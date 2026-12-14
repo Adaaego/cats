@@ -1540,47 +1540,14 @@ const BudgetManagementTab = () => {
           </table>
         </div>
 
-        {/*
-         * The total label now uses the exact same accent colour
-         * as the Income Budget / Expense Budget heading.
-         *
-         * The amounts follow the same treatment to make the footer
-         * clearly belong to its section without adding another
-         * coloured background.
-         */}
-        <div className="px-5 py-3.5 bg-muted/40 border-t border-border">
-          <div className="flex justify-between items-center flex-wrap gap-3">
-            <p
-              className={`font-semibold text-[14px] ${accentText}`}
-            >
-              Total{' '}
-              {isIncome
-                ? 'Income'
-                : 'Expenses'}
-            </p>
-
-            <div
-              className={`flex gap-5 text-[13px] ${accentText}`}
-            >
-              <span className="tabular-nums">
-                Projected:{' '}
-                <span className="font-semibold">
-                  {formatCurrency(
-                    totalProjected
-                  )}
-                </span>
-              </span>
-
-              <span className="tabular-nums">
-                Actual:{' '}
-                <span className="font-semibold">
-                  {formatCurrency(
-                    totalActual
-                  )}
-                </span>
-              </span>
+        <div className="px-5 py-4 bg-muted/40 border-t border-border grid grid-cols-1 sm:grid-cols-4 gap-4 items-center">
+          <p className={`font-semibold ${accentText}`}>Total {isIncome ? "Income" : "Expenses"}</p>
+          {[["Projected", totalProjected], ["Actual", totalActual], ["Variance", (isIncome ? totalActual - totalProjected : totalProjected - totalActual)]].map(([label, value]) => (
+            <div key={label} className="sm:text-right">
+              <p className="text-xs text-muted-foreground">{label}</p>
+              <p className={`font-semibold tabular-nums ${label === "Variance" ? value > 0 ? "text-success" : value < 0 ? "text-destructive" : "text-muted-foreground" : accentText}`}>{label === "Variance" && value !== 0 ? value > 0 ? "+" : "−" : ""}{formatCurrency(Math.abs(value))}</p>
             </div>
-          </div>
+          ))}
         </div>
       </div>
     );
@@ -1799,53 +1766,14 @@ const BudgetManagementTab = () => {
           </table>
         </div>
 
-        <div className="px-5 py-3.5 bg-muted/40 border-t border-border">
-          <div className="flex justify-between items-center flex-wrap gap-3">
-            <p
-              className={`font-semibold text-[14px] ${accentText}`}
-            >
-              Total
-            </p>
-
-            <div className="flex flex-wrap gap-5 text-[13px]">
-              <span
-                className={`${accentText} tabular-nums`}
-              >
-                Projection:{' '}
-                <span className="font-semibold">
-                  {formatCurrency(
-                    projTotal
-                  )}
-                </span>
-              </span>
-
-              <span
-                className={`${accentText} tabular-nums`}
-              >
-                Actual:{' '}
-                <span className="font-semibold">
-                  {formatCurrency(
-                    actualTotal
-                  )}
-                </span>
-              </span>
-
-              <span
-                className={`font-semibold tabular-nums ${
-                  varTotal >= 0
-                    ? 'text-success'
-                    : 'text-destructive'
-                }`}
-              >
-                {varTotal >= 0
-                  ? '+'
-                  : '-'}{' '}
-                {formatCurrency(
-                  Math.abs(varTotal)
-                )}
-              </span>
+        <div className="px-5 py-4 bg-muted/40 border-t border-border grid grid-cols-1 sm:grid-cols-4 gap-4 items-center">
+          <p className={`font-semibold ${accentText}`}>Total</p>
+          {[["Projected", projTotal], ["Actual", actualTotal], ["Variance", varTotal]].map(([label, value]) => (
+            <div key={label} className="sm:text-right">
+              <p className="text-xs text-muted-foreground">{label}</p>
+              <p className={`font-semibold tabular-nums ${label === "Variance" ? value > 0 ? "text-success" : value < 0 ? "text-destructive" : "text-muted-foreground" : accentText}`}>{label === "Variance" && value !== 0 ? value > 0 ? "+" : "−" : ""}{formatCurrency(Math.abs(value))}</p>
             </div>
-          </div>
+          ))}
         </div>
       </div>
     );

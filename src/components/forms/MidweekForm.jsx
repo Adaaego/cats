@@ -36,6 +36,7 @@ export default function MidweekForm({ onBack }) {
     numberChildren: "",
     numberAdults: "",
     sourceWalletId: "",
+        approvedBy: "",
   });
 
   const [isLoading, setIsLoading] = useState(false);
@@ -87,6 +88,10 @@ export default function MidweekForm({ onBack }) {
     e.preventDefault();
     if (!workspace.can("finance.create")) {
       setErrorMsg("You do not have permission to submit this form.");
+      return;
+    }
+    if (!formData.approvedBy.trim()) {
+      setErrorMsg("Enter the name of the approver.");
       return;
     }
     setIsLoading(true);
@@ -141,6 +146,7 @@ export default function MidweekForm({ onBack }) {
           type: "mid-week-service",
           sourceWalletId: selectedWallet.id,
           sourceWalletName: selectedWallet.name,
+          approvedBy: formData.approvedBy.trim(),
           timestamp: serverTimestamp(),
         };
 
@@ -152,6 +158,7 @@ export default function MidweekForm({ onBack }) {
           monthKey,
           walletId: selectedWallet.id,
           walletName: selectedWallet.name,
+            approvedBy: formData.approvedBy.trim(),
           sourceCollection: "service-records",
           sourceRecordId: serviceRecordRef.id,
           serviceType: "midweek",
@@ -176,6 +183,7 @@ export default function MidweekForm({ onBack }) {
         numberChildren: "",
         numberAdults: "",
         sourceWalletId: "",
+        approvedBy: "",
       });
 
       setTimeout(() => onBack(), 1500);
@@ -219,6 +227,8 @@ export default function MidweekForm({ onBack }) {
           />
           <div className="space-y-1.5"><p className="text-sm font-medium">Day of the week</p><div className="flex h-11 items-center gap-2 rounded-lg bg-secondary px-4 text-sm font-semibold text-secondary-foreground"><CalendarDays size={16} />{serviceDay || "Select a date"}</div><p className="text-xs text-muted-foreground">Automatically determined from the date.</p></div>
           </div></div>
+
+          <FormField label="Approved By" name="approvedBy" type="text" value={formData.approvedBy} onChange={handleInputChange} required />
 
           <div className="border-t border-border pt-6">
             <h3 className="section-heading flex items-center gap-3 mb-4"><span className="icon-container bg-success-soft text-success"><Wallet size={20} /></span>

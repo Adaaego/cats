@@ -177,6 +177,7 @@ const OrganizationLink = ({
 
     <div className="flex shrink-0 items-center gap-2">
       <StatusBadge status={organization.status} />
+                {inheritedLogo && <span className="text-xs text-muted-foreground">Logo inherited from {inheritedLogo.name}</span>}
 
       {onSelect && (
         <ChevronRight size={16} className="text-gray-400" />
@@ -249,6 +250,15 @@ const OrganizationDetails = ({
   const organization =
     organizationMap.get(organizationId) ?? null;
 
+  // Walk the already authorised platform organisation list, nearest parent first.
+  let logoSource = organization;
+  const visitedLogoIds = new Set();
+  while (logoSource && !logoSource.logoUrl && !visitedLogoIds.has(logoSource.id)) {
+    visitedLogoIds.add(logoSource.id);
+    const candidate = organizationMap.get(logoSource.parentId);
+    logoSource = candidate?.tenantId === organization?.tenantId && candidate?.status === "active" ? candidate : null;
+  }
+  const inheritedLogo = logoSource?.logoUrl && logoSource.id !== organization?.id ? logoSource : null;
   const parent = organization?.parentId
     ? organizationMap.get(organization.parentId)
     : null;
@@ -441,7 +451,7 @@ const OrganizationDetails = ({
       <div className="surface-card p-6 sm:p-8">
         <div className="flex flex-wrap items-start justify-between gap-5">
           <div className="flex items-center gap-5">
-            <OrganizationLogo organization={organization} large />
+            <OrganizationLogo organization={{...organization, logoUrl: organization.logoUrl || inheritedLogo?.logoUrl}} large />
 
             <div>
               <div className="flex flex-wrap items-center gap-3">

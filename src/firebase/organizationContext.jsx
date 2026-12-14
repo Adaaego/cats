@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { collection, doc, onSnapshot, query, where } from "firebase/firestore";
-import { db } from "./firebase.js";
+import { httpsCallable } from "firebase/functions";
+import { db, functions } from "./firebase.js";
 import { useAuth } from "./authContext";
 import { ROLES, ACCESS_SCOPE } from "../Lib/accessConfig";
 import { getWorkspaceType, getPermissions, WORKSPACE_TYPES } from "../Lib/permissions";
@@ -64,6 +65,17 @@ export function OrganizationProvider({ children }) {
   const validScope = workspaceType === WORKSPACE_TYPES.MONITORING ? accessScope === ACCESS_SCOPE.SUBTREE && role === ROLES.ADMIN : workspaceType === WORKSPACE_TYPES.OPERATIONAL && accessScope === ACCESS_SCOPE.OWN;
   const authorized = Boolean(scoped && current?.ready && !current.error && organization?.status === "active" && organization.tenantId === tenantId && membership?.status === "active" && membership.userId === uid && membership.tenantId === tenantId && membership.organizationId === organizationId && membership.role === role && membership.accessLevel === accessLevel && membership.accessScope === accessScope && validScope);
   const permissions = authorized ? getPermissions({ role, accessLevel, workspaceType, accessScope }) : [];
-  const value = { organization: authorized ? organization : null, workspaceType: authorized || auth.isPlatformOwner ? workspaceType : null, tenantId: authorized ? tenantId : null, organizationId: authorized ? organizationId : null, isLoading: Boolean(auth.isLoading || (scoped && !current?.ready)), error: current?.error ?? null, authorized, permissions, can: (permission) => permissions.includes(permission) };
+  const [branding, setBranding] = useState(null);
+  useEffect(() => {
+    if (!authorized || organization?.logoUrl) return;
+    let active = true;
+    // Branding failures must not block an otherwise authorised dashboard.
+    httpsCallable(functions, "resolveWorkspaceLogo")().then(({data}) => {
+      if (active) setBranding({key, ...data});
+    }).catch(error => console.warn("Unable to resolve inherited logo:", error));
+    return () => { active = false; };
+  }, [authorized, key, organization?.logoUrl, organization?.parentId]);
+  const logoUrl = authorized ? organization?.logoUrl || (branding?.key === key ? branding.logoUrl : null) : null;
+  const value = { logoUrl, organization: authorized ? organization : null, workspaceType: authorized || auth.isPlatformOwner ? workspaceType : null, tenantId: authorized ? tenantId : null, organizationId: authorized ? organizationId : null, isLoading: Boolean(auth.isLoading || (scoped && !current?.ready)), error: current?.error ?? null, authorized, permissions, can: (permission) => permissions.includes(permission) };
   return <OrganizationContext.Provider value={value}>{children}</OrganizationContext.Provider>;
 }

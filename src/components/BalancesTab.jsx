@@ -667,9 +667,10 @@ const BalancesTab = () => {
         {summaryReady && committedPercent !== null && (
           <div className="surface-card p-4 space-y-2">
             <div className="flex justify-between gap-3 text-sm">
-              <span className="text-muted-foreground">Committed funds</span>
+              <span className="text-muted-foreground">Wallet balance committed to obligations</span>
               <span className="font-semibold">{committedPercent.toFixed(1)}%</span>
             </div>
+            <p className="text-xs text-muted-foreground">{Math.max(0, 100 - committedPercent).toFixed(1)}% uncommitted · informational only; funds are not reserved.</p>
             <div className="h-2 rounded-full bg-secondary overflow-hidden" aria-hidden="true">
               <div className="h-full rounded-full bg-warning" style={{ width: `${Math.min(100, Math.max(0, committedPercent))}%` }} />
             </div>

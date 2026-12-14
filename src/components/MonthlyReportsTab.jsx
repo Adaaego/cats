@@ -42,6 +42,8 @@ const MonthlyReportsTab = () => {
   const scope = createWorkspaceScope(workspace);
   const now = new Date();
   const [reportView,setReportView] = useState("detailed");
+  const [annual,setAnnual] = useState(false);
+  const parishName = workspace.organization?.name || "Parish";
   const [selectedMonth,setSelectedMonth] = useState(now.getMonth());
   const [selectedYear,setSelectedYear] = useState(now.getFullYear());
   const [serviceRecords,setServiceRecords] = useState([]);
@@ -116,10 +118,10 @@ const MonthlyReportsTab = () => {
     expenses.forEach(r => add(r,"expense",clean(r.description) || clean(r.expenseType) || "Expense",clean(r.expenseType) || clean(r.description) || "Unclassified",r.amount,"manual"));
     return {rows: rows.sort((a,b)=>a.date-b.date),invalidCount};
   },[serviceRecords,incomes,expenses]);
-  const start = new Date(selectedYear,selectedMonth,1);
-  const end = new Date(selectedYear,selectedMonth+1,0);
-  const previousStart = new Date(selectedYear,selectedMonth-1,1);
-  const previousEnd = new Date(selectedYear,selectedMonth,0);
+  const start = new Date(selectedYear,annual ? 0 : selectedMonth,1);
+  const end = new Date(selectedYear,annual ? 12 : selectedMonth+1,0);
+  const previousStart = annual ? new Date(selectedYear-1,0,1) : new Date(selectedYear,selectedMonth-1,1);
+  const previousEnd = annual ? new Date(selectedYear-1,11,31) : new Date(selectedYear,selectedMonth,0);
   const current = inRange(rows,start,end);
   const previous = inRange(rows,previousStart,previousEnd);
   const ytd = inRange(rows,new Date(selectedYear,0,1),end);
@@ -128,16 +130,17 @@ const MonthlyReportsTab = () => {
   const expense = total(current,"expense");
   const movement = income-expense;
   const closing = opening+movement;
-  const weeks = getWeeks(selectedYear,selectedMonth);
-  const period = `${MONTHS[selectedMonth]} ${selectedYear}`;
-  const titles = {detailed:"Detailed Monthly Accounts", comparative:"Monthly Comparative Summary", closing:"Closing Accounts"};
+  // Annual reports group by calendar month; monthly reports retain their weekly breakdown.
+  const weeks = annual ? MONTHS.map((label,i)=>({label,start:new Date(selectedYear,i,1),end:new Date(selectedYear,i+1,0)})) : getWeeks(selectedYear,selectedMonth);
+  const period = annual ? String(selectedYear) : `${MONTHS[selectedMonth]} ${selectedYear}`;
+  const titles = {detailed:annual ? "Detailed Annual Accounts" : "Detailed Monthly Accounts", comparative:annual ? "Annual Comparative Summary" : "Monthly Comparative Summary", closing:"Closing Accounts"};
   const comparative = (type) => {
     const names = [...new Set([...previous,...ytd].filter(r=>r.type===type).map(r=>r.item))].sort((a,b)=>a.localeCompare(b));
-    return names.map(name=>({name,values:[previous,current,ytd].map(group=>total(group.filter(r=>r.item===name),type))}));
+    return names.map(name=>({name,values:(annual ? [previous,current] : [previous,current,ytd]).map(group=>total(group.filter(r=>r.item===name),type))}));
   };
   const handlePrint = () => {
     const old = document.title;
-    document.title = `St Monica - ${titles[reportView]} - ${period}`;
+    document.title = `${parishName} - ${titles[reportView]} - ${period}`;
     try { window.print(); } finally { document.title = old; }
   };
   if (loadingServices || loadingIncomes || loadingExpenses) return <p className="py-12 text-center text-muted-foreground">Loading report...</p>;
@@ -154,6 +157,8 @@ const MonthlyReportsTab = () => {
         body *:not(.accounts-print):not(.accounts-print *):not(:has(.accounts-print)) { display:none !important; }
         body *:has(.accounts-print) { display:block !important; position:static !important; width:auto !important; max-width:none !important; height:auto !important; max-height:none !important; overflow:visible !important; margin:0 !important; padding:0 !important; transform:none !important; animation:none !important; }
         .accounts-print, .accounts-print * { color:#111 !important; background:white !important; box-shadow:none !important; animation:none !important; transform:none !important; opacity:1 !important; }
+        .accounts-print .text-destructive { color:#b91c1c !important; }
+        .accounts-print .text-success { color:#166534 !important; }
         .accounts-print { border:0 !important; padding:0 !important; }
         .accounts-print .overflow-x-auto { overflow:visible !important; }
         .accounts-print table { width:100% !important; min-width:0 !important; font-size:10pt !important; }
@@ -163,18 +168,18 @@ const MonthlyReportsTab = () => {
         .accounts-print h3 { break-after:avoid; }
       }
     `}</style>
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow text-primary mb-2">Parish finances</p><h2 className="page-heading">Financial Reports</h2><p className="page-description mt-2">Prepare monthly accounts and comparative statements.</p></div><button type="button" disabled={invalidCount>0} onClick={handlePrint} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"><Printer size={16}/>Print report</button></div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow text-primary mb-2">Parish finances</p><h2 className="page-heading">Financial Reports</h2><p className="page-description mt-2">Prepare monthly or annual accounts and comparative statements.</p></div><button type="button" disabled={invalidCount>0} onClick={handlePrint} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"><Printer size={16}/>Print report</button></div>
     <div className="surface-card p-4 flex flex-wrap gap-4 items-end">
       <label className="flex flex-col gap-1 text-sm font-medium">Report<select className="rounded-lg border border-input bg-card p-2" value={reportView} onChange={e=>setReportView(e.target.value)}>{Object.entries(titles).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
-      <label className="flex flex-col gap-1 text-sm font-medium">Month<select className="rounded-lg border border-input bg-card p-2" value={selectedMonth} onChange={e=>setSelectedMonth(Number(e.target.value))}>{MONTHS.map((m,i)=><option key={m} value={i}>{m}</option>)}</select></label>
+      <label className="flex flex-col gap-1 text-sm font-medium">Period<select className="rounded-lg border border-input bg-card p-2" value={annual ? "annual" : "monthly"} onChange={e=>setAnnual(e.target.value === "annual")}><option value="monthly">Monthly</option><option value="annual">Full year</option></select></label>
+      {!annual && <label className="flex flex-col gap-1 text-sm font-medium">Month<select className="rounded-lg border border-input bg-card p-2" value={selectedMonth} onChange={e=>setSelectedMonth(Number(e.target.value))}>{MONTHS.map((m,i)=><option key={m} value={i}>{m}</option>)}</select></label>}
       <label className="flex flex-col gap-1 text-sm font-medium">Year<select className="rounded-lg border border-input bg-card p-2" value={selectedYear} onChange={e=>setSelectedYear(Number(e.target.value))}>{YEARS.map(y=><option key={y}>{y}</option>)}</select></label>
     </div>
     {invalidCount>0 && <p role="alert" className="rounded-lg bg-warning-soft p-3 text-warning text-sm">{invalidCount} entries have invalid dates or amounts. Correct them before printing.</p>}
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{[["Total income",income,"text-success"],["Total expenditure",expense,"text-destructive"],[movement<0?"Deficit":"Surplus / net movement",movement,movement<0?"text-destructive":"text-primary"]].map(([label,value,tone])=><div key={label} className="surface-card p-4"><p className="text-sm text-muted-foreground">{label}</p><p className={`financial-value text-2xl mt-2 ${tone}`}>GH₵{money(value)}</p></div>)}</div>
     <article className="accounts-print surface-card p-4 sm:p-7 space-y-5">
-      <div className="text-center border-b border-border pb-4"><p className="font-bold text-primary text-lg">ST. MONICA ANGLICAN CHURCH – BAATSONA</p><h3 className="font-semibold text-lg mt-2">{titles[reportView]}</h3><p className="text-sm text-muted-foreground">For the month ended {dateLabel(end)} · Amounts in GHS</p></div>
+      <div className="text-center border-b border-border pb-4">{workspace.logoUrl && <img src={workspace.logoUrl} alt="Parish logo" className="mx-auto mb-2 h-16 w-16 object-contain" onError={e=>{e.currentTarget.hidden=true;}} />}<p className="font-bold text-primary text-lg">{parishName}</p><h3 className="font-semibold text-lg mt-2">{titles[reportView]}</h3><p className="text-sm text-muted-foreground">For the {annual ? "year" : "month"} ended {dateLabel(end)} · Amounts in GHS</p></div>
       {reportView === "detailed" && <>
-        <p className="text-xs text-muted-foreground">Sunday–Saturday weeks within the selected month. Only weeks with recorded transactions are shown. Balance means income less expenditure for the week or month.</p>
         <div className="overflow-x-auto">
           <table className={`${tableClass} min-w-[620px]`}>
             <thead><tr className="text-muted-foreground">
@@ -189,23 +194,23 @@ const MonthlyReportsTab = () => {
                 const group = inRange(current, week.start, week.end);
                 return group.length > 0 ? <WeekRows key={i} {...{week, i, group, cell, numberCell}} /> : null;
               })}
-              {current.length === 0 && <tr><td colSpan={5} className={`${cell} py-8 text-center text-muted-foreground`}>No transactions recorded for this month.</td></tr>}
+              {current.length === 0 && <tr><td colSpan={5} className={`${cell} py-8 text-center text-muted-foreground`}>No transactions recorded for this period.</td></tr>}
             </tbody>
             <tfoot><tr className="bg-secondary font-bold">
               <td colSpan={2} className={cell}>Grand total</td>
-              <td className={numberCell}>{money(income)}</td>
-              <td className={numberCell}>{money(expense)}</td>
+              <td className={`${numberCell} text-success`}>{money(income)}</td>
+              <td className={`${numberCell} text-destructive`}>{money(expense)}</td>
               <td className={`${numberCell} ${movement < 0 ? "text-destructive" : "text-success"}`}>{money(movement)}</td>
             </tr></tfoot>
           </table>
         </div>
         <div className="rounded-xl bg-sidebar text-sidebar-foreground p-4 flex flex-wrap items-center justify-between gap-3">
-          <div><p className="font-semibold">{movement < 0 ? "Monthly deficit" : movement > 0 ? "Monthly surplus" : "Monthly net movement"}</p><p className="text-xs opacity-80">Based on recorded transactions</p></div>
+          <div><p className="font-semibold">{movement < 0 ? annual ? "Annual deficit" : "Monthly deficit" : movement > 0 ? annual ? "Annual surplus" : "Monthly surplus" : annual ? "Annual net movement" : "Monthly net movement"}</p><p className="text-xs opacity-80">Based on recorded transactions</p></div>
           <p className="financial-value text-2xl">GH₵{money(Math.abs(movement))}</p>
         </div>
       </>}
-      {reportView==="comparative" && ["income","expense"].map(type=><section key={type} className="space-y-2"><h3 className="section-heading">{type==="income"?"Income":"Expenditure"}</h3><div className="overflow-x-auto"><table className={tableClass}><thead className="bg-secondary"><tr><th className={`${cell} text-left`}>Item</th>{[`${MONTHS[previousStart.getMonth()]} ${previousStart.getFullYear()}`,period,"Year to date"].map(h=><th key={h} className={numberCell}>{h}</th>)}</tr></thead><tbody>{comparative(type).map(r=><tr key={r.name}><td className={cell}>{r.name}</td>{r.values.map((v,i)=><td key={i} className={numberCell}>{money(v)}</td>)}</tr>)}<tr className="bg-secondary font-semibold"><td className={cell}>Total</td>{[previous,current,ytd].map((g,i)=><td key={i} className={numberCell}>{money(total(g,type))}</td>)}</tr></tbody></table></div></section>)}
-      {reportView==="closing" && <><p className="text-sm text-muted-foreground">Recorded net movement only. Opening wallet balances, transfers, unpaid obligations and bank reconciliation are not included.</p><table className={tableClass}><tbody>{[["Recorded opening net movement",opening],["Income",income],["Less: expenditure",-expense],[movement<0?"Deficit":"Surplus",movement],["Recorded closing net movement",closing]].map(([label,value],i)=><tr key={label} className={i===4?"bg-secondary font-bold":""}><td className={cell}>{label}</td><td className={numberCell}>{money(value)}</td></tr>)}</tbody></table></>}
+      {reportView==="comparative" && ["income","expense"].map(type=><section key={type} className="space-y-2"><h3 className="section-heading">{type==="income"?"Income":"Expenditure"}</h3><div className="overflow-x-auto"><table className={tableClass}><thead className="bg-secondary"><tr><th className={`${cell} text-left`}>Item</th>{[annual ? String(selectedYear-1) : `${MONTHS[previousStart.getMonth()]} ${previousStart.getFullYear()}`,period,...(annual ? [] : ["Year to date"])].map(h=><th key={h} className={numberCell}>{h}</th>)}</tr></thead><tbody>{comparative(type).map(r=><tr key={r.name}><td className={cell}>{r.name}</td>{r.values.map((v,i)=><td key={i} className={`${numberCell} ${type === "expense" ? "text-destructive" : "text-success"}`}>{money(v)}</td>)}</tr>)}<tr className="bg-secondary font-semibold"><td className={cell}>Total</td>{(annual ? [previous,current] : [previous,current,ytd]).map((g,i)=><td key={i} className={`${numberCell} ${type === "expense" ? "text-destructive" : "text-success"}`}>{money(total(g,type))}</td>)}</tr></tbody></table></div></section>)}
+      {reportView==="closing" && <><p className="text-sm text-muted-foreground">Recorded net movement only. Opening wallet balances, transfers, unpaid obligations and bank reconciliation are not included.</p><table className={tableClass}><tbody>{[["Recorded opening net movement",opening],["Income",income],["Less: expenditure",-expense],[movement<0?"Deficit":"Surplus",movement],["Recorded closing net movement",closing]].map(([label,value],i)=><tr key={label} className={i===4?"bg-secondary font-bold":""}><td className={cell}>{label}</td><td className={`${numberCell} ${i === 2 ? "text-destructive" : i === 1 ? "text-success" : ""}`}>{money(value)}</td></tr>)}</tbody></table></>}
       <div className="report-signoff grid grid-cols-2 gap-8 pt-10 text-xs text-muted-foreground"><div className="border-t border-border pt-2">Prepared by / Date</div><div className="border-t border-border pt-2">Reviewed by / Date</div></div>
     </article>
   </div>;
@@ -214,18 +219,18 @@ const MonthlyReportsTab = () => {
 function WeekRows({ week, i, group, cell, numberCell }) {
   const movement = net(group);
   return <>
-    <tr className="font-semibold text-primary"><td className={`${cell} pt-5`} colSpan={5}>Week {i + 1} · {dateLabel(week.start)} – {dateLabel(week.end)}</td></tr>
+    <tr className="font-semibold text-primary"><td className={`${cell} pt-5`} colSpan={5}>{week.label || `Week ${i + 1}`} · {dateLabel(week.start)} – {dateLabel(week.end)}</td></tr>
     {group.map(r => <tr key={r.id}>
       <td className={`${cell} whitespace-nowrap`}>{dateLabel(r.date)}</td>
       <td className={cell}>{r.description}</td>
-      <td className={numberCell}>{r.type === "income" ? money(r.amount) : "—"}</td>
-      <td className={numberCell}>{r.type === "expense" ? money(r.amount) : "—"}</td>
+      <td className={`${numberCell} text-success`}>{r.type === "income" ? money(r.amount) : "—"}</td>
+      <td className={`${numberCell} text-destructive`}>{r.type === "expense" ? money(r.amount) : "—"}</td>
       <td className={numberCell}>—</td>
     </tr>)}
     <tr className="font-semibold border-t border-border">
-      <td className={cell} colSpan={2}>Week {i + 1} subtotal</td>
-      <td className={numberCell}>{money(total(group, "income"))}</td>
-      <td className={numberCell}>{money(total(group, "expense"))}</td>
+      <td className={cell} colSpan={2}>{week.label || `Week ${i + 1}`} subtotal</td>
+      <td className={`${numberCell} text-success`}>{money(total(group, "income"))}</td>
+      <td className={`${numberCell} text-destructive`}>{money(total(group, "expense"))}</td>
       <td className={`${numberCell} ${movement < 0 ? "text-destructive" : "text-success"}`}>{money(movement)}</td>
     </tr>
   </>;

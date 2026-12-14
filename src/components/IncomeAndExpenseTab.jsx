@@ -275,7 +275,7 @@ const IncomeAndExpenseTab = () => {
           type: "income", source: "service", date: record.date,
           amount: Number(amount), description: label, category: label,
           wallet: cleanMetadata(record.sourceWalletName), 
-          approvedBy: "Service Record", timestamp: record.timestamp || null,
+          approvedBy: cleanMetadata(record.approvedBy) || "Not recorded", timestamp: record.timestamp || null,
         }));
       });
   }, [serviceRecords]);
