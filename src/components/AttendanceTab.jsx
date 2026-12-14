@@ -1,3 +1,4 @@
+import AttendanceSessions from "./AttendanceSessions";
 import { useOrganization } from "../firebase/organizationContext";
 import { useEffect, useMemo, useState } from "react";
 
@@ -53,7 +54,7 @@ const snapToSunday = (dateStr) => {
   return toDateStr(date);
 };
 
-export default function AttendanceTab() {
+function LegacyAttendanceTab() {
   // The dashboard remounts when the authenticated workspace changes.
   const workspace = useOrganization();
   const [members, setMembers] = useState(
@@ -885,4 +886,10 @@ export default function AttendanceTab() {
       </div>
     </div>
   );
+}
+
+// Keep the previous Sunday register available without merging distinct service sessions.
+export default function AttendanceTab() {
+  const [view,setView] = useState("history");
+  return <div className="space-y-4"><div className="flex flex-wrap gap-2">{[["history","Attendance History"],["take","Take Attendance"],["legacy","Previous Sunday Register"]].map(([id,label])=><button key={id} className={`rounded-lg px-3 py-2 text-sm ${view===id?"bg-primary text-primary-foreground":"bg-muted"}`} onClick={()=>setView(id)}>{label}</button>)}</div>{view==="legacy"?<LegacyAttendanceTab/>:<AttendanceSessions key={view} history={view==="history"}/>}</div>;
 }

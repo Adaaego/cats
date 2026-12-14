@@ -21,6 +21,7 @@ const normalizeLatestRecordsByDate = (snapshot) => {
 
   snapshot.docs.forEach((docSnap) => {
     const data = docSnap.data();
+    if (data.schema === 2) return;
     const date = data?.date;
 
     if (!date) return;
@@ -111,3 +112,47 @@ export const subscribeToAttendanceWindow = (
     }
   );
 };
+
+// A deterministic session key prevents duplicate sessions for the same service.
+import { runTransaction, serverTimestamp } from "firebase/firestore";
+import { db } from "../firebase/firebase";
+export const sessionKey = (date, type, number) => `session_${date}_${type}_${number}`;
+export function watchSessions(workspace, callback, onError) {
+  return onSnapshot(createWorkspaceScope(workspace).collection(ATTENDANCE_COLLECTION), snap => {
+    callback(snap.docs.map(d => ({ ...d.data(), id: d.id })).filter(d => d.schema === 2).sort((a,b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id)));
+  }, onError);
+}
+export async function changeSession(workspace, selection, action, value, uid) {
+  const ref = createWorkspaceScope(workspace).doc(ATTENDANCE_COLLECTION, sessionKey(selection.date, selection.type, selection.number));
+  // Transactions read the latest server state so two phones cannot overwrite each other's marks.
+  return runTransaction(db, async tx => {
+    const snap = await tx.get(ref);
+    const current = snap.exists() ? snap.data() : null;
+    if (action === "start") {
+      if (current) return;
+      tx.set(ref, { schema: 2, ...selection, status: "open", presentMemberIds: [], rosterIds: value, adultVisitorCount: 0, childrenCount: 0, recordedByUid: uid, updatedAt: serverTimestamp() });
+      return;
+    }
+    if (!current) throw new Error("Start the session first.");
+    if (action === "reopen") {
+      if (current.status !== "closed") throw new Error("Session is already open.");
+      tx.update(ref, { status: "open", updatedAt: serverTimestamp() });
+      return;
+    }
+    if (current.status !== "open") throw new Error("Attendance is closed.");
+    const patch = { updatedAt: serverTimestamp() };
+    if (action === "mark") {
+      const ids = new Set(current.presentMemberIds);
+      if (value.present) ids.add(value.id); else ids.delete(value.id);
+      patch.presentMemberIds = [...ids];
+      patch.rosterIds = [...new Set([...current.rosterIds, value.id])];
+    } else if (action === "counts") {
+      patch[value.field] = value.count;
+    } else if (action === "close") {
+      patch.status = "closed";
+      patch.closedByUid = uid;
+      patch.closedAt = serverTimestamp();
+    } else throw new Error("Unknown attendance action.");
+    tx.update(ref, patch);
+  });
+}

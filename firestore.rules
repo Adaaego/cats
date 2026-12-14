@@ -76,6 +76,36 @@ service cloud.firestore {
       allow get: if isPlatformOwner() || canReadWorkspace(organizationId);
       allow list: if isPlatformOwner();
       allow write: if false;
+      // Sessions are writable only by contributors assigned to this parish.
+      match /attendanceRecords/{sessionId} {
+        function writer() {
+          return canReadWorkspace(organizationId) && userProfile().accessLevel == 'contributor';
+        }
+        function valid(d) {
+          return d.keys().hasOnly(['schema','date','type','number','status','presentMemberIds','rosterIds','adultVisitorCount','childrenCount','recordedByUid','updatedAt','closedByUid','closedAt'])
+            && d.schema == 2 && d.date is string && d.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+            && d.type in ['sunday','midweek','special'] && d.number in ['1','2','3','4','5']
+            && sessionId == 'session_' + d.date + '_' + d.type + '_' + d.number
+            && d.presentMemberIds is list && d.rosterIds is list
+            && d.rosterIds.hasAll(d.presentMemberIds)
+            && d.presentMemberIds.size() == d.presentMemberIds.toSet().size()
+            && d.adultVisitorCount is int && d.adultVisitorCount >= 0 && d.adultVisitorCount <= 100000
+            && d.childrenCount is int && d.childrenCount >= 0 && d.childrenCount <= 100000
+            && d.updatedAt == request.time;
+        }
+        allow create: if writer() && valid(request.resource.data)
+          && request.resource.data.status == 'open' && request.resource.data.recordedByUid == request.auth.uid
+          && request.resource.data.presentMemberIds.size() == 0
+          && !request.resource.data.keys().hasAny(['closedByUid','closedAt']);
+        allow update: if writer() && resource.data.schema == 2 && valid(request.resource.data)
+          && ((resource.data.status == 'open' && request.resource.data.status == 'open'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['presentMemberIds','rosterIds','adultVisitorCount','childrenCount','updatedAt']))
+          || (resource.data.status == 'open' && request.resource.data.status == 'closed'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','closedByUid','closedAt','updatedAt'])
+            && request.resource.data.closedByUid == request.auth.uid && request.resource.data.closedAt == request.time)
+          || (resource.data.status == 'closed' && request.resource.data.status == 'open' && canContribute(organizationId)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])));
+      }
       match /{collectionName}/{documentId} {
         allow read: if canReadWorkspace(organizationId)
           && ((userProfile().role == 'admin' && (operationalCollection(collectionName) || collectionName == 'audit_logs'))
@@ -90,11 +120,11 @@ service cloud.firestore {
           && request.resource.data.phoneNumber is string && request.resource.data.phoneNumber.size() > 0
           && request.resource.data.get('birthday', '') is string
           && request.resource.data.status == 'active' && request.resource.data.createdAt == request.time;
-        allow create: if canContribute(organizationId) && operationalCollection(collectionName)
+        allow create: if canContribute(organizationId) && operationalCollection(collectionName) && collectionName != 'attendanceRecords'
           && !request.resource.data.keys().hasAny(protectedFields());
-        allow update: if canContribute(organizationId) && operationalCollection(collectionName)
+        allow update: if canContribute(organizationId) && operationalCollection(collectionName) && collectionName != 'attendanceRecords'
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(protectedFields());
-        allow delete: if canContribute(organizationId) && operationalCollection(collectionName);
+        allow delete: if canContribute(organizationId) && operationalCollection(collectionName) && collectionName != 'attendanceRecords';
       }
     }
     match /memberships/{membershipId} {

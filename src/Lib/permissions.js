@@ -50,7 +50,7 @@ const readPermissions = {
 const writePermissions = {
   [ROLES.ADMIN]: [P.FINANCE_CREATE, P.FINANCE_EDIT, P.FINANCE_DELETE, P.MEMBERS_DELETE, P.ATTENDANCE_DELETE, P.ACCOUNTS_MANAGE, P.BUDGET_MANAGE, P.OBLIGATIONS_MANAGE, ...attendanceWrite],
   [ROLES.DATA_ENTRY]: [P.FINANCE_CREATE, P.ACCOUNTS_READ],
-  [ROLES.ATTENDANCE]: [P.MEMBERS_CREATE],
+  [ROLES.ATTENDANCE]: [P.MEMBERS_CREATE, P.ATTENDANCE_CREATE, P.ATTENDANCE_EDIT],
 };
 
 // UI permissions only. Firestore rules and callable functions must enforce access independently.
