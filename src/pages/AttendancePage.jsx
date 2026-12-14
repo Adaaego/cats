@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { signOut } from "firebase/auth";
-import { Church, LogOut, Search, UserPlus, X } from "lucide-react";
+import { Church, LogOut, UserPlus, X } from "lucide-react";
 import { auth } from "../firebase/firebase";
 import { useAuth } from "../firebase/authContext";
 import { useOrganization } from "../firebase/organizationContext";
 import { members as memberService } from "../Lib/memberService";
 import { BirthdayPicker } from "../components/MembersTab";
-import AttendanceTab from "../components/AttendanceTab";
+import { AttendanceHistory } from "../components/AttendanceTab";
+import AttendanceSessions from "../components/AttendanceSessions";
 
 const emptyMember = { fullName: "", phoneNumber: "", birthday: "", status: "active" };
 const inputClass = "w-full rounded-lg border border-input bg-background px-3 py-3 text-sm";
@@ -21,26 +22,12 @@ export default function AttendancePage() {
 
 function AttendanceWorkspace({ workspace }) {
   const [tab, setTab] = useState("take");
-  const [members, setMembers] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-  const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyMember);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const canAdd = workspace.can("members.create");
-
-  useEffect(() => memberService.subscribe(workspace, list => {
-    setMembers(list.filter(member => member.status !== "inactive"));
-    setLoading(false);
-    setLoadError("");
-  }, err => {
-    console.error("Unable to load parish members:", err);
-    setLoadError("Unable to load members. Check your connection and parish access.");
-    setLoading(false);
-  }), [workspace.organizationId]);
 
   async function addMember(event) {
     event.preventDefault();
@@ -64,12 +51,20 @@ function AttendanceWorkspace({ workspace }) {
     }
   }
 
-  const visibleMembers = members.filter(member =>
-    (member.fullName || "").toLowerCase().includes(search.trim().toLowerCase()));
+  useEffect(() => {
+    // Match the browser chrome to the header while this workspace is mounted.
+    let meta = document.querySelector('meta[name="theme-color"]');
+    const created = !meta;
+    if (!meta) { meta = document.createElement("meta"); meta.name = "theme-color"; document.head.appendChild(meta); }
+    const previous = meta.getAttribute("content");
+    const header = document.querySelector("#attendance-header");
+    if (header) meta.content = getComputedStyle(header).backgroundColor;
+    return () => { if (created) meta.remove(); else if (previous === null) meta.removeAttribute("content"); else meta.content = previous; };
+  }, []);
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <header className="border-b border-border bg-card">
+      <header id="attendance-header" className="border-b border-border bg-card" style={{paddingTop:"env(safe-area-inset-top, 0px)"}}>
         <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-3 px-4 py-4">
           {workspace.logoUrl ? <img src={workspace.logoUrl} alt="Parish logo" className="size-12 shrink-0 object-contain" /> : <Church className="size-10 shrink-0 text-primary" />}
           <div className="min-w-0 flex-1">
@@ -80,7 +75,8 @@ function AttendanceWorkspace({ workspace }) {
         </div>
       </header>
       <main className="mx-auto max-w-5xl space-y-5 px-4 py-5">
-        <div className="flex justify-end">
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="page-heading">Attendance</h1>
           {canAdd && <button type="button" className={primaryClass} disabled={saving} onClick={() => { setShowForm(!showForm); setError(""); setMessage(""); }}><UserPlus size={17} /> Add Member</button>}
         </div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -93,17 +89,10 @@ function AttendanceWorkspace({ workspace }) {
           <button className={primaryClass} disabled={saving}>{saving ? "Saving…" : "Save Member"}</button>
         </form>}
         <nav aria-label="Attendance sections" className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
-          {[["take", "Take Attendance"], ["history", "Attendance History"]].map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)} className={`rounded-lg px-2 py-3 text-sm font-semibold ${tab === id ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>{label}</button>)}
+          {[["take", "Take Attendance"], ["history", "Attendance Register"]].map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)} className={`rounded-lg px-2 py-3 text-sm font-semibold transition-colors duration-200 ${tab === id ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>{label}</button>)}
         </nav>
-        {tab === "history" ? <AttendanceTab /> : <section className="space-y-4">
-          <h1 className="page-heading">Take Attendance</h1>
-          {/* Session writes stay disabled until the shared lifecycle and rules are ready. */}
-          <p className="rounded-lg border border-border bg-card p-3 text-sm text-muted-foreground">Attendance recording will be enabled in the next update. You can register members and view attendance history now.</p>
-          <div className="relative"><Search size={17} className="absolute left-3 top-3.5 text-muted-foreground" /><input aria-label="Search members" className={`${inputClass} pl-10`} placeholder="Search members…" value={search} onChange={e => setSearch(e.target.value)} /></div>
-          <div className="surface-card divide-y divide-border">
-            {loading ? <p className="p-4 text-sm">Loading members…</p> : loadError ? <p role="alert" className="p-4 text-sm text-destructive">{loadError}</p> : visibleMembers.length ? visibleMembers.map(member => <div key={member.id} className="px-4 py-3 text-sm font-medium">{member.fullName}</div>) : <p className="p-4 text-sm text-muted-foreground">No members found.</p>}
-          </div>
-        </section>}
+        <style>{`@keyframes attendance-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } } @media (prefers-reduced-motion: no-preference) { .attendance-enter { animation: attendance-enter 180ms ease-out; } }`}</style>
+        <div key={tab} className="attendance-enter">{tab === "take" ? <AttendanceSessions /> : <AttendanceHistory compact />}</div>
       </main>
     </div>
   );

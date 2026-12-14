@@ -18,10 +18,14 @@ const getRecordTimestampScore = (data) => {
 
 const normalizeLatestRecordsByDate = (snapshot) => {
   const latestByDate = {};
+  const sessions = [];
 
   snapshot.docs.forEach((docSnap) => {
     const data = docSnap.data();
-    if (data.schema === 2) return;
+    if (data.schema === 2) {
+      if (data.status === "closed") sessions.push({ ...data, id: docSnap.id });
+      return;
+    }
     const date = data?.date;
 
     if (!date) return;
@@ -38,13 +42,14 @@ const normalizeLatestRecordsByDate = (snapshot) => {
     }
   });
 
-  return Object.entries(latestByDate)
+  const legacy = Object.entries(latestByDate)
     .map(([date, value]) => ({
       id: value.id,
       date,
       ...value.data,
     }))
     .sort((a, b) => a.date.localeCompare(b.date));
+  return [...legacy, ...sessions].sort((a,b) => a.date.localeCompare(b.date));
 };
 
 const buildPresenceMap = (records) => {
@@ -57,9 +62,9 @@ const buildPresenceMap = (records) => {
       : [];
     const absentMemberIds = Array.isArray(record.absentMemberIds)
       ? record.absentMemberIds
-      : [];
+      : (record.rosterIds || []).filter(id => !presentMemberIds.includes(id));
 
-    map[date] = {
+    map[date] ||= {
       hasRecord: true,
       members: {},
     };
@@ -87,7 +92,8 @@ export const subscribeToAttendanceWindow = (
   startDate,
   endDate,
   callback,
-  onError
+  onError,
+  { allServices = false } = {}
 ) => {
   const q = query(
     createWorkspaceScope(workspace).collection(ATTENDANCE_COLLECTION),
@@ -98,7 +104,7 @@ export const subscribeToAttendanceWindow = (
   return onSnapshot(
     q,
     (snapshot) => {
-      const records = normalizeLatestRecordsByDate(snapshot);
+      const records = normalizeLatestRecordsByDate(snapshot).filter(record => allServices || (record.schema === 2 ? record.type === "sunday" : new Date(`${record.date}T00:00:00`).getDay() === 0));
       const presenceMap = buildPresenceMap(records);
 
       callback({

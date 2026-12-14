@@ -3,6 +3,7 @@ import { useOrganization } from "../firebase/organizationContext";
 import { useEffect, useMemo, useState } from "react";
 
 import {
+  Search,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -54,7 +55,7 @@ const snapToSunday = (dateStr) => {
   return toDateStr(date);
 };
 
-function LegacyAttendanceTab() {
+function LegacyAttendanceTab({ allServices = false, compact = false }) {
   // The dashboard remounts when the authenticated workspace changes.
   const workspace = useOrganization();
   const [members, setMembers] = useState(
@@ -105,6 +106,7 @@ function LegacyAttendanceTab() {
    * Absence filters help identify members who have not attended
    * within a selected recent period.
    */
+  const [search, setSearch] = useState("");
   const [
     absenceFilter,
     setAbsenceFilter,
@@ -128,7 +130,7 @@ function LegacyAttendanceTab() {
    * anchor = 27 Sep
    * columns = 6 Sep, 13 Sep, 20 Sep, 27 Sep
    */
-  const sundayDates = useMemo(() => {
+  const windowDates = useMemo(() => {
     const anchor =
       parseDateStr(anchorSunday);
 
@@ -152,6 +154,9 @@ function LegacyAttendanceTab() {
       }
     );
   }, [anchorSunday]);
+
+  // Full history uses recorded dates in the same four-week window.
+  const sundayDates = allServices ? Object.keys(weekPresence).sort() : windowDates;
 
   /*
    * Only active members appear in attendance.
@@ -196,11 +201,9 @@ function LegacyAttendanceTab() {
 
     const unsubscribe =
       subscribeToAttendanceWindow(workspace, 
-        sundayDates[0],
+        windowDates[0],
 
-        sundayDates[
-          SUNDAYS_PER_PAGE - 1
-        ],
+        windowDates[SUNDAYS_PER_PAGE - 1],
 
         ({ presenceMap }) => {
           setWeekPresence(
@@ -221,11 +224,12 @@ function LegacyAttendanceTab() {
           setLoadingAttendance(
             false
           );
-        }
+        },
+        { allServices }
       );
 
     return () => unsubscribe();
-  }, [sundayDates]);
+  }, [windowDates, allServices]);
 
   /*
    * Three months of history is loaded separately because absence
@@ -252,11 +256,12 @@ function LegacyAttendanceTab() {
           console.error(
             "Error loading attendance history:",
             error
-          )
+          ),
+        { allServices }
       );
 
     return () => unsubscribe();
-  }, []);
+  }, [allServices]);
 
   const goToPreviousSundays = () => {
     const date =
@@ -372,11 +377,8 @@ function LegacyAttendanceTab() {
   };
 
   const displayedMembers =
-    absenceFilter === "all"
-      ? members
-      : getMembersAbsentFor(
-          absenceFilter
-        );
+    (absenceFilter === "all" ? members : getMembersAbsentFor(absenceFilter))
+      .filter(member => (member.fullName || "").toLowerCase().includes(search.trim().toLowerCase()));
 
   const filters = [
     {
@@ -411,14 +413,12 @@ function LegacyAttendanceTab() {
 
   const rangeStart =
     parseDateStr(
-      sundayDates[0]
+      windowDates[0]
     );
 
   const rangeEnd =
     parseDateStr(
-      sundayDates[
-        SUNDAYS_PER_PAGE - 1
-      ]
+      windowDates[SUNDAYS_PER_PAGE - 1]
     );
 
   const rangeLabel = `${rangeStart.toLocaleDateString(
@@ -436,10 +436,10 @@ function LegacyAttendanceTab() {
   return (
     <div className="min-w-0 space-y-6 animate-page-enter">
       {/* Page heading */}
-      <div>
+      {!compact && <div>
         <p className="eyebrow mb-2 text-primary">Congregation management</p>
         <h2 className="page-heading">
-          Sunday Attendance
+          {allServices ? "Full Attendance History" : "Sunday Attendance"}
         </h2>
 
         <p className="mt-2 text-[15px] sm:text-base text-muted-foreground">
@@ -447,12 +447,12 @@ function LegacyAttendanceTab() {
         </p>
 
         <p className="mt-1 text-[13px] text-muted-foreground">
-          Review closed Sunday attendance records.
+          Review closed attendance records.
         </p>
-      </div>
+      </div>}
 
       {/* Date navigation and export */}
-      <div className="surface-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="surface-card grid gap-3 p-4 sm:grid-cols-[1fr_auto] sm:items-center">
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={
@@ -583,36 +583,14 @@ function LegacyAttendanceTab() {
             Export
           </span>
         </button>
-      </div>
-
-      {/* Absence filters */}
-      <div className="surface-card p-4">
-        <h3 className="text-[14px] font-semibold text-foreground mb-3">
-          Filter by Absence
-        </h3>
-
-        <div className="flex gap-2 flex-wrap">
-          {filters.map(
-            (filter) => (
-              <button
-                key={filter.id}
-                aria-pressed={absenceFilter === filter.id}
-                onClick={() =>
-                  setAbsenceFilter(
-                    filter.id
-                  )
-                }
-                className={`px-4 py-2 rounded-xl font-medium text-[13px] transition-colors ${
-                  absenceFilter ===
-                  filter.id
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-card border border-border text-muted-foreground hover:bg-secondary"
-                }`}
-              >
-                {filter.label}
-              </button>
-            )
-          )}
+        <div className="flex w-full flex-wrap items-center gap-2 sm:col-span-2">
+          <div className="relative min-w-0 flex-1">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <input aria-label="Search register members" placeholder="Search members…" value={search} onChange={e => setSearch(e.target.value)} className="w-full rounded-lg border border-border bg-background py-2.5 pl-9 pr-3 text-sm" />
+          </div>
+          <select aria-label="Filter by absence" value={absenceFilter} onChange={e => setAbsenceFilter(e.target.value)} className="rounded-lg border border-border bg-background p-2.5 text-sm">
+            {filters.map(filter => <option key={filter.id} value={filter.id}>{filter.id === "all" ? "All members" : `${filter.label} absent`}</option>)}
+          </select>
         </div>
       </div>
 
@@ -620,7 +598,7 @@ function LegacyAttendanceTab() {
       <div className="surface-card overflow-hidden">
         <div className="border-b border-border p-4">
           <h3 className="section-heading">Attendance register</h3>
-          <p className="page-description mt-1">{displayedMembers.length} members shown · Four Sundays</p>
+          <p className="page-description mt-1">{displayedMembers.length} members shown · {allServices ? "Recorded service dates" : "Four Sundays"}</p>
         </div>
         <div
           className="overflow-x-auto"
@@ -687,7 +665,7 @@ function LegacyAttendanceTab() {
                 <tr>
                   <td
                     colSpan={
-                      SUNDAYS_PER_PAGE +
+                      sundayDates.length +
                       1
                     }
                     className="px-6 py-16 text-center text-[14px] text-muted-foreground"
@@ -887,9 +865,12 @@ function LegacyAttendanceTab() {
     </div>
   );
 }
-
-// Keep the previous Sunday register available without merging distinct service sessions.
+// Both workspaces use the original member-by-date register.
+export function AttendanceHistory({ compact = false }) {
+  return <LegacyAttendanceTab compact={compact} />;
+}
 export default function AttendanceTab() {
-  const [view,setView] = useState("history");
-  return <div className="space-y-4"><div className="flex flex-wrap gap-2">{[["history","Attendance History"],["take","Take Attendance"],["legacy","Previous Sunday Register"]].map(([id,label])=><button key={id} className={`rounded-lg px-3 py-2 text-sm ${view===id?"bg-primary text-primary-foreground":"bg-muted"}`} onClick={()=>setView(id)}>{label}</button>)}</div>{view==="legacy"?<LegacyAttendanceTab/>:<AttendanceSessions key={view} history={view==="history"}/>}</div>;
+  const [take,setTake] = useState(false);
+  const workspace = useOrganization();
+  return <div className="space-y-4">{workspace.can("attendance.edit") && <button type="button" className="rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground" onClick={()=>setTake(!take)}>{take?"Back to Attendance History":"Take Attendance"}</button>}{take?<AttendanceSessions/>:<AttendanceHistory/>}</div>;
 }
