@@ -177,9 +177,7 @@ const MonthlyReportsTab = () => {
     return names.map(name=>({name,values:(annual ? [previous,current] : [previous,current,ytd]).map(group=>total(group.filter(r=>r.item===name),type))}));
   };
   const handlePrint = () => {
-    const old = document.title;
-    document.title = "";
-    try { window.print(); } finally { document.title = old; }
+    window.print();
   };
   if (loadingServices || loadingIncomes || loadingExpenses) return <p className="py-12 text-center text-muted-foreground">Loading report...</p>;
   if (loadError) return <p role="alert" className="surface-card p-5 text-destructive">Unable to load all financial records. Reload before preparing accounts.</p>;
@@ -189,24 +187,26 @@ const MonthlyReportsTab = () => {
 
   return <div className="space-y-5 animate-page-enter">
     <style>{`
-      @page { size: A4 portrait; margin: 12mm; }
+      @page { size: A4 portrait; margin: 0; }
       @media print {
         html, body { height:auto !important; overflow:visible !important; background:white !important; }
         body *:not(.accounts-print):not(.accounts-print *):not(:has(.accounts-print)) { display:none !important; }
         body *:has(.accounts-print) { display:block !important; position:static !important; width:auto !important; max-width:none !important; height:auto !important; max-height:none !important; overflow:visible !important; margin:0 !important; padding:0 !important; transform:none !important; animation:none !important; }
-        .accounts-print, .accounts-print * { color:#111 !important; background:white !important; box-shadow:none !important; animation:none !important; transform:none !important; opacity:1 !important; }
+        .accounts-print, .accounts-print * { print-color-adjust:exact; -webkit-print-color-adjust:exact; box-shadow:none !important; animation:none !important; transform:none !important; }
         .accounts-print .text-destructive { color:#b91c1c !important; }
         .accounts-print .text-success { color:#166534 !important; }
-        .accounts-print { border:0 !important; padding:0 !important; }
+        .accounts-print { border:0 !important; padding:12mm !important; border-radius:0 !important; }
         .accounts-print .overflow-x-auto { overflow:visible !important; }
         .accounts-print table { width:100% !important; min-width:0 !important; font-size:10pt !important; }
-        .accounts-print th, .accounts-print td { border-bottom:1px solid #ccc !important; padding:5px !important; }
+        .accounts-print th, .accounts-print td { padding:5px !important; }
         .accounts-print thead { display:table-header-group; }
         .accounts-print tr, .report-signoff { break-inside:avoid; }
+        .accounts-print tfoot { display:table-row-group; }
         .accounts-print h3 { break-after:avoid; }
       }
     `}</style>
     <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow text-primary mb-2">Parish finances</p><h2 className="page-heading">Financial Reports</h2><p className="page-description mt-2">Prepare monthly or annual accounts and comparative statements.</p></div><button type="button" disabled={invalidCount>0 || !positionReady || start>end} onClick={handlePrint} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"><Printer size={16}/>Print report</button></div>
+    <p className="text-xs text-muted-foreground print:hidden">In the print dialog, turn off headers and footers if your browser displays the page URL.</p>
     <div className="surface-card p-4 flex flex-wrap gap-4 items-end">
       <label className="flex flex-col gap-1 text-sm font-medium">Report<select className="rounded-lg border border-input bg-card p-2" value={reportView} onChange={e=>setReportView(e.target.value)}>{Object.entries(titles).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
       <label className="flex flex-col gap-1 text-sm font-medium">Period<select className="rounded-lg border border-input bg-card p-2" value={annual ? "annual" : "monthly"} onChange={e=>setAnnual(e.target.value === "annual")}><option value="monthly">Monthly</option><option value="annual">Full year</option></select></label>

@@ -293,7 +293,7 @@ const IncomeAndExpenseTab = () => {
         category: cleanMetadata(income.itemCategory) || cleanMetadata(income.incomeType) || "Unclassified",
         wallet: cleanMetadata(income.sourceWalletName),
         
-        approvedBy: income.approvedBy || "-",
+        approvedBy: income.recordedBy || (income.approvedBy ? `${income.approvedBy} (legacy approver)` : "Not recorded"),
         timestamp: income.timestamp || null,
       }));
   }, [incomes]);

@@ -1,3 +1,4 @@
+import { resolveOrganizationLogo } from "../../Lib/organizationLogo";
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
@@ -212,10 +213,16 @@ const OrganizationNode = ({
 };
 
 const OrganizationTree = ({
-  organizations = [],
+  organizations: sourceOrganizations = [],
   onBack,
   onViewOrganization,
 }) => {
+  const organizations = useMemo(() => {
+    const map = new Map(sourceOrganizations.map(item => [item.id, item]));
+    return sourceOrganizations.map(item => ({
+      ...item, logoUrl: resolveOrganizationLogo(item, map)?.logoUrl,
+    }));
+  }, [sourceOrganizations]);
   const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
 

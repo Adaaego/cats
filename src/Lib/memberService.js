@@ -105,6 +105,18 @@ export const members = {
     return submitMember(workspace, data);
   },
 
+  async update(workspace, id, data) {
+    if (!workspace.can?.("members.edit")) throw new Error("Member edit permission is required.");
+    const fullName = data.fullName.trim();
+    const phoneNumber = data.phoneNumber.trim();
+    if (!fullName || !phoneNumber) throw new Error("Name and phone number are required.");
+    if (!["active", "inactive"].includes(data.status)) throw new Error("Invalid member status.");
+    // Update only editable fields so the member ID and attendance links remain intact.
+    await updateDoc(createWorkspaceScope(workspace).doc(MEMBERS_COLLECTION, id), {
+      fullName, phoneNumber, status: data.status, birthday: validateBirthday(data.birthday),
+    });
+  },
+
   async updateBirthday(workspace, id, birthday) {
     if (!workspace.can?.("members.edit")) throw new Error("Member edit permission is required.");
     await updateDoc(createWorkspaceScope(workspace).doc(MEMBERS_COLLECTION, id), { birthday: validateBirthday(birthday) });

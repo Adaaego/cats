@@ -1,3 +1,4 @@
+import { useAuth } from "../../firebase/authContext";
 import { useOrganization } from "../../firebase/organizationContext";
 import { createWorkspaceScope } from "../../Lib/firestoreScope";
 import { useEffect, useMemo, useState } from "react";
@@ -34,6 +35,8 @@ const normalizeWallet = (id, data) => ({
 
 const IncomeForm = ({ onBack }) => {
   const workspace = useOrganization();
+  const { authUser, userProfile } = useAuth();
+  const recorderName = userProfile?.displayName || authUser?.displayName || "";
   // The dashboard remounts forms when the authorized workspace changes.
   // Use that workspace for every reference, including related transaction records.
   const scope = createWorkspaceScope(workspace);
@@ -90,7 +93,7 @@ const IncomeForm = ({ onBack }) => {
     incomeType: "",
     amount: "",
     sourceWalletId: "",
-    approvedBy: "Finance Committee",
+    recordedBy: recorderName,
   });
   const [isLoading, setIsLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
@@ -239,8 +242,8 @@ const IncomeForm = ({ onBack }) => {
       setErrorMsg("Please select a source");
       return false;
     }
-    if (!formData.approvedBy.trim()) {
-      setErrorMsg("Please enter approver name");
+    if (!formData.recordedBy.trim()) {
+      setErrorMsg("Please enter recorder name");
       return false;
     }
     return true;
@@ -309,7 +312,8 @@ const IncomeForm = ({ onBack }) => {
           amount,
           sourceWalletId: selectedWallet.id,
           sourceWalletName: selectedWallet.name,
-          approvedBy: formData.approvedBy.trim(),
+          recordedBy: formData.recordedBy.trim(),
+          submittedByUid: authUser.uid,
           timestamp: serverTimestamp(),
         };
 
@@ -327,7 +331,8 @@ const IncomeForm = ({ onBack }) => {
           accountItemId: selectedIncomeType.accountItemId,
           itemCategory: formData.itemCategory,
           incomeType: selectedIncomeType?.label || "",
-          approvedBy: formData.approvedBy.trim(),
+          recordedBy: formData.recordedBy.trim(),
+          submittedByUid: authUser.uid,
           timestamp: serverTimestamp(),
         };
 
@@ -348,7 +353,7 @@ const IncomeForm = ({ onBack }) => {
         incomeType: "",
         amount: "",
         sourceWalletId: "",
-        approvedBy: "Finance Committee",
+        recordedBy: recorderName,
       });
 
       setTimeout(() => {
@@ -502,12 +507,12 @@ const IncomeForm = ({ onBack }) => {
               </div>
 
               <FormField
-                label="Approved By"
+                label="Recorded by"
                 type="text"
-                name="approvedBy"
-                value={formData.approvedBy}
+                name="recordedBy"
+                value={formData.recordedBy}
                 onChange={handleInputChange}
-                placeholder="Enter approver name or committee"
+                placeholder="Enter recorder name"
                 required
                 disabled={isLoading}
               />

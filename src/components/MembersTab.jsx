@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Download,
   UserPlus,
+  Pencil,
   Users,
   X,
   Phone,
@@ -31,6 +32,7 @@ export default function MembersTab() {
     () => !memberService.hasLoaded()
   );
 
+  const [editingId, setEditingId] = useState(null);
   const [showForm, setShowForm] = useState(false);
 
   const [formData, setFormData] = useState({
@@ -74,7 +76,7 @@ export default function MembersTab() {
    */
   const handleAddMember = async (e) => {
     e.preventDefault();
-    if (!workspace.can("members.create")) return;
+    if (!workspace.can(editingId ? "members.edit" : "members.create")) return;
 
     if (
       !formData.fullName.trim() ||
@@ -86,7 +88,9 @@ export default function MembersTab() {
     setIsSubmitting(true);
 
     try {
-      await memberService.add(workspace, formData);
+      if (editingId) await memberService.update(workspace, editingId, formData);
+      else await memberService.add(workspace, formData);
+      setEditingId(null);
 
       setFormData({
         fullName: "",
@@ -130,6 +134,22 @@ export default function MembersTab() {
         error
       );
     }
+  };
+
+  const openEdit = (member) => {
+    if (!workspace.can("members.edit") || isSubmitting) return;
+    setEditingId(member.id);
+    setFormData({fullName: member.fullName || "", phoneNumber: member.phoneNumber || "",
+      birthday: member.birthday || "", status: member.status || "active"});
+    setShowForm(true);
+    requestAnimationFrame(() => document.getElementById("add-member-form")?.scrollIntoView({behavior: "smooth", block: "start"}));
+  };
+
+  const toggleForm = () => {
+    if (isSubmitting) return;
+    setEditingId(null);
+    setFormData({fullName: "", phoneNumber: "", birthday: "", status: "active"});
+    setShowForm(!showForm);
   };
 
   const handleCallMember = (phone) => {
@@ -183,7 +203,7 @@ export default function MembersTab() {
           <button type="button" onClick={() => exportMembersToCSV(members)} className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-semibold text-foreground transition-colors hover:bg-secondary">
             <Download size={16} /> Export CSV
           </button>
-          <button type="button" disabled={!workspace.can("members.create")} aria-expanded={showForm} aria-controls="add-member-form" onClick={() => setShowForm(previous => !previous)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90">
+          <button type="button" disabled={isSubmitting || (!showForm && !workspace.can("members.create"))} aria-expanded={showForm} aria-controls="add-member-form" onClick={toggleForm} className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90">
             {showForm ? <><X size={16} /> Cancel</> : <><UserPlus size={16} /> Add Member</>}
           </button>
         </div>
@@ -227,11 +247,11 @@ export default function MembersTab() {
           >
             <div className="mb-6">
               <h3 className="text-[18px] font-semibold text-foreground">
-                Add Member
+                {editingId ? "Edit Member" : "Add Member"}
               </h3>
 
               <p className="text-[14px] text-muted-foreground mt-1">
-                Add a person to the church member directory.
+                {editingId ? "Update the member’s details." : "Add a person to the church member directory."}
               </p>
             </div>
 
@@ -397,7 +417,7 @@ export default function MembersTab() {
                 >
                   {isSubmitting
                     ? "Saving Member..."
-                    : "Save Member"}
+                    : editingId ? "Save Changes" : "Save Member"}
                 </button>
               </div>
             </form>
@@ -424,6 +444,9 @@ export default function MembersTab() {
               </th>
 
               <th className="px-6 py-4 text-center text-[13px] font-semibold text-foreground">
+                Birthdate
+              </th>
+              <th className="px-6 py-4 text-center text-[13px] font-semibold text-foreground">
                 Status
               </th>
 
@@ -449,6 +472,7 @@ export default function MembersTab() {
                       <div className="h-4 w-32 animate-pulse rounded bg-muted" />
                     </td>
 
+                    <td className="px-6 py-4"><div className="h-4 w-24 animate-pulse rounded bg-muted" /></td>
                     <td className="px-6 py-4 text-center">
                       <div className="mx-auto h-7 w-20 animate-pulse rounded-full bg-muted" />
                     </td>
@@ -466,7 +490,7 @@ export default function MembersTab() {
             ) : members.length === 0 ? (
               <tr>
                 <td
-                  colSpan={4}
+                  colSpan={5}
                   className="px-6 py-16 text-center text-[14px] text-muted-foreground"
                 >
                   No members added yet.
@@ -485,7 +509,7 @@ export default function MembersTab() {
                       <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-primary">
                         {String(member.fullName || "").trim().split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase() || "?"}
                       </span>
-                      <span>{member.fullName}<span className="block text-xs text-muted-foreground">{member.birthday ? `Birthday: ${member.birthday}` : ""}</span>{workspace.can("members.edit") && <button type="button" className="block text-xs text-primary underline" onClick={async () => { const value = window.prompt("Birthday (DD-MM or DD-MM-YYYY)", member.birthday || ""); if (value === null) return; try { await memberService.updateBirthday(workspace, member.id, value); } catch (error) { window.alert(error.message); } }}>Edit birthday</button>}</span>
+                      <span>{member.fullName}</span>
                     </span>
                   </td>
 
@@ -493,6 +517,7 @@ export default function MembersTab() {
                     {member.phoneNumber}
                   </td>
 
+                  <td className="px-6 py-4 text-center text-sm text-muted-foreground">{member.birthday || "—"}</td>
                   <td className="px-6 py-4 text-center">
                     {/*
                      * Green is retained only for active status because it
@@ -539,6 +564,7 @@ export default function MembersTab() {
 
                   <td className="px-6 py-4 text-center">
                     <div className="flex gap-2 justify-center">
+                      {workspace.can("members.edit") && <button type="button" disabled={isSubmitting} onClick={() => openEdit(member)} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm text-primary hover:bg-secondary" aria-label={`Edit ${member.fullName}`}><Pencil size={14} /> Edit</button>}
                       
                       <button
                         onClick={() =>
@@ -645,7 +671,7 @@ export default function MembersTab() {
                       <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-primary">
                         {String(member.fullName || "").trim().split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase() || "?"}
                       </span>
-                      <span>{member.fullName}<span className="block text-xs text-muted-foreground">{member.birthday ? `Birthday: ${member.birthday}` : ""}</span>{workspace.can("members.edit") && <button type="button" className="block text-xs text-primary underline" onClick={async () => { const value = window.prompt("Birthday (DD-MM or DD-MM-YYYY)", member.birthday || ""); if (value === null) return; try { await memberService.updateBirthday(workspace, member.id, value); } catch (error) { window.alert(error.message); } }}>Edit birthday</button>}</span>
+                      <span>{member.fullName}<span className="block text-xs text-muted-foreground">{member.birthday ? `Birthdate: ${member.birthday}` : ""}</span></span>
                     </span>
                   </p>
 
@@ -694,6 +720,7 @@ export default function MembersTab() {
               </div>
 
               <div className="flex gap-2 pt-3 border-t border-border">
+                      {workspace.can("members.edit") && <button type="button" disabled={isSubmitting} onClick={() => openEdit(member)} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm text-primary hover:bg-secondary" aria-label={`Edit ${member.fullName}`}><Pencil size={14} /> Edit</button>}
                 <button
                   onClick={() =>
                     handleCallMember(

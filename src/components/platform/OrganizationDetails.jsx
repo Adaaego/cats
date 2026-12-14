@@ -1,3 +1,4 @@
+import { resolveOrganizationLogo } from "../../Lib/organizationLogo";
 import { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import {
@@ -250,15 +251,8 @@ const OrganizationDetails = ({
   const organization =
     organizationMap.get(organizationId) ?? null;
 
-  // Walk the already authorised platform organisation list, nearest parent first.
-  let logoSource = organization;
-  const visitedLogoIds = new Set();
-  while (logoSource && !logoSource.logoUrl && !visitedLogoIds.has(logoSource.id)) {
-    visitedLogoIds.add(logoSource.id);
-    const candidate = organizationMap.get(logoSource.parentId);
-    logoSource = candidate?.tenantId === organization?.tenantId && candidate?.status === "active" ? candidate : null;
-  }
-  const inheritedLogo = logoSource?.logoUrl && logoSource.id !== organization?.id ? logoSource : null;
+  const logoSource = resolveOrganizationLogo(organization, organizationMap);
+  const inheritedLogo = logoSource && logoSource.id !== organization?.id ? logoSource : null;
   const parent = organization?.parentId
     ? organizationMap.get(organization.parentId)
     : null;
@@ -455,7 +449,6 @@ const OrganizationDetails = ({
 
             <div>
               <div className="flex flex-wrap items-center gap-3">
-                {inheritedLogo && <span className="text-xs text-muted-foreground">Logo inherited from {inheritedLogo.name}</span>}
                 <h1 className="page-heading">
                   {organization.name}
                 </h1>
@@ -637,6 +630,8 @@ const OrganizationDetails = ({
               )}
             />
 
+            {inheritedLogo && <DetailField label="Logo source" value={`Inherited from ${inheritedLogo.name}`} />}
+
             {typeConfig.requiresSize && (
               <DetailField
                 label="Organisation Size"
@@ -811,7 +806,7 @@ const OrganizationDetails = ({
 
             {parent ? (
               <OrganizationLink
-                organization={parent}
+                organization={{...parent, logoUrl: resolveOrganizationLogo(parent, organizationMap)?.logoUrl}}
                 onSelect={
                   onViewOrganization
                     ? handleViewOrganization
@@ -844,7 +839,7 @@ const OrganizationDetails = ({
                 {children.map((child) => (
                   <OrganizationLink
                     key={child.id}
-                    organization={child}
+                    organization={{...child, logoUrl: resolveOrganizationLogo(child, organizationMap)?.logoUrl}}
                     onSelect={
                       onViewOrganization
                         ? handleViewOrganization

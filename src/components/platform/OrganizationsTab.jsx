@@ -1,3 +1,4 @@
+import { resolveOrganizationLogo } from "../../Lib/organizationLogo";
 import { useEffect, useMemo, useState } from "react";
 import {
   Building2,
@@ -762,14 +763,14 @@ const OrganizationsTab = ({
                             <div className="flex items-center gap-3">
                               {onViewOrganization ? (
                                 <button type="button" disabled={isUpdatingStatus} onClick={() => onViewOrganization(organization.id)} className="group flex items-center gap-3 text-left disabled:opacity-50">
-                                  <OrganizationAvatar organization={organization} />
+                                  <OrganizationAvatar organization={{...organization, logoUrl: resolveOrganizationLogo(organization, organizationMap)?.logoUrl}} />
                                   <span className="min-w-0">
                                     <span className="block font-semibold text-primary group-hover:underline">{organization.name}</span>
                                     <span className="mt-1 block text-xs text-muted-foreground">{getDenominationLabel(organization.denomination)}{organization.contactEmail ? ` · ${organization.contactEmail}` : ""}</span>
                                   </span>
                                 </button>
                               ) : (
-                                <><OrganizationAvatar organization={organization} /><span className="font-semibold">{organization.name}</span></>
+                                <><OrganizationAvatar organization={{...organization, logoUrl: resolveOrganizationLogo(organization, organizationMap)?.logoUrl}} /><span className="font-semibold">{organization.name}</span></>
                               )}
                             </div>
                           </td>

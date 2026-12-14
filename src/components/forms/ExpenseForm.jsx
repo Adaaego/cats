@@ -380,6 +380,7 @@ const ExpenseForm = ({ onBack }) => {
           sourceWalletId: selectedWallet.id,
           sourceWalletName: selectedWallet.name,
           approvedBy: formData.approvedBy.trim(),
+          submittedByUid: authUser.uid,
           timestamp: serverTimestamp(),
         };
 
@@ -399,6 +400,7 @@ const ExpenseForm = ({ onBack }) => {
           expenseType: account.expenseType,
           ...paymentLink,
           approvedBy: formData.approvedBy.trim(),
+          submittedByUid: authUser.uid,
           timestamp: serverTimestamp(),
         };
 
