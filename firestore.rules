@@ -24,9 +24,9 @@ service cloud.firestore {
         && m.get('role', '') == p.role && m.get('accessLevel', '') == p.accessLevel
         && m.get('accessScope', '') == 'own';
     }
-    function assignedAdmin(organizationId) {
+    function assignedOperationalUser(organizationId) {
       let p = userProfile();
-      return p.get('role', '') == 'admin' && p.get('organizationId', '') == organizationId
+      return p.get('role', '') in ['admin', 'attendance'] && p.get('organizationId', '') == organizationId
         && p.get('tenantId', '') != '' && p.get('accessScope', '') == 'own'
         && p.get('accessLevel', '') in ['contributor', 'viewer']
         && p.get('membershipId', '') is string && p.get('membershipId', '') != ''
@@ -39,10 +39,10 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/tenants/$(o.tenantId)).data.get('status', '') == 'active';
     }
     function canReadWorkspace(organizationId) {
-      return hasActiveAccess() && assignedAdmin(organizationId) && activeOrganization(organizationId);
+      return hasActiveAccess() && assignedOperationalUser(organizationId) && activeOrganization(organizationId);
     }
     function canContribute(organizationId) {
-      return canReadWorkspace(organizationId) && userProfile().accessLevel == 'contributor';
+      return canReadWorkspace(organizationId) && userProfile().role == 'admin' && userProfile().accessLevel == 'contributor';
     }
     function operationalCollection(name) {
       return name in ['wallets', 'incomes', 'expenses', 'unified_ledger', 'budget-items',
@@ -78,7 +78,18 @@ service cloud.firestore {
       allow write: if false;
       match /{collectionName}/{documentId} {
         allow read: if canReadWorkspace(organizationId)
-          && (operationalCollection(collectionName) || collectionName == 'audit_logs');
+          && ((userProfile().role == 'admin' && (operationalCollection(collectionName) || collectionName == 'audit_logs'))
+            || (userProfile().role == 'attendance' && collectionName in ['members', 'attendanceRecords']));
+        // Officers may register members, but cannot edit or delete existing profiles.
+        allow create: if canReadWorkspace(organizationId)
+          && userProfile().role == 'attendance' && userProfile().accessLevel == 'contributor'
+          && collectionName == 'members'
+          && request.resource.data.keys().hasOnly(['fullName', 'phoneNumber', 'birthday', 'status', 'createdAt'])
+          && request.resource.data.keys().hasAll(['fullName', 'phoneNumber', 'status', 'createdAt'])
+          && request.resource.data.fullName is string && request.resource.data.fullName.size() > 0
+          && request.resource.data.phoneNumber is string && request.resource.data.phoneNumber.size() > 0
+          && request.resource.data.get('birthday', '') is string
+          && request.resource.data.status == 'active' && request.resource.data.createdAt == request.time;
         allow create: if canContribute(organizationId) && operationalCollection(collectionName)
           && !request.resource.data.keys().hasAny(protectedFields());
         allow update: if canContribute(organizationId) && operationalCollection(collectionName)

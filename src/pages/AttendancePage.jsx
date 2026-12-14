@@ -1,248 +1,110 @@
-import { useEffect, useMemo, useState } from "react";
-import { Search, CheckCircle2, Circle, CalendarCheck, Save } from "lucide-react";
+import { useEffect, useState } from "react";
+import { signOut } from "firebase/auth";
+import { Church, LogOut, Search, UserPlus, X } from "lucide-react";
+import { auth } from "../firebase/firebase";
+import { useAuth } from "../firebase/authContext";
+import { useOrganization } from "../firebase/organizationContext";
 import { members as memberService } from "../Lib/memberService";
-import { submitAttendanceRecord } from "../Lib/Upload";
+import { BirthdayPicker } from "../components/MembersTab";
+import AttendanceTab from "../components/AttendanceTab";
+
+const emptyMember = { fullName: "", phoneNumber: "", birthday: "", status: "active" };
+const inputClass = "w-full rounded-lg border border-input bg-background px-3 py-3 text-sm";
+const primaryClass = "inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50";
 
 export default function AttendancePage() {
-  const [members, setMembers] = useState(() => memberService.getCached?.() || []);
-  const [loading, setLoading] = useState(() => !(memberService.hasLoaded?.() ?? false));
-  const [presentMemberIds, setPresentMemberIds] = useState([]);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [isClosingAttendance, setIsClosingAttendance] = useState(false);
-  const [successMessage, setSuccessMessage] = useState("");
+  const workspace = useOrganization();
+  const { authUser } = useAuth();
+  // Remount on account or parish changes so local form state never crosses workspaces.
+  return <AttendanceWorkspace key={`${authUser?.uid}:${workspace.organizationId}`} workspace={workspace} />;
+}
 
-  useEffect(() => {
-    const unsubscribe = memberService.subscribe(
-      (list) => {
-        setMembers(list.filter((m) => m.status !== "inactive"));
-        setLoading(false);
-      },
-      (error) => {
-        console.error("Error loading members:", error);
-        setLoading(false);
-      }
-    );
-    return () => unsubscribe();
-  }, []);
+function AttendanceWorkspace({ workspace }) {
+  const [tab, setTab] = useState("take");
+  const [members, setMembers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [search, setSearch] = useState("");
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState(emptyMember);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const canAdd = workspace.can("members.create");
 
-  const filteredMembers = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
-    if (!q) return members;
-    return members.filter((m) => m.fullName?.toLowerCase().includes(q));
-  }, [members, searchTerm]);
+  useEffect(() => memberService.subscribe(workspace, list => {
+    setMembers(list.filter(member => member.status !== "inactive"));
+    setLoading(false);
+    setLoadError("");
+  }, err => {
+    console.error("Unable to load parish members:", err);
+    setLoadError("Unable to load members. Check your connection and parish access.");
+    setLoading(false);
+  }), [workspace.organizationId]);
 
-  const presentMembers = useMemo(
-    () => members.filter((m) => presentMemberIds.includes(m.id)),
-    [members, presentMemberIds]
-  );
-
-  const toggle = (id) => {
-    setSuccessMessage("");
-    setPresentMemberIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
-  };
-
-  const handleCloseAttendance = async () => {
-    if (!members.length) return;
-    setIsClosingAttendance(true);
-    setSuccessMessage("");
-    try {
-      await submitAttendanceRecord({ members, presentMemberIds });
-      setSuccessMessage(
-        `Done — ${presentMembers.length} present, ${members.length - presentMembers.length} absent.`
-      );
-      setPresentMemberIds([]);
-    } catch (err) {
-      console.error("Failed to close attendance:", err);
-    } finally {
-      setIsClosingAttendance(false);
+  async function addMember(event) {
+    event.preventDefault();
+    if (!canAdd || saving) return;
+    setError("");
+    setMessage("");
+    if (!form.fullName.trim() || !form.phoneNumber.trim()) {
+      setError("Enter the member's name and phone number.");
+      return;
     }
-  };
+    setSaving(true);
+    try {
+      await memberService.add(workspace, form);
+      setForm(emptyMember);
+      setShowForm(false);
+      setMessage("Member added successfully.");
+    } catch (err) {
+      setError(err.message || "Unable to add member.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
-  const todayLabel = new Date().toLocaleDateString("en-US", {
-    weekday: "long",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-
-  const presentCount = presentMembers.length;
-  const absentCount = members.length - presentCount;
-  const attendanceRate = members.length > 0 ? Math.round((presentCount / members.length) * 100) : 0;
+  const visibleMembers = members.filter(member =>
+    (member.fullName || "").toLowerCase().includes(search.trim().toLowerCase()));
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-10 space-y-6">
-
-      {/* Header */}
-      <div className="flex items-start justify-between gap-4">
-        <div className="space-y-1.5">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-gray-400">
-            St. Monica · Baatsona Parish
-          </p>
-          <h2
-            className="text-[2rem] font-bold leading-none tracking-tight"
-            style={{ color: "#033E73" }}
-          >
-            Attendance
-          </h2>
-          <div className="flex items-center gap-1.5 text-xs text-gray-400 font-medium">
-            <CalendarCheck size={12} strokeWidth={2} />
-            {todayLabel}
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="border-b border-border bg-card">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-3 px-4 py-4">
+          {workspace.logoUrl ? <img src={workspace.logoUrl} alt="Parish logo" className="size-12 shrink-0 object-contain" /> : <Church className="size-10 shrink-0 text-primary" />}
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold">{workspace.organization?.name}</p>
+            <p className="text-xs text-muted-foreground">Attendance workspace</p>
           </div>
+          <button type="button" disabled={saving} className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm" onClick={() => signOut(auth).catch(err => setError(err.message))}><LogOut size={16} /> Logout</button>
         </div>
-        <button
-          onClick={handleCloseAttendance}
-          disabled={isClosingAttendance || !members.length}
-          className="inline-flex items-center gap-2 px-5 h-10 rounded-lg font-semibold text-sm text-white transition-all disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-          style={{ background: "#033E73" }}
-        >
-          <Save size={13} strokeWidth={2.5} />
-          {isClosingAttendance ? "Saving…" : "Close Attendance"}
-        </button>
-      </div>
-
-      {/* Stats bar */}
-      <div className="grid grid-cols-3 rounded-xl overflow-hidden border border-gray-200 bg-white shadow-sm">
-        {[
-          { label: "Total", value: members.length },
-          { label: "Present", value: presentCount, blue: true },
-          { label: "Absent", value: absentCount },
-        ].map(({ label, value, blue }, i) => (
-          <div
-            key={label}
-            className="flex flex-col items-center py-4 gap-0.5"
-            style={{ borderRight: i < 2 ? "1px solid #e5e7eb" : "none" }}
-          >
-            <span
-              className="text-2xl font-bold tabular-nums"
-              style={{ color: blue ? "#033E73" : "#111827" }}
-            >
-              {value}
-            </span>
-            <span className="text-[11px] font-medium text-gray-400 uppercase tracking-widest">
-              {label}
-            </span>
-          </div>
-        ))}
-      </div>
-
-      {/* Progress bar */}
-      {members.length > 0 && (
-        <div className="space-y-1.5">
-          <div className="flex justify-between items-center">
-            <span className="text-xs text-gray-400 uppercase tracking-widest font-medium">
-              Attendance rate
-            </span>
-            <span className="text-xs font-bold tabular-nums" style={{ color: "#033E73" }}>
-              {attendanceRate}%
-            </span>
-          </div>
-          <div className="h-1.5 w-full rounded-full bg-gray-100 overflow-hidden">
-            <div
-              className="h-full rounded-full transition-all duration-500 ease-out"
-              style={{ width: `${attendanceRate}%`, background: "#033E73" }}
-            />
-          </div>
+      </header>
+      <main className="mx-auto max-w-5xl space-y-5 px-4 py-5">
+        <div className="flex justify-end">
+          {canAdd && <button type="button" className={primaryClass} disabled={saving} onClick={() => { setShowForm(!showForm); setError(""); setMessage(""); }}><UserPlus size={17} /> Add Member</button>}
         </div>
-      )}
-
-      {/* Search */}
-      <div className="relative">
-        <Search
-          size={14}
-          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400"
-          strokeWidth={2.2}
-        />
-        <input
-          type="text"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Search members…"
-          className="w-full h-11 pl-10 pr-4 rounded-lg border border-gray-200 bg-white text-gray-800 placeholder-gray-400 text-sm outline-none transition-all"
-          onFocus={(e) => (e.target.style.borderColor = "#033E73")}
-          onBlur={(e) => (e.target.style.borderColor = "#e5e7eb")}
-        />
-      </div>
-
-      {/* Member list */}
-      <div className="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden">
-        {loading ? (
-          <div className="divide-y divide-gray-100">
-            {[...Array(6)].map((_, i) => (
-              <div key={i} className="flex items-center gap-3 px-4 py-3.5">
-                <div className="h-[18px] w-[18px] rounded-full bg-gray-100 animate-pulse" />
-                <div className="h-3 w-32 rounded-md bg-gray-100 animate-pulse" />
-              </div>
-            ))}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {message && <p role="status" className="text-sm text-success">{message}</p>}
+        {showForm && canAdd && <form onSubmit={addMember} className="surface-card space-y-4 p-4">
+          <div className="flex items-center justify-between"><h2 className="font-semibold">Add Member</h2><button type="button" aria-label="Close member form" disabled={saving} onClick={() => setShowForm(false)}><X size={20} /></button></div>
+          <label className="block text-sm">Full Name<input className={inputClass} required disabled={saving} value={form.fullName} onChange={e => setForm(old => ({ ...old, fullName: e.target.value }))} /></label>
+          <label className="block text-sm">Phone Number<input className={inputClass} type="tel" required disabled={saving} value={form.phoneNumber} onChange={e => setForm(old => ({ ...old, phoneNumber: e.target.value }))} /></label>
+          <BirthdayPicker value={form.birthday} disabled={saving} onChange={birthday => setForm(old => ({ ...old, birthday }))} />
+          <button className={primaryClass} disabled={saving}>{saving ? "Saving…" : "Save Member"}</button>
+        </form>}
+        <nav aria-label="Attendance sections" className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+          {[["take", "Take Attendance"], ["history", "Attendance History"]].map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)} className={`rounded-lg px-2 py-3 text-sm font-semibold ${tab === id ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>{label}</button>)}
+        </nav>
+        {tab === "history" ? <AttendanceTab /> : <section className="space-y-4">
+          <h1 className="page-heading">Take Attendance</h1>
+          {/* Session writes stay disabled until the shared lifecycle and rules are ready. */}
+          <p className="rounded-lg border border-border bg-card p-3 text-sm text-muted-foreground">Attendance recording will be enabled in the next update. You can register members and view attendance history now.</p>
+          <div className="relative"><Search size={17} className="absolute left-3 top-3.5 text-muted-foreground" /><input aria-label="Search members" className={`${inputClass} pl-10`} placeholder="Search members…" value={search} onChange={e => setSearch(e.target.value)} /></div>
+          <div className="surface-card divide-y divide-border">
+            {loading ? <p className="p-4 text-sm">Loading members…</p> : loadError ? <p role="alert" className="p-4 text-sm text-destructive">{loadError}</p> : visibleMembers.length ? visibleMembers.map(member => <div key={member.id} className="px-4 py-3 text-sm font-medium">{member.fullName}</div>) : <p className="p-4 text-sm text-muted-foreground">No members found.</p>}
           </div>
-        ) : filteredMembers.length === 0 ? (
-          <p className="text-center text-sm text-gray-400 py-14 px-4">
-            {members.length === 0
-              ? "No active members yet. Add members before taking attendance."
-              : "No members match your search."}
-          </p>
-        ) : (
-          <ul className="divide-y divide-gray-100">
-            {filteredMembers.map((member) => {
-              const isPresent = presentMemberIds.includes(member.id);
-              return (
-                <li
-                  key={member.id}
-                  onClick={() => toggle(member.id)}
-                  className="flex items-center justify-between px-4 py-3.5 cursor-pointer select-none transition-colors hover:bg-gray-50"
-                  style={{ background: isPresent ? "#f0f5fb" : undefined }}
-                >
-                  <div className="flex items-center gap-3">
-                    {isPresent ? (
-                      <CheckCircle2
-                        size={18}
-                        strokeWidth={2.2}
-                        style={{ color: "#033E73", flexShrink: 0 }}
-                      />
-                    ) : (
-                      <Circle
-                        size={18}
-                        strokeWidth={1.8}
-                        className="text-gray-300 shrink-0"
-                      />
-                    )}
-                    <span
-                      className="text-sm font-medium"
-                      style={{ color: isPresent ? "#033E73" : "#374151" }}
-                    >
-                      {member.fullName}
-                    </span>
-                  </div>
-                  {isPresent && (
-                    <span
-                      className="text-[10px] font-semibold uppercase tracking-widest px-2 py-0.5 rounded-full"
-                      style={{ background: "#dbeafe", color: "#033E73" }}
-                    >
-                      Present
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
-
-      {/* Success message */}
-      {successMessage && (
-        <div
-          className="rounded-xl px-4 py-3.5 text-sm font-medium flex items-center gap-2"
-          style={{
-            background: "#f0f5fb",
-            border: "1px solid #bfdbfe",
-            color: "#033E73",
-          }}
-        >
-          <CheckCircle2 size={15} className="shrink-0" strokeWidth={2.2} />
-          {successMessage}
-        </div>
-      )}
+        </section>}
+      </main>
     </div>
   );
 }

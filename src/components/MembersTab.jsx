@@ -18,7 +18,7 @@ import { birthdayMonths, formatBirthday } from "../Lib/birthday";
 import { exportMembersToCSV } from "../Lib/csvExports";
 
 // Separate selectors allow a birthday to be recorded without a birth year.
-function BirthdayPicker({ value, onChange, disabled }) {
+export function BirthdayPicker({ value, onChange, disabled }) {
   const [day, month, year = ""] = value ? value.split("-") : ["", "", ""];
   const currentYear = new Date().getFullYear();
   const maxDay = month ? new Date(Number(year) || 2000, Number(month), 0).getDate() : 31;
