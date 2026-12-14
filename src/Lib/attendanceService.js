@@ -1,5 +1,8 @@
-import { collection, onSnapshot, query, where } from "firebase/firestore";
-import { db } from "../firebase/firebase";
+import { createWorkspaceScope } from "./firestoreScope";
+// Resolve paths from the authorized workspace supplied by the caller.
+// If access fails, check the organisation assignment and Firestore rules.
+import { onSnapshot, query, where } from "firebase/firestore";
+
 
 const ATTENDANCE_COLLECTION = "attendanceRecords";
 
@@ -79,13 +82,14 @@ const buildPresenceMap = (records) => {
  * Dates are stored as YYYY-MM-DD strings, so range queries work correctly.
  */
 export const subscribeToAttendanceWindow = (
+  workspace,
   startDate,
   endDate,
   callback,
   onError
 ) => {
   const q = query(
-    collection(db, ATTENDANCE_COLLECTION),
+    createWorkspaceScope(workspace).collection(ATTENDANCE_COLLECTION),
     where("date", ">=", startDate),
     where("date", "<=", endDate)
   );

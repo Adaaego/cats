@@ -1,14 +1,15 @@
+import { createWorkspaceScope } from "./firestoreScope";
+// Resolve paths from the authorized workspace supplied by the caller.
+// If access fails, check the organisation assignment and Firestore rules.
 import {
-  collection,
   deleteDoc,
-  doc,
   onSnapshot,
   orderBy,
   query,
   updateDoc,
 } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
-import { auth, db } from "../firebase/firebase";
+import { auth } from "../firebase/firebase";
 import { submitMember } from "./Upload";
 
 const MEMBERS_COLLECTION = "members";
@@ -16,7 +17,7 @@ const MEMBERS_COLLECTION = "members";
 let sessionUid = null;
 let sessionVersion = 0;
 
-// The legacy member directory belongs to one parish. Never reuse its
+// The member directory is scoped to a parish. Never reuse its
 // in-memory records after the authenticated account changes.
 function syncSession() {
   const uid = auth.currentUser?.uid ?? null;
@@ -45,7 +46,8 @@ export const members = {
     return false;
   },
 
-  subscribe(callback, onError) {
+  subscribe(workspace, callback, onError) {
+    const scope = createWorkspaceScope(workspace);
     const uid = syncSession();
     const version = sessionVersion;
     let active = true;
@@ -61,7 +63,7 @@ export const members = {
     }
 
     const q = query(
-      collection(db, MEMBERS_COLLECTION),
+      scope.collection(MEMBERS_COLLECTION),
       orderBy("fullName", "asc")
     );
 
@@ -98,15 +100,19 @@ export const members = {
     };
   },
 
-  async add(data) {
-    return submitMember(data);
+  async add(workspace, data) {
+    return submitMember(workspace, data);
   },
 
-  async updateStatus(id, status) {
-    await updateDoc(doc(db, MEMBERS_COLLECTION, id), { status });
+  async updateStatus(workspace, id, status) {
+    const scope = createWorkspaceScope(workspace);
+    if (!workspace.can?.("members.edit")) throw new Error("Member edit permission is required.");
+    await updateDoc(scope.doc(MEMBERS_COLLECTION, id), { status });
   },
 
-  async delete(id) {
-    await deleteDoc(doc(db, MEMBERS_COLLECTION, id));
+  async delete(workspace, id) {
+    const scope = createWorkspaceScope(workspace);
+    if (!workspace.can?.("members.delete")) throw new Error("Member delete permission is required.");
+    await deleteDoc(scope.doc(MEMBERS_COLLECTION, id));
   },
 };

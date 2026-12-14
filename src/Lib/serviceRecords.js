@@ -1,13 +1,15 @@
+import { createWorkspaceScope } from "./firestoreScope";
+// Resolve paths from the authorized workspace supplied by the caller.
+// If access fails, check the organisation assignment and Firestore rules.
 import {
-    collection,
     onSnapshot,
     query,
     orderBy,
     getDocs,
   } from "firebase/firestore";
-  import { db } from "../firebase/firebase";
   
-  const SERVICE_RECORDS_COLLECTION = "serviceRecords";
+  
+  const SERVICE_RECORDS_COLLECTION = "service-records";
   
   /**
    * Normalizes one Firestore service record so the UI can rely on consistent keys.
@@ -41,8 +43,8 @@ import {
     };
   };
  
-  export const subscribeToServiceRecords = (callback, onError) => {
-    const recordsRef = collection(db, SERVICE_RECORDS_COLLECTION);
+  export const subscribeToServiceRecords = (workspace, callback, onError) => {
+    const recordsRef = createWorkspaceScope(workspace).collection(SERVICE_RECORDS_COLLECTION);
     const q = query(recordsRef, orderBy("date", "desc"));
   
     return onSnapshot(
@@ -59,8 +61,8 @@ import {
   };
   
  
-  export const getServiceRecords = async () => {
-    const recordsRef = collection(db, SERVICE_RECORDS_COLLECTION);
+  export const getServiceRecords = async (workspace) => {
+    const recordsRef = createWorkspaceScope(workspace).collection(SERVICE_RECORDS_COLLECTION);
     const q = query(recordsRef, orderBy("date", "desc"));
     const snapshot = await getDocs(q);
   

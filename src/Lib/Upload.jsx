@@ -1,7 +1,10 @@
-import { addDoc, collection, serverTimestamp } from "firebase/firestore";
-import { db } from "../firebase/firebase";
+import { createWorkspaceScope } from "./firestoreScope";
+// Resolve paths from the authorized workspace supplied by the caller.
+// If access fails, check the organisation assignment and Firestore rules.
+import { addDoc, serverTimestamp } from "firebase/firestore";
 
-const SERVICE_RECORDS_COLLECTION = "serviceRecords";
+
+const SERVICE_RECORDS_COLLECTION = "service-records";
 const MEMBERS_COLLECTION = "members";
 const ATTENDANCE_COLLECTION = "attendanceRecords";
 
@@ -15,7 +18,7 @@ const removeEmptyValues = (data) => {
   );
 };
 
-const addDocumentToCollection = async (collectionName, data) => {
+const addDocumentToCollection = async (workspace, collectionName, data) => {
   if (!collectionName) {
     throw new Error("A collection name is required.");
   }
@@ -31,7 +34,7 @@ const addDocumentToCollection = async (collectionName, data) => {
     createdAt: serverTimestamp(),
   };
 
-  const docRef = await addDoc(collection(db, collectionName), payload);
+  const docRef = await addDoc(createWorkspaceScope(workspace).collection(collectionName), payload);
 
   return {
     id: docRef.id,
@@ -39,20 +42,22 @@ const addDocumentToCollection = async (collectionName, data) => {
   };
 };
 
-export const submitServiceRecord = async ({ type, data }) => {
+export const submitServiceRecord = async (workspace, { type, data }) => {
+  if (!workspace?.can?.("finance.create")) throw new Error("Submission permission is required.");
   if (!type) {
     throw new Error("A record type is required.");
   }
 
-  return addDocumentToCollection(SERVICE_RECORDS_COLLECTION, {
+  return addDocumentToCollection(workspace, SERVICE_RECORDS_COLLECTION, {
     type,
     ...data,
     submittedAt: serverTimestamp(),
   });
 };
 
-export const submitMember = async ({ fullName, phoneNumber, status = "active" }) => {
-  return addDocumentToCollection(MEMBERS_COLLECTION, {
+export const submitMember = async (workspace, { fullName, phoneNumber, status = "active" }) => {
+  if (!workspace?.can?.("members.create")) throw new Error("Submission permission is required.");
+  return addDocumentToCollection(workspace, MEMBERS_COLLECTION, {
     fullName: fullName?.trim(),
     phoneNumber: phoneNumber?.trim(),
     status,
@@ -63,7 +68,8 @@ export const submitMember = async ({ fullName, phoneNumber, status = "active" })
  * Saves one completed attendance record.
  * The date is created automatically when attendance is closed.
  */
-export const submitAttendanceRecord = async ({ members, presentMemberIds }) => {
+export const submitAttendanceRecord = async (workspace, { members, presentMemberIds }) => {
+  if (!workspace?.can?.("attendance.create")) throw new Error("Submission permission is required.");
   if (!Array.isArray(members)) {
     throw new Error("Members must be provided as an array.");
   }
@@ -92,7 +98,7 @@ export const submitAttendanceRecord = async ({ members, presentMemberIds }) => {
       attendanceStatus: "absent",
     }));
 
-  return addDocumentToCollection(ATTENDANCE_COLLECTION, {
+  return addDocumentToCollection(workspace, ATTENDANCE_COLLECTION, {
     type: "member-attendance",
     date: today,
     totalMembers: members.length,
