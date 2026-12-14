@@ -177,7 +177,7 @@ const OrganizationLink = ({
 
     <div className="flex shrink-0 items-center gap-2">
       <StatusBadge status={organization.status} />
-                {inheritedLogo && <span className="text-xs text-muted-foreground">Logo inherited from {inheritedLogo.name}</span>}
+
 
       {onSelect && (
         <ChevronRight size={16} className="text-gray-400" />
@@ -455,6 +455,7 @@ const OrganizationDetails = ({
 
             <div>
               <div className="flex flex-wrap items-center gap-3">
+                {inheritedLogo && <span className="text-xs text-muted-foreground">Logo inherited from {inheritedLogo.name}</span>}
                 <h1 className="page-heading">
                   {organization.name}
                 </h1>

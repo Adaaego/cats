@@ -1,3 +1,4 @@
+import { useAuth } from "../../firebase/authContext";
 import { useOrganization } from "../../firebase/organizationContext";
 import { createWorkspaceScope } from "../../Lib/firestoreScope";
 import { useEffect, useMemo, useState } from "react";
@@ -28,6 +29,8 @@ const normalizeWallet = (id, data) => ({
 
 const ExpenseForm = ({ onBack }) => {
   const workspace = useOrganization();
+  const { authUser, userProfile } = useAuth();
+  const recorderName = userProfile?.displayName || authUser?.displayName || "";
   // The dashboard remounts forms when the authorized workspace changes.
   // Use that workspace for every reference, including related transaction records.
   const scope = createWorkspaceScope(workspace);
@@ -109,6 +112,7 @@ const ExpenseForm = ({ onBack }) => {
     amount: "",
     sourceWalletId: "",
     approvedBy: "Finance Committee",
+    paidBy: recorderName,
   });
   const [isLoading, setIsLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
@@ -268,6 +272,7 @@ const ExpenseForm = ({ onBack }) => {
       setErrorMsg("Please select a source");
       return false;
     }
+    if (settling && !formData.paidBy.trim()) { setErrorMsg("Enter who handled the payment."); return; }
     if (!formData.approvedBy.trim()) {
       setErrorMsg("Please enter approver name");
       return false;
@@ -406,6 +411,8 @@ const ExpenseForm = ({ onBack }) => {
             date: formData.date,
             walletId: selectedWallet.id,
             walletName: selectedWallet.name,
+            paidBy: formData.paidBy.trim(),
+            submittedByUid: authUser.uid,
             approvedBy: formData.approvedBy.trim(),
             createdAt: serverTimestamp(),
           });
@@ -435,6 +442,7 @@ const ExpenseForm = ({ onBack }) => {
         amount: "",
         sourceWalletId: "",
         approvedBy: "Finance Committee",
+    paidBy: recorderName,
       });
 
       setTimeout(() => {
@@ -637,6 +645,7 @@ const ExpenseForm = ({ onBack }) => {
                 </select>
               </div>
 
+              {settling && <FormField label="Paid by" name="paidBy" type="text" value={formData.paidBy} onChange={handleInputChange} required disabled={isLoading} />}
               <FormField
                 label="Approved By"
                 type="text"

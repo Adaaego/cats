@@ -1,3 +1,4 @@
+import { validateBirthday } from "./birthday";
 import { createWorkspaceScope } from "./firestoreScope";
 // Resolve paths from the authorized workspace supplied by the caller.
 // If access fails, check the organisation assignment and Firestore rules.
@@ -102,6 +103,11 @@ export const members = {
 
   async add(workspace, data) {
     return submitMember(workspace, data);
+  },
+
+  async updateBirthday(workspace, id, birthday) {
+    if (!workspace.can?.("members.edit")) throw new Error("Member edit permission is required.");
+    await updateDoc(createWorkspaceScope(workspace).doc(MEMBERS_COLLECTION, id), { birthday: validateBirthday(birthday) });
   },
 
   async updateStatus(workspace, id, status) {

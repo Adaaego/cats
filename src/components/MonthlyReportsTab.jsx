@@ -52,6 +52,14 @@ const MonthlyReportsTab = () => {
   const [loadingServices,setLoadingServices] = useState(true);
   const [loadingIncomes,setLoadingIncomes] = useState(true);
   const [loadingExpenses,setLoadingExpenses] = useState(true);
+  const [positionData,setPositionData] = useState({});
+  const [positionError,setPositionError] = useState(false);
+  useEffect(() => {
+    const stops = ["wallets", "unified_ledger", "outstanding_obligations", "obligation_payments"].map(name => onSnapshot(scope.collection(name), snap => {
+      setPositionData(old => ({...old, [name]: snap.docs.map(d => ({...d.data(), id:d.id}))}));
+    }, error => { console.error("Unable to load financial position", error); setPositionError(true); }));
+    return () => disposeSubscriptions(...stops);
+  }, []);
   const [loadError,setLoadError] = useState(false);
   useEffect(() => {
     const unsubscribeServices = subscribeToServiceRecords(workspace, 
@@ -119,17 +127,47 @@ const MonthlyReportsTab = () => {
     return {rows: rows.sort((a,b)=>a.date-b.date),invalidCount};
   },[serviceRecords,incomes,expenses]);
   const start = new Date(selectedYear,annual ? 0 : selectedMonth,1);
-  const end = new Date(selectedYear,annual ? 12 : selectedMonth+1,0);
+  const periodEnd = new Date(selectedYear,annual ? 12 : selectedMonth+1,0);
+  const end = new Date(Math.min(periodEnd.getTime(), parseDate(now).getTime()));
   const previousStart = annual ? new Date(selectedYear-1,0,1) : new Date(selectedYear,selectedMonth-1,1);
   const previousEnd = annual ? new Date(selectedYear-1,11,31) : new Date(selectedYear,selectedMonth,0);
   const current = inRange(rows,start,end);
   const previous = inRange(rows,previousStart,previousEnd);
   const ytd = inRange(rows,new Date(selectedYear,0,1),end);
-  const opening = net(rows.filter(r=>r.date<start));
+
   const income = total(current,"income");
   const expense = total(current,"expense");
   const movement = income-expense;
-  const closing = opening+movement;
+  // Reconstruct balances from opening deposits and dated ledger movements, not today's balance.
+  const positionReady = !positionError && ["wallets", "unified_ledger", "outstanding_obligations", "obligation_payments"].every(k => Array.isArray(positionData[k]));
+  const wallets = positionData.wallets || [];
+  const ledger = positionData.unified_ledger || [];
+  const obligations = positionData.outstanding_obligations || [];
+  const payments = positionData.obligation_payments || [];
+  const validNumber = v => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+  const validLedger = ledger.every(l => parseDate(l.date) && validNumber(l.amount) && Number(l.amount)>=0 && ["income","expense"].includes(l.entryType) && wallets.some(w=>w.id===l.walletId));
+  const walletBalance = (w, cutoff) => {
+    const created = parseDate(w.createdAt);
+    if (!created || !validNumber(w.openingBalance) || !validLedger) return null;
+    const entries = ledger.filter(l=>l.walletId===w.id);
+    const sum = list => list.reduce((n,l)=>n+(l.entryType==="income"?1:-1)*Number(l.amount),0);
+    const reconstructed = Number(w.openingBalance)+sum(entries);
+    const stored = w.currentBalance ?? w.value ?? w.balance;
+    if (!validNumber(stored) || Math.abs(reconstructed-Number(stored))>0.01) return null;
+    return (created<=cutoff?Number(w.openingBalance):0)+sum(entries.filter(l=>parseDate(l.date)<=cutoff));
+  };
+  const openingDate = new Date(start.getFullYear(),start.getMonth(),start.getDate()-1);
+  const cashRows = wallets.filter(w=>!parseDate(w.createdAt)||parseDate(w.createdAt)<=end||ledger.some(l=>l.walletId===w.id&&parseDate(l.date)<=end)).map(w=>({id:w.id,name:w.name,balance:walletBalance(w,end)}));
+  const openingValues = wallets.map(w=>walletBalance(w,openingDate));
+  const cashKnown = positionReady && validLedger && cashRows.every(w=>w.balance!==null) && openingValues.every(v=>v!==null) && start<=end;
+  const opening = cashKnown ? openingValues.reduce((a,b)=>a+b,0) : null;
+  const closing = cashKnown ? cashRows.reduce((a,b)=>a+b.balance,0) : null;
+  const openingDeposits = cashKnown ? wallets.filter(w=>parseDate(w.createdAt)>=start&&parseDate(w.createdAt)<=end).reduce((n,w)=>n+Number(w.openingBalance),0) : null;
+  const difference = cashKnown ? closing-opening-movement-openingDeposits : null;
+  const obligationsKnown = positionReady && start<=end && obligations.every(o=>parseDate(o.incurredDate)&&validNumber(o.amount)&&validNumber(o.paidAmount??0)&&Math.abs(payments.filter(p=>p.obligationId===o.id).reduce((n,p)=>n+Number(p.amount),0)-Number(o.paidAmount??0))<0.01) && payments.every(p=>parseDate(p.date)&&validNumber(p.amount)&&obligations.some(o=>o.id===p.obligationId));
+  const bills = obligations.filter(o=>parseDate(o.incurredDate)&&parseDate(o.incurredDate)<=end).map(o=>({id:o.id,name:o.description||o.payee||"Obligation",balance:Math.max(0,Number(o.amount)-payments.filter(p=>p.obligationId===o.id&&parseDate(p.date)<=end).reduce((n,p)=>n+Number(p.amount),0))})).filter(o=>o.balance>0.005);
+  const owed = obligationsKnown ? bills.reduce((n,o)=>n+o.balance,0) : null;
+  const showMoney = v => v===null ? "Unavailable" : money(v);
   // Annual reports group by calendar month; monthly reports retain their weekly breakdown.
   const weeks = annual ? MONTHS.map((label,i)=>({label,start:new Date(selectedYear,i,1),end:new Date(selectedYear,i+1,0)})) : getWeeks(selectedYear,selectedMonth);
   const period = annual ? String(selectedYear) : `${MONTHS[selectedMonth]} ${selectedYear}`;
@@ -140,7 +178,7 @@ const MonthlyReportsTab = () => {
   };
   const handlePrint = () => {
     const old = document.title;
-    document.title = `${parishName} - ${titles[reportView]} - ${period}`;
+    document.title = "";
     try { window.print(); } finally { document.title = old; }
   };
   if (loadingServices || loadingIncomes || loadingExpenses) return <p className="py-12 text-center text-muted-foreground">Loading report...</p>;
@@ -168,7 +206,7 @@ const MonthlyReportsTab = () => {
         .accounts-print h3 { break-after:avoid; }
       }
     `}</style>
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow text-primary mb-2">Parish finances</p><h2 className="page-heading">Financial Reports</h2><p className="page-description mt-2">Prepare monthly or annual accounts and comparative statements.</p></div><button type="button" disabled={invalidCount>0} onClick={handlePrint} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"><Printer size={16}/>Print report</button></div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow text-primary mb-2">Parish finances</p><h2 className="page-heading">Financial Reports</h2><p className="page-description mt-2">Prepare monthly or annual accounts and comparative statements.</p></div><button type="button" disabled={invalidCount>0 || !positionReady || start>end} onClick={handlePrint} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"><Printer size={16}/>Print report</button></div>
     <div className="surface-card p-4 flex flex-wrap gap-4 items-end">
       <label className="flex flex-col gap-1 text-sm font-medium">Report<select className="rounded-lg border border-input bg-card p-2" value={reportView} onChange={e=>setReportView(e.target.value)}>{Object.entries(titles).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
       <label className="flex flex-col gap-1 text-sm font-medium">Period<select className="rounded-lg border border-input bg-card p-2" value={annual ? "annual" : "monthly"} onChange={e=>setAnnual(e.target.value === "annual")}><option value="monthly">Monthly</option><option value="annual">Full year</option></select></label>
@@ -178,7 +216,8 @@ const MonthlyReportsTab = () => {
     {invalidCount>0 && <p role="alert" className="rounded-lg bg-warning-soft p-3 text-warning text-sm">{invalidCount} entries have invalid dates or amounts. Correct them before printing.</p>}
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{[["Total income",income,"text-success"],["Total expenditure",expense,"text-destructive"],[movement<0?"Deficit":"Surplus / net movement",movement,movement<0?"text-destructive":"text-primary"]].map(([label,value,tone])=><div key={label} className="surface-card p-4"><p className="text-sm text-muted-foreground">{label}</p><p className={`financial-value text-2xl mt-2 ${tone}`}>GH₵{money(value)}</p></div>)}</div>
     <article className="accounts-print surface-card p-4 sm:p-7 space-y-5">
-      <div className="text-center border-b border-border pb-4">{workspace.logoUrl && <img src={workspace.logoUrl} alt="Parish logo" className="mx-auto mb-2 h-16 w-16 object-contain" onError={e=>{e.currentTarget.hidden=true;}} />}<p className="font-bold text-primary text-lg">{parishName}</p><h3 className="font-semibold text-lg mt-2">{titles[reportView]}</h3><p className="text-sm text-muted-foreground">For the {annual ? "year" : "month"} ended {dateLabel(end)} · Amounts in GHS</p></div>
+      <p className="text-right text-xs text-muted-foreground">{parishName} · {period}</p>
+      <div className="text-center border-b border-border pb-4">{workspace.logoUrl && <img src={workspace.logoUrl} alt="Parish logo" className="mx-auto mb-2 h-16 w-16 object-contain" onError={e=>{e.currentTarget.hidden=true;}} />}<p className="font-bold text-primary text-lg">{parishName}</p><h3 className="font-semibold text-lg mt-2">{titles[reportView]}</h3><p className="text-sm text-muted-foreground">For the period {dateLabel(start)} – {dateLabel(end)} · Amounts in GHS</p></div>
       {reportView === "detailed" && <>
         <div className="overflow-x-auto">
           <table className={`${tableClass} min-w-[620px]`}>
@@ -210,7 +249,13 @@ const MonthlyReportsTab = () => {
         </div>
       </>}
       {reportView==="comparative" && ["income","expense"].map(type=><section key={type} className="space-y-2"><h3 className="section-heading">{type==="income"?"Income":"Expenditure"}</h3><div className="overflow-x-auto"><table className={tableClass}><thead className="bg-secondary"><tr><th className={`${cell} text-left`}>Item</th>{[annual ? String(selectedYear-1) : `${MONTHS[previousStart.getMonth()]} ${previousStart.getFullYear()}`,period,...(annual ? [] : ["Year to date"])].map(h=><th key={h} className={numberCell}>{h}</th>)}</tr></thead><tbody>{comparative(type).map(r=><tr key={r.name}><td className={cell}>{r.name}</td>{r.values.map((v,i)=><td key={i} className={`${numberCell} ${type === "expense" ? "text-destructive" : "text-success"}`}>{money(v)}</td>)}</tr>)}<tr className="bg-secondary font-semibold"><td className={cell}>Total</td>{(annual ? [previous,current] : [previous,current,ytd]).map((g,i)=><td key={i} className={`${numberCell} ${type === "expense" ? "text-destructive" : "text-success"}`}>{money(total(g,type))}</td>)}</tr></tbody></table></div></section>)}
-      {reportView==="closing" && <><p className="text-sm text-muted-foreground">Recorded net movement only. Opening wallet balances, transfers, unpaid obligations and bank reconciliation are not included.</p><table className={tableClass}><tbody>{[["Recorded opening net movement",opening],["Income",income],["Less: expenditure",-expense],[movement<0?"Deficit":"Surplus",movement],["Recorded closing net movement",closing]].map(([label,value],i)=><tr key={label} className={i===4?"bg-secondary font-bold":""}><td className={cell}>{label}</td><td className={`${numberCell} ${i === 2 ? "text-destructive" : i === 1 ? "text-success" : ""}`}>{money(value)}</td></tr>)}</tbody></table></>}
+      <section className="space-y-3"><h3 className="section-heading">Final accounts as at {dateLabel(end)}</h3>
+        <table className={tableClass}><tbody>{[["Balance brought forward",opening],["Income",income],["Expenditure",-expense],["Surplus / deficit",movement],["Opening deposits into new wallets",openingDeposits],["Unreconciled difference",difference],["Closing balance",closing]].map(([label,value],i)=><tr key={label} className={i===6?"bg-secondary font-bold":""}><td className={cell}>{label}</td><td className={`${numberCell} ${i===2?"text-destructive":""}`}>{showMoney(value)}</td></tr>)}</tbody></table>
+        {!cashKnown && <p className="text-sm text-muted-foreground">Historical cash balances unavailable: wallet opening data or ledger reconciliation is incomplete.</p>}
+        {difference!==null && Math.abs(difference)>0.01 && <p role="alert" className="text-sm text-destructive">Recorded income and expenditure do not reconcile with wallet movements. Review the difference before signing.</p>}
+      </section>
+      <section className="space-y-2"><h3 className="section-heading">Final cash analysis</h3><table className={tableClass}><tbody>{cashRows.map(w=><tr key={w.id}><td className={cell}>{w.name}</td><td className={numberCell}>{showMoney(positionReady?w.balance:null)}</td></tr>)}<tr className="font-bold bg-secondary"><td className={cell}>Total cash and bank balances</td><td className={numberCell}>{showMoney(closing)}</td></tr></tbody></table></section>
+      <section className="space-y-2"><h3 className="section-heading">Outstanding obligations</h3><table className={tableClass}><tbody>{obligationsKnown && bills.map(o=><tr key={o.id}><td className={cell}>{o.name}</td><td className={`${numberCell} text-destructive`}>{money(o.balance)}</td></tr>)}<tr className="font-bold"><td className={cell}>Total outstanding obligations</td><td className={`${numberCell} text-destructive`}>{showMoney(owed)}</td></tr><tr className="font-bold bg-secondary"><td className={cell}>Net available funds</td><td className={numberCell}>{showMoney(closing===null||owed===null?null:closing-owed)}</td></tr></tbody></table>{!obligationsKnown && <p className="text-sm text-muted-foreground">Historical obligations unavailable until payment history is complete.</p>}</section>
       <div className="report-signoff grid grid-cols-2 gap-8 pt-10 text-xs text-muted-foreground"><div className="border-t border-border pt-2">Prepared by / Date</div><div className="border-t border-border pt-2">Reviewed by / Date</div></div>
     </article>
   </div>;

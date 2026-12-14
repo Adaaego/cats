@@ -43,6 +43,7 @@ import {
       sourceWalletId: data.sourceWalletId || "",
       sourceWalletName: data.sourceWalletName || "",
       approvedBy: data.approvedBy || "",
+      recordedBy: data.recordedBy || "",
       timestamp: data.timestamp || data.submittedAt || null,
       submittedAt: data.submittedAt || null,
     };

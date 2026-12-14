@@ -595,7 +595,7 @@ function PaymentHistory({ payments, error }) {
           {sortedPayments.map((payment) => (
             <p key={payment.id}>
               {payment.date} · GHS {money(payment.amount)} ·{" "}
-              {payment.walletName || "—"}
+              {payment.walletName || "—"} · Paid by: {payment.paidBy || "Not recorded"}
             </p>
           ))}
         </div>

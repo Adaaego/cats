@@ -36,6 +36,7 @@ export default function MembersTab() {
   const [formData, setFormData] = useState({
     fullName: "",
     phoneNumber: "",
+    birthday: "",
     status: "active",
   });
 
@@ -90,6 +91,7 @@ export default function MembersTab() {
       setFormData({
         fullName: "",
         phoneNumber: "",
+    birthday: "",
         status: "active",
       });
 
@@ -99,6 +101,7 @@ export default function MembersTab() {
         "Error adding member:",
         error
       );
+      window.alert(error.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -324,6 +327,7 @@ export default function MembersTab() {
                 />
               </div>
 
+              <div><label htmlFor="member-birthday" className="block text-sm mb-2">Birthday (optional)</label><input id="member-birthday" className="w-full rounded-lg border border-input bg-background p-3" placeholder="DD-MM or DD-MM-YYYY" value={formData.birthday} onChange={e => setFormData(p => ({...p, birthday:e.target.value}))} /></div>
               <div>
                 <label className="block text-[14px] font-medium text-foreground mb-2" htmlFor="member-status">
                   Status
@@ -481,7 +485,7 @@ export default function MembersTab() {
                       <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-primary">
                         {String(member.fullName || "").trim().split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase() || "?"}
                       </span>
-                      <span>{member.fullName}</span>
+                      <span>{member.fullName}<span className="block text-xs text-muted-foreground">{member.birthday ? `Birthday: ${member.birthday}` : ""}</span>{workspace.can("members.edit") && <button type="button" className="block text-xs text-primary underline" onClick={async () => { const value = window.prompt("Birthday (DD-MM or DD-MM-YYYY)", member.birthday || ""); if (value === null) return; try { await memberService.updateBirthday(workspace, member.id, value); } catch (error) { window.alert(error.message); } }}>Edit birthday</button>}</span>
                     </span>
                   </td>
 
@@ -641,7 +645,7 @@ export default function MembersTab() {
                       <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-primary">
                         {String(member.fullName || "").trim().split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase() || "?"}
                       </span>
-                      <span>{member.fullName}</span>
+                      <span>{member.fullName}<span className="block text-xs text-muted-foreground">{member.birthday ? `Birthday: ${member.birthday}` : ""}</span>{workspace.can("members.edit") && <button type="button" className="block text-xs text-primary underline" onClick={async () => { const value = window.prompt("Birthday (DD-MM or DD-MM-YYYY)", member.birthday || ""); if (value === null) return; try { await memberService.updateBirthday(workspace, member.id, value); } catch (error) { window.alert(error.message); } }}>Edit birthday</button>}</span>
                     </span>
                   </p>
 

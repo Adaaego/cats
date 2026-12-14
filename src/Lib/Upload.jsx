@@ -1,3 +1,4 @@
+import { validateBirthday } from "./birthday";
 import { createWorkspaceScope } from "./firestoreScope";
 // Resolve paths from the authorized workspace supplied by the caller.
 // If access fails, check the organisation assignment and Firestore rules.
@@ -55,11 +56,12 @@ export const submitServiceRecord = async (workspace, { type, data }) => {
   });
 };
 
-export const submitMember = async (workspace, { fullName, phoneNumber, status = "active" }) => {
+export const submitMember = async (workspace, { fullName, phoneNumber, status = "active", birthday = "" }) => {
   if (!workspace?.can?.("members.create")) throw new Error("Submission permission is required.");
   return addDocumentToCollection(workspace, MEMBERS_COLLECTION, {
     fullName: fullName?.trim(),
     phoneNumber: phoneNumber?.trim(),
+    birthday: validateBirthday(birthday),
     status,
   });
 };

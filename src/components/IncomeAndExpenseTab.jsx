@@ -275,7 +275,7 @@ const IncomeAndExpenseTab = () => {
           type: "income", source: "service", date: record.date,
           amount: Number(amount), description: label, category: label,
           wallet: cleanMetadata(record.sourceWalletName), 
-          approvedBy: cleanMetadata(record.approvedBy) || "Not recorded", timestamp: record.timestamp || null,
+          approvedBy: cleanMetadata(record.recordedBy) || "Not recorded", timestamp: record.timestamp || null,
         }));
       });
   }, [serviceRecords]);
@@ -534,7 +534,7 @@ const IncomeAndExpenseTab = () => {
    * Export only the transactions matching the current filter.
    */
   const exportTransactionsToCSV = (transactions) => {
-    const headers = ["Date", "Description", "Category", "Wallet", "Approved By", "Income (GHS)", "Expense (GHS)"];
+    const headers = ["Date", "Description", "Category", "Wallet", "Approved / Recorded by", "Income (GHS)", "Expense (GHS)"];
     const escapeCSV = value => `"${String(value ?? "").replace(/"/g, '""')}"`;
     const rows = transactions.map(t => [t.date, t.description, t.category, t.wallet, t.approvedBy, t.type === "income" ? t.amount.toFixed(2) : "", t.type === "expense" ? t.amount.toFixed(2) : ""]);
     const csvContent = [headers, ...rows].map(row => row.map(escapeCSV).join(",")).join("\n");
@@ -928,7 +928,7 @@ const IncomeAndExpenseTab = () => {
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[800px] text-sm">
-            <thead className="bg-secondary text-foreground"><tr>{["Date", "Description / Category", "Wallet", "Approved by", "Income", "Expense"].map((label, i) => <th key={label} scope="col" className={`px-4 py-3 font-semibold whitespace-nowrap ${i >= 4 ? "text-right" : "text-left"}`}>{label}</th>)}</tr></thead>
+            <thead className="bg-secondary text-foreground"><tr>{["Date", "Description / Category", "Wallet", "Approved / Recorded by", "Income", "Expense"].map((label, i) => <th key={label} scope="col" className={`px-4 py-3 font-semibold whitespace-nowrap ${i >= 4 ? "text-right" : "text-left"}`}>{label}</th>)}</tr></thead>
             <tbody>{paginatedTransactions.length ? paginatedTransactions.map(t => <tr key={t.id} className="border-b border-border even:bg-muted/20 hover:bg-secondary/40">
               <td className="px-4 py-3 whitespace-nowrap">{formatDateShort(t.date)}</td>
               <td className="px-4 py-3"><p className="font-medium">{t.description}</p><p className="text-xs text-muted-foreground">{t.category}</p></td>

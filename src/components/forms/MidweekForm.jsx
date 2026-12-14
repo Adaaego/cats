@@ -1,3 +1,4 @@
+import { useAuth } from "../../firebase/authContext";
 import { useOrganization } from "../../firebase/organizationContext";
 import { createWorkspaceScope } from "../../Lib/firestoreScope";
 import { useEffect, useMemo, useState } from "react";
@@ -23,6 +24,8 @@ const normalizeWallet = (id, data) => ({
 
 export default function MidweekForm({ onBack }) {
   const workspace = useOrganization();
+  const { authUser, userProfile } = useAuth();
+  const recorderName = userProfile?.displayName || authUser?.displayName || "";
   // The dashboard remounts forms when the authorized workspace changes.
   // Use that workspace for every reference, including related transaction records.
   const scope = createWorkspaceScope(workspace);
@@ -36,7 +39,7 @@ export default function MidweekForm({ onBack }) {
     numberChildren: "",
     numberAdults: "",
     sourceWalletId: "",
-        approvedBy: "",
+        recordedBy: recorderName,
   });
 
   const [isLoading, setIsLoading] = useState(false);
@@ -90,8 +93,8 @@ export default function MidweekForm({ onBack }) {
       setErrorMsg("You do not have permission to submit this form.");
       return;
     }
-    if (!formData.approvedBy.trim()) {
-      setErrorMsg("Enter the name of the approver.");
+    if (!formData.recordedBy.trim()) {
+      setErrorMsg("Enter the name of the recorder.");
       return;
     }
     setIsLoading(true);
@@ -146,7 +149,8 @@ export default function MidweekForm({ onBack }) {
           type: "mid-week-service",
           sourceWalletId: selectedWallet.id,
           sourceWalletName: selectedWallet.name,
-          approvedBy: formData.approvedBy.trim(),
+          recordedBy: formData.recordedBy.trim(),
+          submittedByUid: authUser.uid,
           timestamp: serverTimestamp(),
         };
 
@@ -158,7 +162,8 @@ export default function MidweekForm({ onBack }) {
           monthKey,
           walletId: selectedWallet.id,
           walletName: selectedWallet.name,
-            approvedBy: formData.approvedBy.trim(),
+            recordedBy: formData.recordedBy.trim(),
+          submittedByUid: authUser.uid,
           sourceCollection: "service-records",
           sourceRecordId: serviceRecordRef.id,
           serviceType: "midweek",
@@ -183,7 +188,7 @@ export default function MidweekForm({ onBack }) {
         numberChildren: "",
         numberAdults: "",
         sourceWalletId: "",
-        approvedBy: "",
+        recordedBy: recorderName,
       });
 
       setTimeout(() => onBack(), 1500);
@@ -228,7 +233,7 @@ export default function MidweekForm({ onBack }) {
           <div className="space-y-1.5"><p className="text-sm font-medium">Day of the week</p><div className="flex h-11 items-center gap-2 rounded-lg bg-secondary px-4 text-sm font-semibold text-secondary-foreground"><CalendarDays size={16} />{serviceDay || "Select a date"}</div><p className="text-xs text-muted-foreground">Automatically determined from the date.</p></div>
           </div></div>
 
-          <FormField label="Approved By" name="approvedBy" type="text" value={formData.approvedBy} onChange={handleInputChange} required />
+          <FormField label="Recorded by" name="recordedBy" type="text" value={formData.recordedBy} onChange={handleInputChange} required />
 
           <div className="border-t border-border pt-6">
             <h3 className="section-heading flex items-center gap-3 mb-4"><span className="icon-container bg-success-soft text-success"><Wallet size={20} /></span>

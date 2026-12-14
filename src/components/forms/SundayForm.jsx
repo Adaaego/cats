@@ -1,3 +1,4 @@
+import { useAuth } from "../../firebase/authContext";
 import { useOrganization } from "../../firebase/organizationContext";
 import { createWorkspaceScope } from "../../Lib/firestoreScope";
 import { useEffect, useMemo, useState } from "react";
@@ -26,6 +27,8 @@ const normalizeWallet = (id, data) => ({
 
 export default function SundayForm({ onBack }) {
   const workspace = useOrganization();
+  const { authUser, userProfile } = useAuth();
+  const recorderName = userProfile?.displayName || authUser?.displayName || "";
   // The dashboard remounts forms when the authorized workspace changes.
   // Use that workspace for every reference, including related transaction records.
   const scope = createWorkspaceScope(workspace);
@@ -42,7 +45,7 @@ export default function SundayForm({ onBack }) {
     numberChildren: "",
     numberAdults: "",
     sourceWalletId: "",
-        approvedBy: "",
+        recordedBy: recorderName,
   });
 
   const [isLoading, setIsLoading] = useState(false);
@@ -105,8 +108,8 @@ export default function SundayForm({ onBack }) {
       setErrorMsg("You do not have permission to submit this form.");
       return;
     }
-    if (!formData.approvedBy.trim()) {
-      setErrorMsg("Enter the name of the approver.");
+    if (!formData.recordedBy.trim()) {
+      setErrorMsg("Enter the name of the recorder.");
       return;
     }
     setIsLoading(true);
@@ -164,7 +167,8 @@ export default function SundayForm({ onBack }) {
           type: "sunday-service",
           sourceWalletId: selectedWallet.id,
           sourceWalletName: selectedWallet.name,
-          approvedBy: formData.approvedBy.trim(),
+          recordedBy: formData.recordedBy.trim(),
+          submittedByUid: authUser.uid,
           totalAmount,
           timestamp: serverTimestamp(),
         };
@@ -181,7 +185,8 @@ export default function SundayForm({ onBack }) {
             monthKey,
             walletId: selectedWallet.id,
             walletName: selectedWallet.name,
-            approvedBy: formData.approvedBy.trim(),
+            recordedBy: formData.recordedBy.trim(),
+          submittedByUid: authUser.uid,
             sourceCollection: "service-records",
             sourceRecordId: serviceRecordRef.id,
             serviceType: "sunday",
@@ -200,7 +205,8 @@ export default function SundayForm({ onBack }) {
             monthKey,
             walletId: selectedWallet.id,
             walletName: selectedWallet.name,
-            approvedBy: formData.approvedBy.trim(),
+            recordedBy: formData.recordedBy.trim(),
+          submittedByUid: authUser.uid,
             sourceCollection: "service-records",
             sourceRecordId: serviceRecordRef.id,
             serviceType: "sunday",
@@ -219,7 +225,8 @@ export default function SundayForm({ onBack }) {
             monthKey,
             walletId: selectedWallet.id,
             walletName: selectedWallet.name,
-            approvedBy: formData.approvedBy.trim(),
+            recordedBy: formData.recordedBy.trim(),
+          submittedByUid: authUser.uid,
             sourceCollection: "service-records",
             sourceRecordId: serviceRecordRef.id,
             serviceType: "sunday",
@@ -238,7 +245,8 @@ export default function SundayForm({ onBack }) {
             monthKey,
             walletId: selectedWallet.id,
             walletName: selectedWallet.name,
-            approvedBy: formData.approvedBy.trim(),
+            recordedBy: formData.recordedBy.trim(),
+          submittedByUid: authUser.uid,
             sourceCollection: "service-records",
             sourceRecordId: serviceRecordRef.id,
             serviceType: "sunday",
@@ -265,7 +273,7 @@ export default function SundayForm({ onBack }) {
         numberChildren: "",
         numberAdults: "",
         sourceWalletId: "",
-        approvedBy: "",
+        recordedBy: recorderName,
       });
 
       setTimeout(() => onBack(), 1500);
@@ -307,7 +315,7 @@ export default function SundayForm({ onBack }) {
             required
           /></div>
 
-          <FormField label="Approved By" name="approvedBy" type="text" value={formData.approvedBy} onChange={handleInputChange} required />
+          <FormField label="Recorded by" name="recordedBy" type="text" value={formData.recordedBy} onChange={handleInputChange} required />
 
           <div className="border-t border-border pt-6">
             <h3 className="section-heading flex items-center gap-3 mb-4"><span className="icon-container bg-success-soft text-success"><Wallet size={20} /></span>
