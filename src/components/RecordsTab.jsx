@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 
 import { subscribeToServiceRecords } from "../Lib/serviceRecords";
-import { exportRecordsToCSV } from "../Lib/csvExports";
+import { exportRecordsToCSV, createServiceLabeler, sortServiceRecords } from "../Lib/csvExports";
 
 const MONTH_NAMES = [
   "January",
@@ -53,6 +53,9 @@ export default function RecordsTab() {
   const workspace = useOrganization();
   const reduceMotion = useReducedMotion();
   const [records, setRecords] = useState([]);
+
+  const [serviceFilter, setServiceFilter] = useState("all");
+  const serviceLabel = useMemo(() => createServiceLabeler(records), [records]);
   const [loading, setLoading] = useState(true);
 
   /*
@@ -108,6 +111,7 @@ export default function RecordsTab() {
   useEffect(() => {
     setCurrentPage(1);
   }, [
+    serviceFilter,
     filterType,
     customDate,
     monthYear,
@@ -223,7 +227,8 @@ export default function RecordsTab() {
       now.getDate()
     );
 
-    return records.filter((record) => {
+    return sortServiceRecords(records.filter((record) => {
+      if (serviceFilter !== "all" && record.serviceType !== serviceFilter) return false;
       if (!record.date) {
         return filterType === "all";
       }
@@ -289,11 +294,12 @@ export default function RecordsTab() {
         default:
           return true;
       }
-    });
+    }));
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     records,
+    serviceFilter,
     filterType,
     customDate,
     monthYear,
@@ -510,6 +516,7 @@ export default function RecordsTab() {
       {/* Date filters */}
       <div className="rounded-2xl border bg-card p-4 sm:p-5">
         <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground"><CalendarDays size={16} className="text-primary" /> Reporting period</h3>
+        <label className="flex items-center gap-2 mb-3 text-sm">Service type <select className="rounded-lg border border-border bg-card px-3 py-2" value={serviceFilter} onChange={e=>setServiceFilter(e.target.value)}><option value="all">All services</option><option value="sunday">Sunday</option><option value="midweek">Midweek</option><option value="special">Special services / events</option></select></label>
         <div className="flex flex-wrap items-center gap-2.5">
         <button
           aria-pressed={filterType === "all"}
@@ -875,10 +882,7 @@ export default function RecordsTab() {
               paginatedRecords.map(
                 (record) => {
                   const isSunday =
-                    record.type ===
-                      "sunday-service" ||
-                    record.serviceType ===
-                      "sunday";
+                    record.serviceType === "sunday";
 
                   return (
                     <tr
@@ -910,9 +914,7 @@ export default function RecordsTab() {
                             />
                           )}
 
-                          {isSunday
-                            ? "Sunday"
-                            : "Midweek"}
+                          {serviceLabel(record)}
                         </span>
                       </td>
 
@@ -984,10 +986,7 @@ export default function RecordsTab() {
               );
 
             const isSunday =
-              record.type ===
-                "sunday-service" ||
-              record.serviceType ===
-                "sunday";
+              record.serviceType === "sunday";
 
             return (
               <div
@@ -1014,9 +1013,7 @@ export default function RecordsTab() {
                       />
                     )}
 
-                    {isSunday
-                      ? "Sunday"
-                      : "Midweek"}
+                    {serviceLabel(record)}
                   </span>
                 </div>
 

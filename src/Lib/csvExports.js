@@ -27,6 +27,31 @@ const formatHeaderDate = (dateValue) => {
   return `${day}-${month}`;
 };
 
+// Group before pagination so service labels remain consistent across pages.
+export function createServiceLabeler(records) {
+  const counts = new Map();
+  const key = (record) => JSON.stringify([record.date, record.serviceType]);
+  for (const record of records) {
+    counts.set(key(record), (counts.get(key(record)) || 0) + 1);
+  }
+  return (record) => {
+    const label = record.serviceType === "special"
+      ? (record.eventName || "Special Event")
+      : record.serviceType === "sunday" ? "Sunday" : "Midweek";
+    return counts.get(key(record)) > 1
+      ? `${label} · Service ${record.serviceNumber || 1}`
+      : label;
+  };
+}
+
+export function sortServiceRecords(records) {
+  return [...records].sort((a, b) =>
+    String(b.date || "").localeCompare(String(a.date || ""))
+    || String(a.serviceType || "").localeCompare(String(b.serviceType || ""))
+    || Number(a.serviceNumber || 1) - Number(b.serviceNumber || 1)
+  );
+}
+
 export function exportRecordsToCSV(
   records,
   filename = "service-records.csv"
@@ -51,9 +76,10 @@ export function exportRecordsToCSV(
     "Total Money",
   ];
 
-  const rows = records.map((record) => [
+  const serviceLabel = createServiceLabeler(records);
+  const rows = sortServiceRecords(records).map((record) => [
     new Date(record.date).toLocaleDateString("en-US"),
-    record.serviceType === "sunday" ? "Sunday" : record.serviceType === "special" ? "Special Event" : "Midweek",
+    serviceLabel(record),
     record.serviceNumber || 1,
     record.eventName || "",
     record.offering || 0,
