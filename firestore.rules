@@ -1,105 +1,246 @@
+
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isAuthenticated() { return request.auth != null; }
-    function isVerified() { return isAuthenticated() && request.auth.token.email_verified == true; }
-    function isOwnProfile(userId) { return isAuthenticated() && request.auth.uid == userId; }
-    function userProfile() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isAuthenticated()
+        && request.auth.token.email_verified == true;
+    }
+
+    function isOwnProfile(userId) {
+      return isAuthenticated()
+        && request.auth.uid == userId;
+    }
+
+    function userProfile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
     function hasActiveAccess() {
       return isVerified()
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && userProfile().get('access', false) == true
         && userProfile().get('status', 'pending') == 'active';
     }
+
     function isPlatformOwner() {
-      return hasActiveAccess() && request.auth.uid == 'pQM2hIy6yHg6Uok7jmE7It8hqAi1'
+      return hasActiveAccess()
+        && request.auth.uid == 'pQM2hIy6yHg6Uok7jmE7It8hqAi1'
         && userProfile().get('role', '') == 'platform_owner';
     }
-    // The membership pointer must be provisioned by the server. A missing or
-    // inconsistent pointer denies access rather than trusting a client assignment.
+
+    // The membership pointer must be provisioned by the server.
+    // A missing or inconsistent pointer denies workspace access.
     function validMembership(p, organizationId) {
       let m = get(/databases/$(database)/documents/memberships/$(p.membershipId)).data;
-      return m.get('status', '') == 'active' && m.get('userId', '') == request.auth.uid
-        && m.get('organizationId', '') == organizationId && m.get('tenantId', '') == p.tenantId
-        && m.get('role', '') == p.role && m.get('accessLevel', '') == p.accessLevel
+
+      return m.get('status', '') == 'active'
+        && m.get('userId', '') == request.auth.uid
+        && m.get('organizationId', '') == organizationId
+        && m.get('tenantId', '') == p.tenantId
+        && m.get('role', '') == p.role
+        && m.get('accessLevel', '') == p.accessLevel
         && m.get('accessScope', '') == 'own';
     }
+
     function assignedOperationalUser(organizationId) {
       let p = userProfile();
-      return p.get('role', '') in ['admin', 'attendance'] && p.get('organizationId', '') == organizationId
-        && p.get('tenantId', '') != '' && p.get('accessScope', '') == 'own'
+
+      return p.get('role', '') in ['admin', 'attendance']
+        && p.get('organizationId', '') == organizationId
+        && p.get('tenantId', '') != ''
+        && p.get('accessScope', '') == 'own'
         && p.get('accessLevel', '') in ['contributor', 'viewer']
-        && p.get('membershipId', '') is string && p.get('membershipId', '') != ''
+        && p.get('membershipId', '') is string
+        && p.get('membershipId', '') != ''
         && validMembership(p, organizationId);
     }
+
     function activeOrganization(organizationId) {
       let o = get(/databases/$(database)/documents/organizations/$(organizationId)).data;
-      return o.get('status', '') == 'active' && o.get('tenantId', '') == userProfile().tenantId
+
+      return o.get('status', '') == 'active'
+        && o.get('tenantId', '') == userProfile().tenantId
         && o.get('type', '') in ['parish', 'church', 'branch']
         && get(/databases/$(database)/documents/tenants/$(o.tenantId)).data.get('status', '') == 'active';
     }
+
     function canReadWorkspace(organizationId) {
-      return hasActiveAccess() && assignedOperationalUser(organizationId) && activeOrganization(organizationId);
+      return hasActiveAccess()
+        && assignedOperationalUser(organizationId)
+        && activeOrganization(organizationId);
     }
+
     function canContribute(organizationId) {
-      return canReadWorkspace(organizationId) && userProfile().role == 'admin' && userProfile().accessLevel == 'contributor';
+      return canReadWorkspace(organizationId)
+        && userProfile().role == 'admin'
+        && userProfile().accessLevel == 'contributor';
     }
+
     function operationalCollection(name) {
-      return name in ['wallets', 'incomes', 'expenses', 'unified_ledger', 'budget-items',
-        'service-records', 'serviceRecords', 'account_categories', 'account_items',
-        'account_configuration', 'outstanding_obligations', 'obligation_payments',
-        'members', 'attendanceRecords', 'youth-members', 'youth-rosters'];
+      return name in [
+        'wallets',
+        'incomes',
+        'expenses',
+        'unified_ledger',
+        'budget-items',
+        'service-records',
+        'serviceRecords',
+        'account_categories',
+        'account_items',
+        'account_configuration',
+        'outstanding_obligations',
+        'obligation_payments',
+        'members',
+        'attendanceRecords',
+        'youth-members',
+        'youth-rosters'
+      ];
     }
-    // Authorisation comes from the document path and server-managed profile,
-    // never from identity or permission fields supplied in an operational record.
+
+    // Authorisation comes from the document path and server-managed
+    // profile, never from identity or permission fields supplied
+    // in an operational record.
     function protectedFields() {
-      return ['uid', 'userId', 'organizationId', 'tenantId', 'role', 'accessLevel',
-        'accessScope', 'access', 'legacyAccess', 'membershipId', 'parentId', 'ancestorIds',
-        'ownerId', 'createdBy', 'updatedBy', 'permissions', 'claims', 'metadata'];
+      return [
+        'uid',
+        'userId',
+        'organizationId',
+        'tenantId',
+        'role',
+        'accessLevel',
+        'accessScope',
+        'access',
+        'legacyAccess',
+        'membershipId',
+        'parentId',
+        'ancestorIds',
+        'ownerId',
+        'createdBy',
+        'updatedBy',
+        'permissions',
+        'claims',
+        'metadata'
+      ];
     }
+
     match /users/{userId} {
-      allow read: if isOwnProfile(userId) || isPlatformOwner();
+
+      allow read: if isOwnProfile(userId)
+        || isPlatformOwner();
+
       allow create: if isOwnProfile(userId)
-        && request.resource.data.keys().hasAll(['email', 'role', 'access', 'createdAt'])
-        && request.resource.data.keys().hasOnly(['email', 'role', 'access', 'createdAt'])
+        && request.resource.data.keys().hasAll([
+          'email',
+          'role',
+          'access',
+          'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'email',
+          'role',
+          'access',
+          'createdAt'
+        ])
         && request.resource.data.email == request.auth.token.email
-        && request.resource.data.role == 'member' && request.resource.data.access == false;
+        && request.resource.data.role == 'member'
+        && request.resource.data.access == false;
+
       allow update: if isOwnProfile(userId)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoURL', 'lastLogin', 'updatedAt']);
+        && request.resource.data.diff(resource.data)
+          .affectedKeys().hasOnly([
+            'displayName',
+            'photoURL',
+            'lastLogin',
+            'updatedAt'
+          ]);
+
       allow delete: if false;
     }
+
     match /tenants/{tenantId} {
       allow read: if isPlatformOwner();
       allow write: if false;
     }
+
     match /organizations/{organizationId} {
-      allow get: if isPlatformOwner() || canReadWorkspace(organizationId);
+
+      allow get: if isPlatformOwner()
+        || canReadWorkspace(organizationId);
+
       allow list: if isPlatformOwner();
+
       allow write: if false;
-      // Sessions are writable only by contributors assigned to this parish.
+
       match /attendanceRecords/{sessionId} {
+
         function writer() {
-          return canReadWorkspace(organizationId) && userProfile().accessLevel == 'contributor';
+          return canReadWorkspace(organizationId)
+            && userProfile().accessLevel == 'contributor';
         }
+
+        // Validate the complete attendance document while preserving
+        // its service identity and preventing invalid headcounts.
         function valid(d) {
-          return d.keys().hasOnly(['schema','date','type','number','status','presentMemberIds','rosterIds','adultVisitorCount','childrenCount','recordedByUid','updatedAt','closedByUid','closedAt','manualHeadcount'])
-            && d.schema == 2 && d.date is string && d.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
-            && d.type in ['sunday','midweek','special'] && d.number in ['1','2','3','4','5']
+          return d.keys().hasOnly([
+              'schema',
+              'date',
+              'type',
+              'number',
+              'status',
+              'presentMemberIds',
+              'rosterIds',
+              'adultVisitorCount',
+              'childrenCount',
+              'recordedByUid',
+              'updatedAt',
+              'closedByUid',
+              'closedAt',
+              'manualHeadcount'
+            ])
+            && d.schema == 2
+            && d.date is string
+            && d.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+            && d.type in ['sunday', 'midweek', 'special']
+            && d.number in ['1', '2', '3', '4', '5']
             && sessionId == 'session_' + d.date + '_' + d.type + '_' + d.number
-            && d.presentMemberIds is list && d.rosterIds is list
+            && d.presentMemberIds is list
+            && d.rosterIds is list
             && d.rosterIds.hasAll(d.presentMemberIds)
             && d.presentMemberIds.size() == d.presentMemberIds.toSet().size()
-            && d.adultVisitorCount is int && d.adultVisitorCount >= 0 && d.adultVisitorCount <= 100000
-            && d.childrenCount is int && d.childrenCount >= 0 && d.childrenCount <= 100000
+            && d.adultVisitorCount is int
+            && d.adultVisitorCount >= 0
+            && d.adultVisitorCount <= 100000
+            && d.childrenCount is int
+            && d.childrenCount >= 0
+            && d.childrenCount <= 100000
             && d.updatedAt == request.time;
         }
-        allow create: if writer() && valid(request.resource.data)
-          && !request.resource.data.keys().hasAny(['manualHeadcount'])
-          && request.resource.data.status == 'open' && request.resource.data.recordedByUid == request.auth.uid
+
+        // Contributors may start an attendance session.
+        allow create: if writer()
+          && valid(request.resource.data)
+          && !request.resource.data.keys().hasAny([
+            'manualHeadcount'
+          ])
+          && request.resource.data.status == 'open'
+          && request.resource.data.recordedByUid == request.auth.uid
           && request.resource.data.presentMemberIds.size() == 0
-          && !request.resource.data.keys().hasAny(['closedByUid','closedAt']);
-        // Administrators may finalise a manual headcount atomically with service submission.
-        allow create: if canContribute(organizationId) && valid(request.resource.data)
+          && !request.resource.data.keys().hasAny([
+            'closedByUid',
+            'closedAt'
+          ]);
+
+        // Administrators may finalise a manual headcount
+        // atomically with a financial service submission.
+        allow create: if canContribute(organizationId)
+          && valid(request.resource.data)
           && request.resource.data.manualHeadcount == true
           && request.resource.data.status == 'closed'
           && request.resource.data.rosterIds.size() == 0
@@ -107,48 +248,178 @@ service cloud.firestore {
           && request.resource.data.recordedByUid == request.auth.uid
           && request.resource.data.closedByUid == request.auth.uid
           && request.resource.data.closedAt == request.time;
-        allow update: if writer() && resource.data.schema == 2 && valid(request.resource.data)
-          && (!resource.data.get('manualHeadcount', false) || (canContribute(organizationId)
-            && request.resource.data.presentMemberIds.size() == 0 && request.resource.data.rosterIds.size() == 0))
-          && ((resource.data.status == 'open' && request.resource.data.status == 'open'
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['presentMemberIds','rosterIds','adultVisitorCount','childrenCount','updatedAt']))
-          || (resource.data.status == 'open' && request.resource.data.status == 'closed'
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','closedByUid','closedAt','updatedAt'])
-            && request.resource.data.closedByUid == request.auth.uid && request.resource.data.closedAt == request.time)
-          || (resource.data.status == 'closed' && request.resource.data.status == 'open' && canContribute(organizationId)
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])));
+
+        // Administrators can reopen, correct and close attendance
+        // within their assigned parish, including manual headcounts.
+        allow update: if canContribute(organizationId)
+          && resource.data.schema == 2
+          && valid(request.resource.data)
+          && (
+            !resource.data.get('manualHeadcount', false)
+            || (
+              request.resource.data.presentMemberIds.size() == 0
+              && request.resource.data.rosterIds.size() == 0
+            )
+          )
+          && (
+            (
+              resource.data.status == 'closed'
+              && request.resource.data.status == 'open'
+              && request.resource.data.diff(resource.data)
+                .affectedKeys().hasOnly([
+                  'status',
+                  'updatedAt'
+                ])
+            )
+            || (
+              resource.data.status == 'open'
+              && request.resource.data.status == 'open'
+              && request.resource.data.diff(resource.data)
+                .affectedKeys().hasOnly([
+                  'presentMemberIds',
+                  'rosterIds',
+                  'adultVisitorCount',
+                  'childrenCount',
+                  'updatedAt'
+                ])
+            )
+            || (
+              resource.data.status == 'open'
+              && request.resource.data.status == 'closed'
+              && request.resource.data.diff(resource.data)
+                .affectedKeys().hasOnly([
+                  'status',
+                  'closedByUid',
+                  'closedAt',
+                  'updatedAt'
+                ])
+              && request.resource.data.closedByUid == request.auth.uid
+              && request.resource.data.closedAt == request.time
+            )
+          );
+
+        // Attendance officers can record and close open sessions.
+        // They cannot reopen closed sessions or change manual headcounts.
+        allow update: if writer()
+          && userProfile().role == 'attendance'
+          && resource.data.schema == 2
+          && valid(request.resource.data)
+          && !resource.data.get('manualHeadcount', false)
+          && resource.data.status == 'open'
+          && (
+            (
+              request.resource.data.status == 'open'
+              && request.resource.data.diff(resource.data)
+                .affectedKeys().hasOnly([
+                  'presentMemberIds',
+                  'rosterIds',
+                  'adultVisitorCount',
+                  'childrenCount',
+                  'updatedAt'
+                ])
+            )
+            || (
+              request.resource.data.status == 'closed'
+              && request.resource.data.diff(resource.data)
+                .affectedKeys().hasOnly([
+                  'status',
+                  'closedByUid',
+                  'closedAt',
+                  'updatedAt'
+                ])
+              && request.resource.data.closedByUid == request.auth.uid
+              && request.resource.data.closedAt == request.time
+            )
+          );
       }
+
       match /{collectionName}/{documentId} {
+
         allow read: if canReadWorkspace(organizationId)
-          && ((userProfile().role == 'admin' && (operationalCollection(collectionName) || collectionName == 'audit_logs'))
-            || (userProfile().role == 'attendance' && collectionName in ['members', 'attendanceRecords']));
-        // Officers may register members, but cannot edit or delete existing profiles.
+          && (
+            (
+              userProfile().role == 'admin'
+              && (
+                operationalCollection(collectionName)
+                || collectionName == 'audit_logs'
+              )
+            )
+            || (
+              userProfile().role == 'attendance'
+              && collectionName in [
+                'members',
+                'attendanceRecords'
+              ]
+            )
+          );
+
+        // Officers may register members but cannot edit
+        // or delete existing member profiles.
         allow create: if canReadWorkspace(organizationId)
-          && userProfile().role == 'attendance' && userProfile().accessLevel == 'contributor'
+          && userProfile().role == 'attendance'
+          && userProfile().accessLevel == 'contributor'
           && collectionName == 'members'
-          && request.resource.data.keys().hasOnly(['fullName', 'phoneNumber', 'birthday', 'status', 'createdAt'])
-          && request.resource.data.keys().hasAll(['fullName', 'phoneNumber', 'status', 'createdAt'])
-          && request.resource.data.fullName is string && request.resource.data.fullName.size() > 0
-          && request.resource.data.phoneNumber is string && request.resource.data.phoneNumber.size() > 0
+          && request.resource.data.keys().hasOnly([
+            'fullName',
+            'phoneNumber',
+            'birthday',
+            'status',
+            'createdAt'
+          ])
+          && request.resource.data.keys().hasAll([
+            'fullName',
+            'phoneNumber',
+            'status',
+            'createdAt'
+          ])
+          && request.resource.data.fullName is string
+          && request.resource.data.fullName.size() > 0
+          && request.resource.data.phoneNumber is string
+          && request.resource.data.phoneNumber.size() > 0
           && request.resource.data.get('birthday', '') is string
-          && request.resource.data.status == 'active' && request.resource.data.createdAt == request.time;
-        allow create: if canContribute(organizationId) && operationalCollection(collectionName) && collectionName != 'attendanceRecords'
+          && request.resource.data.status == 'active'
+          && request.resource.data.createdAt == request.time;
+
+        allow create: if canContribute(organizationId)
+          && operationalCollection(collectionName)
+          && collectionName != 'attendanceRecords'
           && !request.resource.data.keys().hasAny(protectedFields());
-        allow update: if canContribute(organizationId) && operationalCollection(collectionName) && collectionName != 'attendanceRecords'
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(protectedFields());
-        allow delete: if canContribute(organizationId) && operationalCollection(collectionName) && collectionName != 'attendanceRecords';
+
+        allow update: if canContribute(organizationId)
+          && operationalCollection(collectionName)
+          && collectionName != 'attendanceRecords'
+          && !request.resource.data.diff(resource.data)
+            .affectedKeys().hasAny(protectedFields());
+
+        allow delete: if canContribute(organizationId)
+          && operationalCollection(collectionName)
+          && collectionName != 'attendanceRecords';
       }
     }
+
     match /memberships/{membershipId} {
-      allow read: if isPlatformOwner() || (isAuthenticated() && resource.data.userId == request.auth.uid);
+
+      allow read: if isPlatformOwner()
+        || (
+          isAuthenticated()
+          && resource.data.userId == request.auth.uid
+        );
+
       allow write: if false;
     }
-    match /invitations/{invitationId} { allow read, write: if false; }
+
+    match /invitations/{invitationId} {
+      allow read, write: if false;
+    }
+
     match /organization_settings/{settingId} {
       allow read: if isPlatformOwner();
       allow write: if false;
     }
+
     // Root operational collections and unrecognised paths remain closed.
-    match /{document=**} { allow read, write: if false; }
+    match /{document=**} {
+      allow read, write: if false;
+    }
   }
 }
