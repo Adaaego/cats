@@ -39,6 +39,8 @@ export function exportRecordsToCSV(
   const headers = [
     "Date",
     "Service Type",
+    "Service Number",
+    "Event Name",
     "Offering",
     "Children's Offering",
     "Contributions",
@@ -51,15 +53,16 @@ export function exportRecordsToCSV(
 
   const rows = records.map((record) => [
     new Date(record.date).toLocaleDateString("en-US"),
-    record.serviceType === "sunday" ? "Sunday" : "Midweek",
+    record.serviceType === "sunday" ? "Sunday" : record.serviceType === "special" ? "Special Event" : "Midweek",
+    record.serviceNumber || 1,
+    record.eventName || "",
     record.offering || 0,
     record.childrenOffering || 0,
     record.contributions || 0,
     record.tithe || 0,
-    record.numberChildren || 0,
-    record.numberAdults || 0,
-    record.totalAttendance ||
-      (record.numberAdults || 0) + (record.numberChildren || 0),
+    record.numberChildren ?? "",
+    record.numberAdults ?? "",
+    record.totalAttendance ?? "",
     (record.offering || 0) +
       (record.childrenOffering || 0) +
       (record.contributions || 0) +

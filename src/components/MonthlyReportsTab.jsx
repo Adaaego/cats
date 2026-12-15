@@ -117,7 +117,7 @@ const MonthlyReportsTab = () => {
       rows.push({ id: `${type}-${record.id}-${key}`, date, type, description, item, amount: value, wallet: clean(record.sourceWalletName) });
     };
     serviceRecords.forEach(r => {
-      const sunday = r.type === "sunday-service" || r.serviceType === "sunday";
+      const sunday = r.serviceType === "sunday";
       [["offering",sunday ? "Sunday Service Offering" : "Other Services & Events"], ["childrenOffering","Children's Offering"], ["contributions","Contributions"], ["tithe","Tithes"]].forEach(([key,label]) => {
         if (Number(r[key] || 0) !== 0) add(r,"income",label,label,r[key],key);
       });

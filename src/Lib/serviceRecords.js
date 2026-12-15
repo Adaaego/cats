@@ -1,3 +1,5 @@
+import { sessionKey } from "./attendanceService";
+import { serviceDay } from "./serviceDates";
 import { createWorkspaceScope } from "./firestoreScope";
 // Resolve paths from the authorized workspace supplied by the caller.
 // If access fails, check the organisation assignment and Firestore rules.
@@ -20,8 +22,11 @@ import {
   
     return {
       id: docSnap.id,
+      attendanceSessionId: data.attendanceSessionId || "",
+      serviceNumber: data.serviceNumber || "1",
       date: data.date || "",
       type: data.type || "",
+      eventName: data.eventName || "",
       serviceType:
         data.serviceType ||
         (data.type === "sunday-service"
@@ -33,9 +38,9 @@ import {
       childrenOffering: Number(data.childrenOffering || 0),
       contributions: Number(data.contributions || 0),
       tithe: Number(data.tithe || 0),
-      numberChildren: Number(data.numberChildren || 0),
-      numberAdults: Number(data.numberAdults || 0),
-      totalAttendance: Number(data.totalAttendance || 0),
+      numberChildren: data.numberChildren == null ? null : Number(data.numberChildren),
+      numberAdults: data.numberAdults == null ? null : Number(data.numberAdults),
+      totalAttendance: data.totalAttendance == null ? null : Number(data.totalAttendance),
       additionalInformation: Array.isArray(data.additionalInformation)
         ? data.additionalInformation
         : [],
@@ -49,29 +54,45 @@ import {
     };
   };
  
+  // Resolve attendance on read; financial records are never rewritten by an officer.
+  function resolveAttendance(record, sessions) {
+    // Older records may not have an explicit link. Match the complete service identity.
+    const day = serviceDay(record.date);
+    const kind = record.serviceType === "sunday" && day >= 1 && day <= 5 && sessions.has(sessionKey(record.date, "midweek", record.serviceNumber)) && !sessions.has(sessionKey(record.date, "sunday", record.serviceNumber)) ? "midweek" : record.serviceType;
+    const key = sessionKey(record.date, kind, record.serviceNumber);
+    const session = sessions.get(key);
+    const resolved = {...record, serviceType: kind};
+    if (!session && !record.attendanceSessionId) return resolved;
+    if (!session) return { ...resolved, numberAdults: null, numberChildren: null, totalAttendance: null, attendanceStatus: "Not recorded" };
+    const numberAdults = session.presentMemberIds.length + session.adultVisitorCount;
+    const numberChildren = session.childrenCount;
+    return { ...resolved, numberAdults, numberChildren, totalAttendance: numberAdults + numberChildren, attendanceStatus: session.status === "closed" ? "Final" : "Provisional" };
+  }
+
   export const subscribeToServiceRecords = (workspace, callback, onError) => {
-    const recordsRef = createWorkspaceScope(workspace).collection(SERVICE_RECORDS_COLLECTION);
-    const q = query(recordsRef, orderBy("date", "desc"));
-  
-    return onSnapshot(
-      q,
-      (snapshot) => {
-        const records = snapshot.docs.map(normalizeRecord);
-        callback(records);
-      },
-      (error) => {
-        console.error("Error listening to service records:", error);
-        if (onError) onError(error);
-      }
-    );
+    const scope = createWorkspaceScope(workspace);
+    let records = null;
+    let sessions = null;
+    const publish = () => {
+      if (records && sessions) callback(records.map(record => resolveAttendance(record, sessions)));
+    };
+    const stopRecords = onSnapshot(query(scope.collection(SERVICE_RECORDS_COLLECTION), orderBy("date", "desc")), snapshot => {
+      records = snapshot.docs.map(normalizeRecord);
+      publish();
+    }, onError);
+    const stopAttendance = onSnapshot(scope.collection("attendanceRecords"), snapshot => {
+      sessions = new Map(snapshot.docs.filter(doc => doc.data().schema === 2).map(doc => [doc.id, doc.data()]));
+      publish();
+    }, onError);
+    return () => { stopRecords(); stopAttendance(); };
   };
-  
- 
+
   export const getServiceRecords = async (workspace) => {
-    const recordsRef = createWorkspaceScope(workspace).collection(SERVICE_RECORDS_COLLECTION);
-    const q = query(recordsRef, orderBy("date", "desc"));
-    const snapshot = await getDocs(q);
-  
-    return snapshot.docs.map(normalizeRecord);
+    const scope = createWorkspaceScope(workspace);
+    const [records, attendance] = await Promise.all([
+      getDocs(query(scope.collection(SERVICE_RECORDS_COLLECTION), orderBy("date", "desc"))),
+      getDocs(scope.collection("attendanceRecords")),
+    ]);
+    const sessions = new Map(attendance.docs.filter(doc => doc.data().schema === 2).map(doc => [doc.id, doc.data()]));
+    return records.docs.map(normalizeRecord).map(record => resolveAttendance(record, sessions));
   };
-  

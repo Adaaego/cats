@@ -82,7 +82,7 @@ service cloud.firestore {
           return canReadWorkspace(organizationId) && userProfile().accessLevel == 'contributor';
         }
         function valid(d) {
-          return d.keys().hasOnly(['schema','date','type','number','status','presentMemberIds','rosterIds','adultVisitorCount','childrenCount','recordedByUid','updatedAt','closedByUid','closedAt'])
+          return d.keys().hasOnly(['schema','date','type','number','status','presentMemberIds','rosterIds','adultVisitorCount','childrenCount','recordedByUid','updatedAt','closedByUid','closedAt','manualHeadcount'])
             && d.schema == 2 && d.date is string && d.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
             && d.type in ['sunday','midweek','special'] && d.number in ['1','2','3','4','5']
             && sessionId == 'session_' + d.date + '_' + d.type + '_' + d.number
@@ -94,10 +94,22 @@ service cloud.firestore {
             && d.updatedAt == request.time;
         }
         allow create: if writer() && valid(request.resource.data)
+          && !request.resource.data.keys().hasAny(['manualHeadcount'])
           && request.resource.data.status == 'open' && request.resource.data.recordedByUid == request.auth.uid
           && request.resource.data.presentMemberIds.size() == 0
           && !request.resource.data.keys().hasAny(['closedByUid','closedAt']);
+        // Administrators may finalise a manual headcount atomically with service submission.
+        allow create: if canContribute(organizationId) && valid(request.resource.data)
+          && request.resource.data.manualHeadcount == true
+          && request.resource.data.status == 'closed'
+          && request.resource.data.rosterIds.size() == 0
+          && request.resource.data.presentMemberIds.size() == 0
+          && request.resource.data.recordedByUid == request.auth.uid
+          && request.resource.data.closedByUid == request.auth.uid
+          && request.resource.data.closedAt == request.time;
         allow update: if writer() && resource.data.schema == 2 && valid(request.resource.data)
+          && (!resource.data.get('manualHeadcount', false) || (canContribute(organizationId)
+            && request.resource.data.presentMemberIds.size() == 0 && request.resource.data.rosterIds.size() == 0))
           && ((resource.data.status == 'open' && request.resource.data.status == 'open'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['presentMemberIds','rosterIds','adultVisitorCount','childrenCount','updatedAt']))
           || (resource.data.status == 'open' && request.resource.data.status == 'closed'

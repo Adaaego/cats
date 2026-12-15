@@ -9,6 +9,9 @@ import {
   serverTimestamp,
 } from "firebase/firestore";
 import { db } from "../../firebase/firebase";
+import { sessionKey } from "../../Lib/attendanceService";
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
+import { validServiceDate } from "../../Lib/serviceDates";
 import FormField from "./FormField";
 
 const createMonthKey = (dateString) => {
@@ -33,9 +36,13 @@ export default function MidweekForm({ onBack }) {
   const [walletList, setWalletList] = useState([]);
   const [loadingWallets, setLoadingWallets] = useState(true);
 
+  const reduceMotion = useReducedMotion();
   const [formData, setFormData] = useState({
+    serviceType: [0,6].includes(new Date().getDay()) ? "special" : "midweek",
+    eventName: "",
     date: new Date().toISOString().split("T")[0],
     offering: "",
+    serviceNumber: "1",
     numberChildren: "",
     numberAdults: "",
     sourceWalletId: "",
@@ -75,15 +82,36 @@ export default function MidweekForm({ onBack }) {
     return walletList.find((wallet) => wallet.id === formData.sourceWalletId);
   }, [walletList, formData.sourceWalletId]);
 
-  const totalAttendance = useMemo(() => {
-    const numberChildren = parseInt(formData.numberChildren, 10) || 0;
-    const numberAdults = parseInt(formData.numberAdults, 10) || 0;
-    return numberChildren + numberAdults;
-  }, [formData.numberChildren, formData.numberAdults]);
+  const attendanceId = sessionKey(formData.date, formData.serviceType, formData.serviceNumber);
+  const [attendance, setAttendance] = useState(null);
+  const [loadedAttendanceId, setLoadedAttendanceId] = useState(null);
+  const attendanceLookupKey = `${workspace.organizationId}/${attendanceId}`;
+  const attendanceReady = loadedAttendanceId === attendanceLookupKey;
+  useEffect(() => {
+    setLoadedAttendanceId(null);
+    setAttendance(null);
+    let active = true;
+    const unsubscribe = onSnapshot(scope.doc("attendanceRecords", attendanceId), (snap) => {
+      if (!active) return;
+      setAttendance(snap.exists() ? { ...snap.data(), id: snap.id } : null);
+      setLoadedAttendanceId(attendanceLookupKey);
+    }, (error) => {
+      if (!active) return;
+      setLoadedAttendanceId(null);
+      setErrorMsg(error.message);
+    });
+      return () => { active = false; unsubscribe(); };
+  }, [attendanceLookupKey]);
+  // Only show figures from the selected service after its lookup completes.
+  const linked = attendanceReady && attendance?.id === attendanceId ? attendance : null;
+  const numberAdults = linked ? linked.presentMemberIds.length + linked.adultVisitorCount : Number(formData.numberAdults || 0);
+  const numberChildren = linked ? linked.childrenCount : Number(formData.numberChildren || 0);
+  const totalAttendance = numberAdults + numberChildren;
+
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+    setFormData((prev) => ({ ...prev, [name]: value, ...(["date", "serviceNumber"].includes(name) ? { numberAdults: "", numberChildren: "" } : {}) }));
     if (errorMsg) setErrorMsg("");
   };
 
@@ -102,8 +130,11 @@ export default function MidweekForm({ onBack }) {
     setErrorMsg("");
 
     try {
-      const numberChildren = parseInt(formData.numberChildren, 10) || 0;
-      const numberAdults = parseInt(formData.numberAdults, 10) || 0;
+      if (!validServiceDate(formData.date, formData.serviceType)) throw new Error("Midweek services can only be recorded Monday to Friday. Select Special Service / Event for other days.");
+      if (formData.serviceType === "special" && !formData.eventName.trim()) throw new Error("Enter an event name.");
+      if (!attendanceReady) throw new Error("Wait for attendance to load.");
+      const manual = formData.numberAdults !== "" || formData.numberChildren !== "";
+      if (!linked && manual && ![numberAdults, numberChildren].every(n => Number.isInteger(n) && n >= 0 && n <= 100000)) throw new Error("Enter valid attendance counts.");
       const offeringAmount = parseFloat(formData.offering) || 0;
 
       if (!serviceDay || serviceDay === "Invalid Date") {
@@ -121,6 +152,16 @@ export default function MidweekForm({ onBack }) {
 
       await runTransaction(db, async (transaction) => {
         const walletSnap = await transaction.get(walletRef);
+        const attendanceRef = scope.doc("attendanceRecords", attendanceId);
+        const attendanceSnap = await transaction.get(attendanceRef);
+        const session = attendanceSnap.exists() ? attendanceSnap.data() : null;
+        // Recheck inside the financial transaction to prevent concurrent manual entry.
+        if (Boolean(session) !== Boolean(linked)) throw new Error("Attendance changed. Review the figures and submit again.");
+        const adults = session ? session.presentMemberIds.length + session.adultVisitorCount : numberAdults;
+        const children = session ? session.childrenCount : numberChildren;
+        if (!session && manual) {
+          transaction.set(attendanceRef, { schema: 2, date: formData.date, type: formData.serviceType, number: formData.serviceNumber, status: "closed", manualHeadcount: true, presentMemberIds: [], rosterIds: [], adultVisitorCount: adults, childrenCount: children, recordedByUid: authUser.uid, closedByUid: authUser.uid, closedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        }
 
         if (!walletSnap.exists()) {
           throw new Error("Selected wallet does not exist");
@@ -141,12 +182,15 @@ export default function MidweekForm({ onBack }) {
           date: formData.date,
           serviceDay: serviceDay,
           offering: offeringAmount,
-          numberChildren,
-          numberAdults,
-          totalAttendance,
+          numberChildren: session || manual ? children : null,
+          numberAdults: session || manual ? adults : null,
+          totalAttendance: session || manual ? adults + children : null,
+          attendanceSessionId: attendanceId,
+          serviceNumber: formData.serviceNumber,
           // Keep legacy identifiers for existing reports and budget mappings.
-          serviceType: "midweek",
-          type: "mid-week-service",
+          serviceType: formData.serviceType,
+          eventName: formData.serviceType === "special" ? formData.eventName.trim() : "",
+          type: formData.serviceType === "special" ? "special-service" : "mid-week-service",
           sourceWalletId: selectedWallet.id,
           sourceWalletName: selectedWallet.name,
           recordedBy: formData.recordedBy.trim(),
@@ -166,7 +210,8 @@ export default function MidweekForm({ onBack }) {
           submittedByUid: authUser.uid,
           sourceCollection: "service-records",
           sourceRecordId: serviceRecordRef.id,
-          serviceType: "midweek",
+          serviceType: formData.serviceType,
+          eventName: formData.serviceType === "special" ? formData.eventName.trim() : "",
           serviceDay: serviceDay,
           timestamp: serverTimestamp(),
         };
@@ -183,9 +228,12 @@ export default function MidweekForm({ onBack }) {
 
       setSuccessMsg("Service / event recorded successfully!");
       setFormData({
+        serviceType: [0,6].includes(new Date().getDay()) ? "special" : "midweek",
+        eventName: "",
         date: new Date().toISOString().split("T")[0],
             offering: "",
-        numberChildren: "",
+        serviceNumber: "1",
+    numberChildren: "",
         numberAdults: "",
         sourceWalletId: "",
         recordedBy: recorderName,
@@ -221,6 +269,12 @@ export default function MidweekForm({ onBack }) {
 
         <form onSubmit={handleSubmit} className="space-y-8">
           <div className="space-y-4"><h3 className="section-heading flex items-center gap-3"><span className="icon-container bg-[#E8E5F2] text-[#6F6295] dark:bg-[#393349] dark:text-[#C2B4E5]"><CalendarDays size={20} /></span>Service &amp; event details</h3>
+          <div className="relative grid grid-cols-2 gap-1 rounded-xl bg-secondary p-1" role="group" aria-label="Service type">
+            <motion.div aria-hidden="true" className="absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-lg bg-primary" animate={{ x: formData.serviceType === "special" ? "100%" : "0%" }} transition={{ duration: reduceMotion ? 0 : 0.22 }} />
+            {[["midweek", "Midweek Service"], ["special", "Special Service / Event"]].map(([type,label]) => <button key={type} type="button" disabled={isLoading} aria-pressed={formData.serviceType === type} onClick={() => {setFormData(prev => ({...prev, serviceType:type, numberAdults:"", numberChildren:""})); setErrorMsg("");}} className={`relative z-10 rounded-lg px-2 py-3 text-sm font-semibold transition-colors ${formData.serviceType === type ? "text-primary-foreground" : "text-foreground"}`}>{label}</button>)}
+          </div>
+          <AnimatePresence initial={false}>{formData.serviceType === "special" && <motion.div key="event" initial={{opacity:0,height:0}} animate={{opacity:1,height:"auto"}} exit={{opacity:0,height:0}} transition={{duration:reduceMotion?0:0.2}} className="overflow-hidden"><FormField label="Event name" name="eventName" value={formData.eventName} onChange={handleInputChange} required /></motion.div>}</AnimatePresence>
+          {!validServiceDate(formData.date, formData.serviceType) && <p role="alert" className="text-sm text-destructive">Midweek services can only be recorded Monday to Friday.</p>}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormField
             label="Service / Event Date"
@@ -293,25 +347,23 @@ export default function MidweekForm({ onBack }) {
             <h3 className="section-heading flex items-center gap-3 mb-4"><span className="icon-container bg-[#E8E5F2] text-[#6F6295] dark:bg-[#393349] dark:text-[#C2B4E5]"><Users size={20} /></span>
               Attendance
             </h3>
+            <label className="block text-sm mb-3">Service number
+              <select className="ml-2 rounded-lg border border-border bg-background p-2" name="serviceNumber" value={formData.serviceNumber} onChange={handleInputChange}>
+                {[1,2,3,4,5].map(n => <option key={n} value={String(n)}>{["1st service", "2nd service", "3rd service", "4th service", "5th service"][n - 1]}</option>)}
+              </select>
+            </label>
+            <p className="text-sm text-muted-foreground mb-3">{!attendanceReady ? "Loading attendance…" : linked ? (linked.status === "closed" ? "Final attendance from shared session" : "Provisional attendance — updates when closed") : "No session yet. Enter counts to finalise manually, or leave blank if not recorded."}</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField
-                label="Number of Children"
-                type="number"
-                name="numberChildren"
-                value={formData.numberChildren}
-                onChange={handleInputChange}
-              />
-              <FormField
-                label="Number of Adults"
-                type="number"
-                name="numberAdults"
-                value={formData.numberAdults}
-                onChange={handleInputChange}
-              />
+              <FormField label="Number of Children">
+                <input type="number" name="numberChildren" min="0" max="100000" step="1" value={!attendanceReady ? "" : linked ? numberChildren : formData.numberChildren} onChange={handleInputChange} disabled={!!linked || !attendanceReady} className="w-full px-4 py-2 border border-border rounded-md bg-input text-foreground disabled:opacity-70" />
+              </FormField>
+              <FormField label="Number of Adults">
+                <input type="number" name="numberAdults" min="0" max="100000" step="1" value={!attendanceReady ? "" : linked ? numberAdults : formData.numberAdults} onChange={handleInputChange} disabled={!!linked || !attendanceReady} className="w-full px-4 py-2 border border-border rounded-md bg-input text-foreground disabled:opacity-70" />
+              </FormField>
               <div className="sm:col-span-2 flex items-center gap-3 rounded-xl bg-secondary p-4 text-secondary-foreground" aria-live="polite">
                 <span className="icon-container bg-accent text-primary shrink-0"><Users size={22} /></span>
                 <div className="flex-1"><p className="text-xs font-semibold uppercase tracking-wide">Total attendance</p><p className="text-xs text-muted-foreground mt-1">Children and adults combined</p></div>
-                <p className="financial-value text-2xl sm:text-3xl">{totalAttendance.toLocaleString("en-GH")}</p>
+                <p className="financial-value text-2xl sm:text-3xl">{!attendanceReady ? "Loading…" : !linked && formData.numberAdults === "" && formData.numberChildren === "" ? "Not recorded" : totalAttendance.toLocaleString("en-GH")}</p>
               </div>
             </div>
           </div>

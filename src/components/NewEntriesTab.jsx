@@ -36,10 +36,10 @@ const entryOptions = [
   },
   {
     id: "midweek",
-    title: "Mid-Week Service",
+    title: "Midweek & Events",
     category: "Worship",
     description:
-      "Record attendance numbers and offerings for mid-week services.",
+      "Record attendance and offerings for midweek services and special events.",
     Icon: Moon,
     iconClass:
       "bg-[#E8E5F2] text-[#6F6295] dark:bg-[#393349] dark:text-[#C2B4E5]",

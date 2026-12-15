@@ -944,18 +944,15 @@ export default function RecordsTab() {
                       </td>
 
                       <td className="px-6 py-4 text-right text-[14px] text-foreground tabular-nums">
-                        {record.numberChildren ||
-                          0}
+                        {record.numberChildren ?? "—"}
                       </td>
 
                       <td className="px-6 py-4 text-right text-[14px] text-foreground tabular-nums">
-                        {record.numberAdults ||
-                          0}
+                        {record.numberAdults ?? "—"}
                       </td>
 
                       <td className="px-6 py-4 text-right text-[14px] font-medium text-foreground tabular-nums">
-                        {record.totalAttendance ||
-                          0}
+                        {record.totalAttendance ?? "—"}{record.attendanceStatus && <span className="block text-xs text-muted-foreground">{record.attendanceStatus}</span>}
                       </td>
 
                       <td className="px-6 py-4 text-right text-[14px] font-semibold text-primary tabular-nums">
@@ -1070,16 +1067,13 @@ export default function RecordsTab() {
                   <span className="text-muted-foreground">
                     Attendance:{" "}
                     <span className="font-medium text-foreground">
-                      {record.totalAttendance ||
-                        0}
+                      {record.totalAttendance ?? "—"}{record.attendanceStatus && <span className="block text-xs text-muted-foreground">{record.attendanceStatus}</span>}
                     </span>{" "}
                     <span className="text-muted-foreground">
                       (
-                      {record.numberAdults ||
-                        0}{" "}
+                      {record.numberAdults ?? "—"}{" "}
                       adults,{" "}
-                      {record.numberChildren ||
-                        0}{" "}
+                      {record.numberChildren ?? "—"}{" "}
                       children)
                     </span>
                   </span>

@@ -1,3 +1,4 @@
+import { validServiceDate } from "./serviceDates";
 import { createWorkspaceScope } from "./firestoreScope";
 // Resolve paths from the authorized workspace supplied by the caller.
 // If access fails, check the organisation assignment and Firestore rules.
@@ -136,6 +137,7 @@ export async function changeSession(workspace, selection, action, value, uid) {
     const current = snap.exists() ? snap.data() : null;
     if (action === "start") {
       if (current) return;
+      if (!validServiceDate(selection.date, selection.type)) throw new Error("Select a valid date for this service type.");
       tx.set(ref, { schema: 2, ...selection, status: "open", presentMemberIds: [], rosterIds: value, adultVisitorCount: 0, childrenCount: 0, recordedByUid: uid, updatedAt: serverTimestamp() });
       return;
     }

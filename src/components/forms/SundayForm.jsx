@@ -9,6 +9,8 @@ import {
   serverTimestamp,
 } from "firebase/firestore";
 import { db } from "../../firebase/firebase";
+import { sessionKey } from "../../Lib/attendanceService";
+import { recentSunday, validServiceDate } from "../../Lib/serviceDates";
 import FormField from "./FormField";
 
 const createMonthKey = (dateString) => {
@@ -37,11 +39,12 @@ export default function SundayForm({ onBack }) {
   const [loadingWallets, setLoadingWallets] = useState(true);
 
   const [formData, setFormData] = useState({
-    date: new Date().toISOString().split("T")[0],
+    date: recentSunday(),
     offering: "",
     childrenOffering: "",
     contributions: "",
     tithe: "",
+    serviceNumber: "1",
     numberChildren: "",
     numberAdults: "",
     sourceWalletId: "",
@@ -76,11 +79,32 @@ export default function SundayForm({ onBack }) {
     return walletList.find((wallet) => wallet.id === formData.sourceWalletId);
   }, [walletList, formData.sourceWalletId]);
 
-  const totalAttendance = useMemo(() => {
-    const numberChildren = parseInt(formData.numberChildren, 10) || 0;
-    const numberAdults = parseInt(formData.numberAdults, 10) || 0;
-    return numberChildren + numberAdults;
-  }, [formData.numberChildren, formData.numberAdults]);
+  const attendanceId = sessionKey(formData.date, "sunday", formData.serviceNumber);
+  const [attendance, setAttendance] = useState(null);
+  const [loadedAttendanceId, setLoadedAttendanceId] = useState(null);
+  const attendanceLookupKey = `${workspace.organizationId}/${attendanceId}`;
+  const attendanceReady = loadedAttendanceId === attendanceLookupKey;
+  useEffect(() => {
+    setLoadedAttendanceId(null);
+    setAttendance(null);
+    let active = true;
+    const unsubscribe = onSnapshot(scope.doc("attendanceRecords", attendanceId), (snap) => {
+      if (!active) return;
+      setAttendance(snap.exists() ? { ...snap.data(), id: snap.id } : null);
+      setLoadedAttendanceId(attendanceLookupKey);
+    }, (error) => {
+      if (!active) return;
+      setLoadedAttendanceId(null);
+      setErrorMsg(error.message);
+    });
+      return () => { active = false; unsubscribe(); };
+  }, [attendanceLookupKey]);
+  // Only show figures from the selected service after its lookup completes.
+  const linked = attendanceReady && attendance?.id === attendanceId ? attendance : null;
+  const numberAdults = linked ? linked.presentMemberIds.length + linked.adultVisitorCount : Number(formData.numberAdults || 0);
+  const numberChildren = linked ? linked.childrenCount : Number(formData.numberChildren || 0);
+  const totalAttendance = numberAdults + numberChildren;
+
 
   const totalAmount = useMemo(() => {
     return (
@@ -98,7 +122,7 @@ export default function SundayForm({ onBack }) {
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+    setFormData((prev) => ({ ...prev, [name]: value, ...(["date", "serviceNumber"].includes(name) ? { numberAdults: "", numberChildren: "" } : {}) }));
     if (errorMsg) setErrorMsg("");
   };
 
@@ -117,8 +141,10 @@ export default function SundayForm({ onBack }) {
     setErrorMsg("");
 
     try {
-      const numberChildren = parseInt(formData.numberChildren, 10) || 0;
-      const numberAdults = parseInt(formData.numberAdults, 10) || 0;
+      if (!validServiceDate(formData.date, "sunday")) throw new Error("Sunday services can only be recorded on Sundays.");
+      if (!attendanceReady) throw new Error("Wait for attendance to load.");
+      const manual = formData.numberAdults !== "" || formData.numberChildren !== "";
+      if (!linked && manual && ![numberAdults, numberChildren].every(n => Number.isInteger(n) && n >= 0 && n <= 100000)) throw new Error("Enter valid attendance counts.");
       const offeringAmount = parseFloat(formData.offering) || 0;
       const childrenOfferingAmount = parseFloat(formData.childrenOffering) || 0;
       const contributionsAmount = parseFloat(formData.contributions) || 0;
@@ -138,6 +164,16 @@ export default function SundayForm({ onBack }) {
 
       await runTransaction(db, async (transaction) => {
         const walletSnap = await transaction.get(walletRef);
+        const attendanceRef = scope.doc("attendanceRecords", attendanceId);
+        const attendanceSnap = await transaction.get(attendanceRef);
+        const session = attendanceSnap.exists() ? attendanceSnap.data() : null;
+        // Recheck inside the financial transaction to prevent concurrent manual entry.
+        if (Boolean(session) !== Boolean(linked)) throw new Error("Attendance changed. Review the figures and submit again.");
+        const adults = session ? session.presentMemberIds.length + session.adultVisitorCount : numberAdults;
+        const children = session ? session.childrenCount : numberChildren;
+        if (!session && manual) {
+          transaction.set(attendanceRef, { schema: 2, date: formData.date, type: "sunday", number: formData.serviceNumber, status: "closed", manualHeadcount: true, presentMemberIds: [], rosterIds: [], adultVisitorCount: adults, childrenCount: children, recordedByUid: authUser.uid, closedByUid: authUser.uid, closedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        }
 
         if (!walletSnap.exists()) {
           throw new Error("Selected wallet does not exist");
@@ -160,9 +196,11 @@ export default function SundayForm({ onBack }) {
           childrenOffering: childrenOfferingAmount,
           contributions: contributionsAmount,
           tithe: titheAmount,
-          numberChildren,
-          numberAdults,
-          totalAttendance,
+          numberChildren: session || manual ? children : null,
+          numberAdults: session || manual ? adults : null,
+          totalAttendance: session || manual ? adults + children : null,
+          attendanceSessionId: attendanceId,
+          serviceNumber: formData.serviceNumber,
           serviceType: "sunday",
           type: "sunday-service",
           sourceWalletId: selectedWallet.id,
@@ -265,12 +303,13 @@ export default function SundayForm({ onBack }) {
 
       setSuccessMsg("Sunday entry recorded successfully!");
       setFormData({
-        date: new Date().toISOString().split("T")[0],
+        date: recentSunday(),
         offering: "",
         childrenOffering: "",
         contributions: "",
         tithe: "",
-        numberChildren: "",
+        serviceNumber: "1",
+    numberChildren: "",
         numberAdults: "",
         sourceWalletId: "",
         recordedBy: recorderName,
@@ -402,25 +441,23 @@ export default function SundayForm({ onBack }) {
             <h3 className="section-heading flex items-center gap-3 mb-4"><span className="icon-container bg-warning-soft text-warning"><Users size={20} /></span>
               Attendance
             </h3>
+            <label className="block text-sm mb-3">Service number
+              <select className="ml-2 rounded-lg border border-border bg-background p-2" name="serviceNumber" value={formData.serviceNumber} onChange={handleInputChange}>
+                {[1,2,3,4,5].map(n => <option key={n} value={String(n)}>{["1st service", "2nd service", "3rd service", "4th service", "5th service"][n - 1]}</option>)}
+              </select>
+            </label>
+            <p className="text-sm text-muted-foreground mb-3">{!attendanceReady ? "Loading attendance…" : linked ? (linked.status === "closed" ? "Final attendance from shared session" : "Provisional attendance — updates when closed") : "No session yet. Enter counts to finalise manually, or leave blank if not recorded."}</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField
-                label="Number of Children"
-                type="number"
-                name="numberChildren"
-                value={formData.numberChildren}
-                onChange={handleInputChange}
-              />
-              <FormField
-                label="Number of Adults"
-                type="number"
-                name="numberAdults"
-                value={formData.numberAdults}
-                onChange={handleInputChange}
-              />
+              <FormField label="Number of Children">
+                <input type="number" name="numberChildren" min="0" max="100000" step="1" value={!attendanceReady ? "" : linked ? numberChildren : formData.numberChildren} onChange={handleInputChange} disabled={!!linked || !attendanceReady} className="w-full px-4 py-2 border border-border rounded-md bg-input text-foreground disabled:opacity-70" />
+              </FormField>
+              <FormField label="Number of Adults">
+                <input type="number" name="numberAdults" min="0" max="100000" step="1" value={!attendanceReady ? "" : linked ? numberAdults : formData.numberAdults} onChange={handleInputChange} disabled={!!linked || !attendanceReady} className="w-full px-4 py-2 border border-border rounded-md bg-input text-foreground disabled:opacity-70" />
+              </FormField>
               <div className="sm:col-span-2 flex items-center gap-3 rounded-xl bg-secondary p-4 text-secondary-foreground" aria-live="polite">
                 <span className="icon-container bg-accent text-primary shrink-0"><Users size={22} /></span>
                 <div className="flex-1"><p className="text-xs font-semibold uppercase tracking-wide">Total attendance</p><p className="text-xs text-muted-foreground mt-1">Children and adults combined</p></div>
-                <p className="financial-value text-2xl sm:text-3xl">{totalAttendance.toLocaleString("en-GH")}</p>
+                <p className="financial-value text-2xl sm:text-3xl">{!attendanceReady ? "Loading…" : !linked && formData.numberAdults === "" && formData.numberChildren === "" ? "Not recorded" : totalAttendance.toLocaleString("en-GH")}</p>
               </div>
             </div>
           </div>
