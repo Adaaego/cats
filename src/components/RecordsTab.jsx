@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from "motion/react";
 
 import {
   Download,
+  FileText,
   Wallet,
   Users,
   BookOpen,
@@ -452,6 +453,69 @@ export default function RecordsTab() {
       ? "No service records yet."
       : "No records available for the selected period.";
 
+  // Print a separate document so dashboard controls and pagination never enter the report.
+  const exportPDF = async () => {
+    const report = window.open("", "_blank");
+    if (!report) {
+      alert("Please allow pop-ups to export the service records report.");
+      return;
+    }
+    const doc = report.document;
+    const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    })[char]);
+    const period = filterType === "month" ? `${MONTH_NAMES[monthIndex]} ${monthYear}`
+      : filterType === "quarter" ? `Q${quarterValue} ${quarterYear}`
+      : filterType === "today" ? now.toLocaleDateString("en-GB")
+      : filterType === "custom" && customDate ? formatDate(customDate) : "All time";
+    const type = { all: "All services", sunday: "Sunday", midweek: "Midweek", special: "Special services / events" }[serviceFilter];
+    const money = (value) => Number(value || 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const cells = (values) => values.map((value) => `<td>${escape(value)}</td>`).join("");
+    const rows = filteredRecords.map((record) => `<tr>${cells([
+      formatDate(record.date), serviceLabel(record), money(record.offering),
+      money(record.childrenOffering), money(record.contributions), money(record.tithe),
+      record.numberChildren ?? "—", record.numberAdults ?? "—",
+      record.totalAttendance ?? "—",
+      money(calculateTotalMoneyReceived(record)),
+    ])}</tr>`).join("");
+    const totalRow = cells(["Total", "", money(totals.offering), money(totals.childrenOffering), money(totals.contributions), money(totals.tithe), totals.children, totals.adults, totals.attendance, money(totalMoney)]);
+    const filename = `Service_Records_${period.replace(/[^a-zA-Z0-9]+/g, "_")}`;
+    doc.open();
+    doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escape(filename)}</title><style>
+      @page { size: A4 landscape; margin: 12mm; }
+      * { box-sizing: border-box; }
+      body { font: 10pt Arial, sans-serif; color: #243b39; margin: 0; }
+      header { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
+      header img { width: 64px; height: 64px; object-fit: contain; }
+      h1 { font-size: 17pt; margin: 0 0 5px; color: #28665e; } h2 { font-size: 13pt; margin: 0 0 5px; }
+      p { margin: 4px 0; } table { width: 100%; border-collapse: collapse; font-size: 9pt; }
+      th, td { padding: 8px 5px; border-bottom: 1px solid #d9e2df; text-align: right; overflow-wrap: anywhere; }
+      th:first-child, th:nth-child(2), td:first-child, td:nth-child(2) { text-align: left; }
+      th { background: #e4efeb; } tbody tr:nth-child(even) { background: #f6f8f7; }
+      thead { display: table-header-group; } tr { break-inside: avoid; }
+      tfoot { display: table-row-group; font-weight: bold; background: #e4efeb; }
+      footer { margin-top: 16px; padding: 10px 12px; background: #f6f8f7; border-radius: 4px; font-size: 9pt; color: #526562; break-inside: avoid; }
+      .report-meta { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+      .report-meta strong { color: #243b39; }
+      .report-note { margin-top: 6px; }
+      @media screen { body { padding: 24px; } }
+      @media print { * { print-color-adjust: exact; -webkit-print-color-adjust: exact; } .print-controls { display: none; } }
+    </style></head><body><div class="print-controls"><button id="print-report">Print / Save as PDF</button><p>Turn off browser headers and footers in the print dialog.</p></div><header><img id="parish-logo" alt="Parish logo" hidden><div><h1>${escape(workspace.organization?.name || "Parish")}</h1><h2>Service Records Report</h2><p>${escape(period)} · ${escape(type)} · Amounts in GHS</p></div></header><table><thead><tr>${["Date", "Service Type", "Offering", "Children Offering", "Contributions", "Tithe", "Children", "Adults", "Total Attendance", "Total Sum"].map((label) => `<th>${label}</th>`).join("")}</tr></thead><tbody>${rows}</tbody><tfoot><tr>${totalRow}</tr></tfoot></table><footer><div class="report-meta"><strong>${filteredRecords.length} service ${filteredRecords.length === 1 ? "record" : "records"}</strong><span>Generated on ${escape(now.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }))}</span></div><p class="report-note">Attendance not recorded is shown as a dash (—). Totals reflect recorded attendance only.</p></footer></body></html>`);
+    doc.close();
+    doc.getElementById("print-report").onclick = () => report.print();
+    const logo = doc.getElementById("parish-logo");
+    // Wait for the inherited or parish logo before opening the print dialog.
+    if (workspace.logoUrl) {
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 5000);
+        logo.onload = () => { logo.hidden = false; clearTimeout(timer); resolve(); };
+        logo.onerror = () => { clearTimeout(timer); resolve(); };
+        logo.src = workspace.logoUrl;
+      });
+    }
+    if (!report.closed) { report.focus(); report.print(); }
+  };
+
   if (loading) {
     return (
       <div className="bg-card border border-border rounded-2xl py-12 text-center text-[15px] text-muted-foreground">
@@ -477,6 +541,10 @@ export default function RecordsTab() {
         </div>
 
         
+        <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={exportPDF} disabled={!filteredRecords.length} className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-border bg-card text-foreground text-sm font-medium hover:bg-secondary disabled:opacity-50">
+          <FileText size={16} /> Export PDF
+        </button>
         <button
           onClick={() =>
             exportRecordsToCSV(filteredRecords)
@@ -511,6 +579,7 @@ export default function RecordsTab() {
             Export
           </span>
         </button>
+        </div>
       </div>
 
       {/* Date filters */}
