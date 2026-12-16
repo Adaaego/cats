@@ -16,6 +16,8 @@ export default function ChartOfAccountsTab() {
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState({});
   const [editor, setEditor] = useState(null);
+  const [confirmation, setConfirmation] = useState(null);
+  const [confirmationError, setConfirmationError] = useState('');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -62,18 +64,33 @@ export default function ChartOfAccountsTab() {
     } catch (err) { setError(err.message || 'Unable to save account.'); }
     finally { setBusy(false); }
   };
-  const toggleActive = async (record, kind) => {
-    if (!workspace.can("accounts.manage") || busy) return;
-    const action = record.isActive ? 'Archive' : 'Restore';
-    const detail = kind === 'category' && record.isActive ? ' Its items will also be hidden from entry forms until the category is restored.' : '';
-    if (!window.confirm(`${action} ${record.name}?${detail}`)) return;
+  const toggleActive = (record, kind) => {
+    if (!workspace.can("accounts.manage") || busy || editor) return;
+    setConfirmationError('');
+    setConfirmation({ record, kind });
+  };
+
+  // Keep the existing account service responsible for archive and restore writes.
+  // The dialog only confirms intent and keeps errors visible for retry.
+  const confirmToggle = async () => {
+    if (!workspace.can("accounts.manage") || busy || !confirmation) return;
+    const { record, kind } = confirmation;
+    setConfirmationError('');
     setBusy(true); setError(''); setNotice('');
     try {
       const fn = kind === 'category' ? (record.isActive ? archiveCategory : restoreCategory) : (record.isActive ? archiveItem : restoreItem);
-      await fn(workspace, record.id); setNotice(`${record.name} ${record.isActive ? 'archived' : 'restored'}.`);
-    } catch (err) { setError(err.message || 'Unable to update account.'); }
+      await fn(workspace, record.id); setConfirmation(null); setNotice(`${record.name} ${record.isActive ? 'archived' : 'restored'}.`);
+    } catch (err) { setConfirmationError(err.message || 'Unable to update account.'); }
     finally { setBusy(false); }
   };
+
+  // Native dialog provides modal focus containment and Escape handling.
+  useEffect(() => {
+    if (!confirmation) return;
+    const dialog = document.getElementById('account-confirmation');
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => { if (dialog?.open) dialog.close(); };
+  }, [confirmation]);
 
   const term = search.trim().toLowerCase();
   const matches = row => `${row.name} ${row.code || ''}`.toLowerCase().includes(term);
@@ -84,17 +101,22 @@ export default function ChartOfAccountsTab() {
     return { category, children, visible };
   }).filter(({ category, visible }) => visible.length || (statusMatches(category.isActive) && matches(category)));
   const actions = (record, kind, categoryId) => <div className="flex gap-1 shrink-0">
-    <button type="button" disabled={!workspace.can("accounts.manage") || busy || !!editor} className={secondary} title={`Rename ${record.name}`} aria-label={`Rename ${record.name}`} onClick={() => openEditor(kind, record, categoryId)}><Pencil size={15}/></button>
-    <button type="button" disabled={!workspace.can("accounts.manage") || busy || !!editor} className={secondary} title={record.isActive ? 'Archive' : 'Restore'} aria-label={`${record.isActive ? 'Archive' : 'Restore'} ${record.name}`} onClick={() => toggleActive(record, kind)}>{record.isActive ? <Archive size={15}/> : <RotateCcw size={15}/>}</button>
+    <button type="button" disabled={!workspace.can("accounts.manage") || busy || !!editor || !!confirmation} className={secondary} title={`Rename ${record.name}`} aria-label={`Rename ${record.name}`} onClick={() => openEditor(kind, record, categoryId)}><Pencil size={15}/></button>
+    <button type="button" disabled={!workspace.can("accounts.manage") || busy || !!editor || !!confirmation} className={secondary} title={record.isActive ? 'Archive' : 'Restore'} aria-label={`${record.isActive ? 'Archive' : 'Restore'} ${record.name}`} onClick={() => toggleActive(record, kind)}>{record.isActive ? <Archive size={15}/> : <RotateCcw size={15}/>}</button>
   </div>;
 
   return <div className="page-container animate-page-enter space-y-6">
+    <div><p className="eyebrow text-primary mb-2">Parish settings</p><h1 className="page-heading">Configuration</h1><p className="page-description mt-2">Manage your parish's accounting structure and recording preferences.</p></div>
+    <div className="flex gap-4 overflow-x-auto border-b border-border" role="tablist" aria-label="Configuration">
+      <button type="button" role="tab" aria-selected="true" aria-controls="accounts-panel" id="accounts-tab" className="shrink-0 border-b-2 border-primary px-2 py-3 text-sm font-semibold text-primary">Chart of Accounts</button>
+    </div>
+    <div id="accounts-panel" role="tabpanel" aria-labelledby="accounts-tab" className="space-y-6">
     <div className="flex flex-wrap items-center justify-between gap-4">
-      <div><p className="eyebrow text-primary mb-2">Parish finances</p><h1 className="page-heading">Chart of Accounts</h1><p className="page-description mt-2">Manage the categories and items used across budgets and financial entries.</p></div>
-      <button className={primary} disabled={!workspace.can("accounts.manage") || busy || loading || !!loadError || !!editor} onClick={() => openEditor('category')}><span className="flex items-center gap-2"><Plus size={16}/> Add Category</span></button>
+      <div><h2 className="section-heading">Chart of Accounts</h2><p className="page-description mt-2">Manage the categories and items used across budgets and financial entries.</p></div>
+      <button className={primary} disabled={!workspace.can("accounts.manage") || busy || loading || !!loadError || !!editor || !!confirmation} onClick={() => openEditor('category')}><span className="flex items-center gap-2"><Plus size={16}/> Add Category</span></button>
     </div>
     <div className="surface-card p-4 sm:p-5 space-y-4">
-      <div className="flex flex-wrap gap-2" aria-label="Account type">{['income','expense'].map(value => <button key={value} disabled={busy || !!editor} aria-pressed={type === value} onClick={() => {setType(value); setNotice(''); setError('');}} className={type === value ? primary : secondary}>{value === 'income' ? 'Income' : 'Expenses'}</button>)}</div>
+      <div className="flex flex-wrap gap-2" aria-label="Account type">{['income','expense'].map(value => <button key={value} disabled={busy || !!editor || !!confirmation} aria-pressed={type === value} onClick={() => {setType(value); setNotice(''); setError('');}} className={type === value ? primary : secondary}>{value === 'income' ? 'Income' : 'Expenses'}</button>)}</div>
       <div className="grid sm:grid-cols-[1fr_180px] gap-3"><div className="relative"><Search size={16} className="absolute left-3 top-3.5 text-muted-foreground"/><input aria-label="Search accounts" className={`${field} pl-9`} placeholder="Search names or accounting codes" value={search} onChange={e => setSearch(e.target.value)}/></div><select aria-label="Account status" className={field} value={status} onChange={e => setStatus(e.target.value)}><option value="active">Active</option><option value="archived">Archived</option><option value="all">All accounts</option></select></div>
     </div>
     {loadError && <div role="alert" className="surface-card p-4 text-destructive">{loadError} <button className={secondary} onClick={() => setRetry(n => n+1)}>Retry</button></div>}
@@ -103,8 +125,18 @@ export default function ChartOfAccountsTab() {
     {editor && <form onSubmit={save} className="surface-card p-5 space-y-3"><h2 className="section-heading">{editor.record ? 'Rename' : 'Add'} {editor.kind}</h2><label htmlFor="account-name" className="text-sm font-semibold">Name</label><input id="account-name" autoFocus className={field} value={name} disabled={busy} onChange={e => setName(e.target.value)} required/>{editor.record && <p className="text-xs text-muted-foreground">Existing transaction labels and accounting codes will not change.</p>}<div className="flex gap-2"><button type="submit" className={primary} disabled={busy || !name.trim()}>{busy ? 'Saving…' : 'Save'}</button><button type="button" className={secondary} disabled={busy} onClick={() => {setEditor(null);setError('');}}>Cancel</button></div></form>}
     {loading ? <p className="text-sm text-muted-foreground">Loading accounts…</p> : !loadError && (groups.length ? groups.map(({category, children, visible}) => {
       const open = !!expanded[category.id] || !!term || status === 'archived';
-      return <section key={category.id} className="surface-card overflow-hidden"><div className="flex flex-wrap items-center gap-3 p-4"><button type="button" className="flex flex-1 min-w-0 items-center gap-3 text-left" aria-expanded={open} onClick={() => setExpanded(prev => ({...prev,[category.id]: !prev[category.id]}))}>{open ? <ChevronDown size={18}/> : <ChevronRight size={18}/>}<ListTree size={19} className="text-primary shrink-0"/><span className="min-w-0"><span className="block font-semibold break-words">{category.name}</span><span className="text-xs text-muted-foreground">{children.length} items · {category.isDefault ? 'Default' : 'Custom'}{!category.isActive ? ' · Archived' : ''}</span></span></button>{actions(category,'category')}{category.isActive && <button className={secondary} disabled={!workspace.can("accounts.manage") || busy || !!editor} onClick={() => openEditor('item',null,category.id)}>+ Add Item</button>}</div>{open && <div className="border-t border-border divide-y divide-border">{visible.length ? visible.map(item => <div key={item.id} className="flex items-center gap-3 px-4 sm:px-8 py-3"><div className="flex-1 min-w-0"><p className="text-sm font-medium break-words">{item.name}</p><p className="text-xs text-muted-foreground break-all">{item.code} · {item.isDefault ? 'Default' : 'Custom'}{!item.isActive ? ' · Archived' : !category.isActive ? ' · Category archived' : ''}</p></div>{actions(item,'item',category.id)}</div>) : <p className="p-4 text-sm text-muted-foreground">No matching items.</p>}</div>}</section>;
+      return <section key={category.id} className="surface-card overflow-hidden"><div className="flex flex-wrap items-center gap-3 p-4"><button type="button" className="flex flex-1 min-w-0 items-center gap-3 text-left" aria-expanded={open} onClick={() => setExpanded(prev => ({...prev,[category.id]: !prev[category.id]}))}>{open ? <ChevronDown size={18}/> : <ChevronRight size={18}/>}<ListTree size={19} className="text-primary shrink-0"/><span className="min-w-0"><span className="block font-semibold break-words">{category.name}</span><span className="text-xs text-muted-foreground">{children.length} items · {category.isDefault ? 'Default' : 'Custom'}{!category.isActive ? ' · Archived' : ''}</span></span></button>{actions(category,'category')}{category.isActive && <button className={secondary} disabled={!workspace.can("accounts.manage") || busy || !!editor || !!confirmation} onClick={() => openEditor('item',null,category.id)}>+ Add Item</button>}</div>{open && <div className="border-t border-border divide-y divide-border">{visible.length ? visible.map(item => <div key={item.id} className="flex items-center gap-3 px-4 sm:px-8 py-3"><div className="flex-1 min-w-0"><p className="text-sm font-medium break-words">{item.name}</p><p className="text-xs text-muted-foreground break-all">{item.code} · {item.isDefault ? 'Default' : 'Custom'}{!item.isActive ? ' · Archived' : !category.isActive ? ' · Category archived' : ''}</p></div>{actions(item,'item',category.id)}</div>) : <p className="p-4 text-sm text-muted-foreground">No matching items.</p>}</div>}</section>;
     }) : <div className="surface-card p-8 text-center text-sm text-muted-foreground">No matching accounts.</div>)}
     <p className="text-xs text-muted-foreground">Archived accounts are hidden from new entries. Historical transactions are retained.</p>
+    </div>
+    {confirmation && <dialog id="account-confirmation" aria-labelledby="account-confirmation-title" className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-border bg-card p-5 text-foreground shadow-xl backdrop:bg-black/40" onCancel={event => { event.preventDefault(); if (!busy) setConfirmation(null); }}>
+      <div className="space-y-4">
+        <div className="flex items-center gap-3"><span className="rounded-xl bg-muted p-3 text-primary">{confirmation.record.isActive ? <Archive size={22}/> : <RotateCcw size={22}/>}</span><h2 id="account-confirmation-title" className="section-heading">{confirmation.record.isActive ? 'Archive' : 'Restore'} {confirmation.kind}?</h2></div>
+        <p className="text-sm">{confirmation.record.isActive ? 'Archive' : 'Restore'} <strong>{confirmation.record.name}</strong>?</p>
+        <p className="text-sm text-muted-foreground">{confirmation.record.isActive ? (confirmation.kind === 'category' ? 'This category and its items will be hidden from entry forms until restored. Historical transactions are retained.' : 'This item will be hidden from entry forms. Historical transactions are retained.') : 'This account can be used again when active, subject to its category status.'}</p>
+        {confirmationError && <p role="alert" className="text-sm text-destructive">{confirmationError}</p>}
+        <div className="flex justify-end gap-2"><button type="button" autoFocus className={secondary} disabled={busy} onClick={() => setConfirmation(null)}>Cancel</button><button type="button" className={primary} disabled={busy} onClick={confirmToggle}>{busy ? 'Saving…' : confirmation.record.isActive ? 'Archive' : 'Restore'}</button></div>
+      </div>
+    </dialog>}
   </div>;
 }

@@ -14,7 +14,7 @@ import {
   ChevronLeft,
   BookOpen,
   ClipboardList,
-  ListTree,
+  Settings,
 } from "lucide-react";
 
 import { useEffect, useState } from "react";
@@ -45,7 +45,6 @@ const navigationGroups = [
       { id: "income-expense", label: "Financial Ledger", Icon: BookOpen },
       { id: "budget-management", label: "Budget Management", Icon: PiggyBank },
       { id: "monthly-reports", label: "Financial Reports", Icon: BarChart3 },
-      { id: "chart-of-accounts", label: "Chart of Accounts", Icon: ListTree },
       { id: "outstanding-obligations", label: "Outstanding Obligations", Icon: ClipboardList },
     ],
   },
@@ -54,6 +53,13 @@ const navigationGroups = [
     items: [
       { id: "members", label: "Members", Icon: Users },
       { id: "attendance", label: "Attendance", Icon: CalendarCheck },
+    ],
+  },
+  // Keep the existing navigation ID so dashboard routing remains unchanged.
+  {
+    label: "Settings",
+    items: [
+      { id: "chart-of-accounts", label: "Configuration", Icon: Settings },
     ],
   },
 ];
