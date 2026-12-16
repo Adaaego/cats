@@ -46,7 +46,7 @@ exports.resolveWorkspaceLogo = onCall(async (request) => {
   const uid = request.auth.uid;
   const profile = (await db.collection("users").doc(uid).get()).data();
   if (!profile || profile.status !== "active" || profile.access !== true ||
-      !["admin", "attendance"].includes(profile.role) ||
+      !["admin", "attendance", "data_entry"].includes(profile.role) ||
       profile.accessScope !== "own" ||
       !["viewer", "contributor"].includes(profile.accessLevel) ||
       !profile.membershipId || !profile.organizationId || !profile.tenantId) {

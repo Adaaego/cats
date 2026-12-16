@@ -52,7 +52,7 @@ service cloud.firestore {
     function assignedOperationalUser(organizationId) {
       let p = userProfile();
 
-      return p.get('role', '') in ['admin', 'attendance']
+      return p.get('role', '') in ['admin', 'attendance', 'data_entry']
         && p.get('organizationId', '') == organizationId
         && p.get('tenantId', '') != ''
         && p.get('accessScope', '') == 'own'
@@ -181,7 +181,9 @@ service cloud.firestore {
       match /attendanceRecords/{sessionId} {
 
         function writer() {
+          // Workspace access alone does not grant attendance write access.
           return canReadWorkspace(organizationId)
+            && userProfile().role in ['admin', 'attendance']
             && userProfile().accessLevel == 'contributor';
         }
 

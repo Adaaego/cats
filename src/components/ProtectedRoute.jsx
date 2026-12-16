@@ -25,8 +25,8 @@ export default function ProtectedRoute({ children, allowedRoles = Object.values(
   if (!allowedRoles.includes(role)) return <Navigate to={getRoleRoute(role)} replace />;
 
   // Do not mount operational pages until the assigned workspace is verified.
-  // Monitoring and data entry workspaces remain outside this rollout.
-  if (role !== ROLES.PLATFORM_OWNER && (![ROLES.ADMIN, ROLES.ATTENDANCE].includes(role) ||
+  // Monitoring workspaces remain outside this rollout.
+  if (role !== ROLES.PLATFORM_OWNER && (![ROLES.ADMIN, ROLES.ATTENDANCE, ROLES.DATA_ENTRY].includes(role) ||
       !workspace.authorized || workspace.workspaceType !== WORKSPACE_TYPES.OPERATIONAL)) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background p-6">
