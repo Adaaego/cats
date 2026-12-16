@@ -702,3 +702,29 @@
     border-color: var(--destructive);
   }
 }
+
+/* Native date controls in iOS Safari can exceed their assigned width.
+ * Keep the control inside its grid cell without replacing the native picker.
+ * Leave explicitly sized desktop filters unchanged. */
+@media (max-width: 639px) {
+  input[type="date"] {
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  input[type="date"]::-webkit-date-and-time-value {
+    min-width: 0;
+    text-align: left;
+  }
+
+  input[type="date"]::-webkit-datetime-edit {
+    min-width: 0;
+    max-width: 100%;
+    padding: 0;
+  }
+}

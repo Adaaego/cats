@@ -1,5 +1,5 @@
 import { useOrganization } from "../firebase/organizationContext";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import {
   Sun,
@@ -162,9 +162,7 @@ export default function NewEntriesTab() {
           className="w-full min-w-0"
         >
           {ActiveForm ? (
-            <ActiveForm
-              onBack={() => goToView("menu")}
-            />
+            <EntryFormPanel Form={ActiveForm} onBack={() => goToView("menu")} />
           ) : (
             <EntryMenu onSelect={goToView} allowBudget={allowBudget} />
           )}
@@ -172,6 +170,28 @@ export default function NewEntriesTab() {
       </AnimatePresence>
     </div>
   );
+}
+
+// Reset the scroll position when the incoming form actually mounts.
+// AnimatePresence waits for the outgoing menu, so resetting on click alone
+// can leave the browser at the old card position after the transition.
+function EntryFormPanel({ Form, onBack }) {
+  const panelRef = useRef(null);
+
+  useLayoutEffect(() => {
+    // The admin dashboard has its own scrollable main element, while the
+    // officer workspace scrolls the document. Handle both layouts.
+    let parent = panelRef.current?.parentElement;
+    while (parent && parent !== document.body) {
+      if (/auto|scroll|overlay/.test(getComputedStyle(parent).overflowY)) {
+        parent.scrollTo({ top: 0, behavior: "instant" });
+      }
+      parent = parent.parentElement;
+    }
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, []);
+
+  return <div ref={panelRef} className="min-w-0"><Form onBack={onBack} /></div>;
 }
 
 // Entry selection menu
