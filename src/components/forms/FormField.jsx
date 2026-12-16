@@ -9,7 +9,7 @@ export default function FormField({
   children,
 }) {
   return (
-    <div>
+    <div className="min-w-0">
       <label className="block text-sm font-medium text-foreground mb-2">
         {label} {required && <span className="text-destructive">*</span>}
       </label>
@@ -17,6 +17,8 @@ export default function FormField({
       {children ? (
         children
       ) : (
+        // Safari date inputs can retain an intrinsic minimum width.
+        // Constrain the input to its grid cell without hiding the native picker.
         <input
           type={type}
           name={name}
@@ -24,7 +26,7 @@ export default function FormField({
           onChange={onChange}
           placeholder={placeholder}
           required={required}
-          className="w-full px-4 py-2 border border-border rounded-md bg-input text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+          className="block box-border w-full min-w-0 max-w-full px-4 py-2 border border-border rounded-md bg-input text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
         />
       )}
     </div>
