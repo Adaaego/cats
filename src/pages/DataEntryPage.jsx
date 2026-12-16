@@ -1,3 +1,4 @@
+import OfficerRecentRecords from "../components/OfficerRecentRecords";
 import NewEntriesTab from "../components/NewEntriesTab";
 import { useEffect, useState } from "react";
 import { signOut } from "firebase/auth";
@@ -9,10 +10,10 @@ import { useOrganization } from "../firebase/organizationContext";
 export default function DataEntryPage() {
   const workspace = useOrganization();
   const { authUser, userProfile } = useAuth();
-  return <DataEntryWorkspace key={`${authUser?.uid}:${workspace.organizationId}`} workspace={workspace} name={userProfile?.displayName || authUser?.displayName || authUser?.email} />;
+  return <DataEntryWorkspace key={`${authUser?.uid}:${workspace.organizationId}`} workspace={workspace} uid={authUser?.uid} name={userProfile?.displayName || authUser?.displayName || authUser?.email} />;
 }
 
-function DataEntryWorkspace({ workspace, name }) {
+function DataEntryWorkspace({ workspace, uid, name }) {
   const [tab, setTab] = useState("entry");
   const [error, setError] = useState("");
   const [signingOut, setSigningOut] = useState(false);
@@ -84,9 +85,9 @@ function DataEntryWorkspace({ workspace, name }) {
             <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)} className={`rounded-lg px-2 py-3 text-sm font-semibold transition-colors ${tab === id ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>{label}</button>
           ))}
         </nav>
-        {tab === "entry" && canCreate ? <NewEntriesTab /> : (
+        {tab === "history" ? <OfficerRecentRecords workspace={workspace} uid={uid} /> : canCreate ? <NewEntriesTab /> : (
           <section className="surface-card p-5 text-sm text-muted-foreground">
-            {tab === "entry" ? "Your account has read-only access." : "Submission history is not available yet."}
+            Your account has read-only access.
           </section>
         )}
       </main>

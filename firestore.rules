@@ -367,6 +367,13 @@ service cloud.firestore {
           && userProfile().accessLevel == 'contributor'
           && collectionName == 'attendanceRecords';
 
+        // History queries must filter by submittedByUid. Firestore rejects
+        // queries that could return another officer's financial records.
+        allow read: if canReadWorkspace(organizationId)
+          && userProfile().role == 'data_entry'
+          && collectionName in ['incomes', 'expenses', 'service-records']
+          && resource.data.submittedByUid == request.auth.uid;
+
         // Officers may register members but cannot edit
         // or delete existing member profiles.
         allow create: if canReadWorkspace(organizationId)
