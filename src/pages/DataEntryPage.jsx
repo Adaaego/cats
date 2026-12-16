@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { signOut } from "firebase/auth";
 import { Church, LogOut } from "lucide-react";
 import { auth } from "../firebase/firebase";
@@ -28,9 +28,41 @@ function DataEntryWorkspace({ workspace, name }) {
     }
   }
 
+  useEffect(() => {
+    // Safari can use the document background behind its status bar.
+    // Match it to the header and restore the previous colours on exit.
+    const root = document.documentElement;
+    const body = document.body;
+    const header = document.getElementById("data-entry-header");
+    if (!header) return;
+
+    const previousRoot = root.style.backgroundColor;
+    const previousBody = body.style.backgroundColor;
+    let meta = document.querySelector('meta[name="theme-color"]');
+    const created = !meta;
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.name = "theme-color";
+      document.head.appendChild(meta);
+    }
+    const previousTheme = meta.getAttribute("content");
+    const color = getComputedStyle(header).backgroundColor;
+    root.style.backgroundColor = color;
+    body.style.backgroundColor = color;
+    meta.content = color;
+
+    return () => {
+      root.style.backgroundColor = previousRoot;
+      body.style.backgroundColor = previousBody;
+      if (created) meta.remove();
+      else if (previousTheme === null) meta.removeAttribute("content");
+      else meta.content = previousTheme;
+    };
+  }, []);
+
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <header className="border-b border-border bg-card" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
+      <header id="data-entry-header" className="border-b border-border bg-card" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
         <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-3 px-4 py-4">
           {workspace.logoUrl ? <img src={workspace.logoUrl} alt="Parish logo" className="size-12 shrink-0 object-contain" /> : <Church className="size-10 shrink-0 text-primary" />}
           <div className="min-w-0 flex-1">

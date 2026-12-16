@@ -52,14 +52,35 @@ function AttendanceWorkspace({ workspace }) {
   }
 
   useEffect(() => {
-    // Match the browser chrome to the header while this workspace is mounted.
+    // Safari can use the document background behind its status bar.
+    // Match it to the header and restore the previous colours on exit.
+    const root = document.documentElement;
+    const body = document.body;
+    const header = document.getElementById("attendance-header");
+    if (!header) return;
+
+    const previousRoot = root.style.backgroundColor;
+    const previousBody = body.style.backgroundColor;
     let meta = document.querySelector('meta[name="theme-color"]');
     const created = !meta;
-    if (!meta) { meta = document.createElement("meta"); meta.name = "theme-color"; document.head.appendChild(meta); }
-    const previous = meta.getAttribute("content");
-    const header = document.querySelector("#attendance-header");
-    if (header) meta.content = getComputedStyle(header).backgroundColor;
-    return () => { if (created) meta.remove(); else if (previous === null) meta.removeAttribute("content"); else meta.content = previous; };
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.name = "theme-color";
+      document.head.appendChild(meta);
+    }
+    const previousTheme = meta.getAttribute("content");
+    const color = getComputedStyle(header).backgroundColor;
+    root.style.backgroundColor = color;
+    body.style.backgroundColor = color;
+    meta.content = color;
+
+    return () => {
+      root.style.backgroundColor = previousRoot;
+      body.style.backgroundColor = previousBody;
+      if (created) meta.remove();
+      else if (previousTheme === null) meta.removeAttribute("content");
+      else meta.content = previousTheme;
+    };
   }, []);
 
   return (
