@@ -178,6 +178,29 @@ service cloud.firestore {
 
       allow write: if false;
 
+      // Form settings are separate from operational records. Officers cannot
+      // modify them, and only the two supported document IDs are accepted.
+      match /configurations/{configId} {
+        function supported() {
+          return configId in ['sundayOfferingForm', 'midweekOfferingForm'];
+        }
+        function validConfig() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['schemaVersion', 'revision', 'fields', 'updatedAt'])
+            && d.keys().hasAll(['schemaVersion', 'revision', 'fields', 'updatedAt'])
+            && d.schemaVersion == 1
+            && d.revision is int && d.revision > 0
+            && d.fields is list && d.fields.size() > 0 && d.fields.size() <= 40
+            && d.updatedAt == request.time;
+        }
+        allow get: if supported() && canReadWorkspace(organizationId)
+          && userProfile().role in ['admin', 'data_entry'];
+        allow create: if supported() && canContribute(organizationId)
+          && validConfig() && request.resource.data.revision == 1;
+        allow update: if supported() && canContribute(organizationId)
+          && validConfig() && request.resource.data.revision == resource.data.revision + 1;
+      }
+
       match /attendanceRecords/{sessionId} {
 
         function writer() {

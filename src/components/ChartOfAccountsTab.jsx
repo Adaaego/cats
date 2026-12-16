@@ -1,3 +1,5 @@
+import { motion, useReducedMotion } from "motion/react";
+import CollectionFormsTab from "./CollectionFormsTab";
 import { useOrganization } from "../firebase/organizationContext";
 import { useEffect, useState } from 'react';
 import { ListTree, Plus, Search, ChevronDown, ChevronRight, Pencil, Archive, RotateCcw } from 'lucide-react';
@@ -10,6 +12,10 @@ const secondary = 'px-3 py-2 rounded-lg border border-border text-sm font-medium
 export default function ChartOfAccountsTab() {
   // The dashboard remounts when the authenticated workspace changes.
   const workspace = useOrganization();
+  const reducedMotion = useReducedMotion();
+  // Animate the visible panel without resetting account filters or editor state.
+  const panelAnimation = { initial: reducedMotion ? false : { opacity: 0, y: 5 }, animate: { opacity: 1, y: 0 }, transition: { duration: reducedMotion ? 0 : 0.18 } };
+  const [tab, setTab] = useState("accounts");
   const [accounts, setAccounts] = useState({ categories: [], items: [] });
   const [type, setType] = useState('income');
   const [status, setStatus] = useState('active');
@@ -108,9 +114,10 @@ export default function ChartOfAccountsTab() {
   return <div className="page-container animate-page-enter space-y-6">
     <div><p className="eyebrow text-primary mb-2">Parish settings</p><h1 className="page-heading">Configuration</h1><p className="page-description mt-2">Manage your parish's accounting structure and recording preferences.</p></div>
     <div className="flex gap-4 overflow-x-auto border-b border-border" role="tablist" aria-label="Configuration">
-      <button type="button" role="tab" aria-selected="true" aria-controls="accounts-panel" id="accounts-tab" className="shrink-0 border-b-2 border-primary px-2 py-3 text-sm font-semibold text-primary">Chart of Accounts</button>
+      {[["accounts", "Chart of Accounts"], ["collections", "Collection Forms"]].map(([id, label]) => <button key={id} type="button" role="tab" id={`${id}-tab`} aria-selected={tab === id} aria-controls={`${id}-panel`} disabled={busy || !!editor || !!confirmation} onClick={() => setTab(id)} className={`shrink-0 border-b-2 px-2 py-3 text-sm font-semibold ${tab === id ? "border-primary text-primary" : "border-transparent text-muted-foreground"}`}>{label}</button>)}
     </div>
-    <div id="accounts-panel" role="tabpanel" aria-labelledby="accounts-tab" className="space-y-6">
+    {tab === "collections" && <motion.div {...panelAnimation} id="collections-panel" role="tabpanel" aria-labelledby="collections-tab"><CollectionFormsTab accounts={accounts} accountsLoading={loading} accountsError={loadError}/></motion.div>}
+    <motion.div initial={false} animate={tab === "accounts" ? { opacity: 1, y: 0 } : { opacity: 0, y: reducedMotion ? 0 : 5 }} transition={panelAnimation.transition} hidden={tab !== "accounts"} id="accounts-panel" role="tabpanel" aria-labelledby="accounts-tab" className="space-y-6">
     <div className="flex flex-wrap items-center justify-between gap-4">
       <div><h2 className="section-heading">Chart of Accounts</h2><p className="page-description mt-2">Manage the categories and items used across budgets and financial entries.</p></div>
       <button className={primary} disabled={!workspace.can("accounts.manage") || busy || loading || !!loadError || !!editor || !!confirmation} onClick={() => openEditor('category')}><span className="flex items-center gap-2"><Plus size={16}/> Add Category</span></button>
@@ -128,7 +135,7 @@ export default function ChartOfAccountsTab() {
       return <section key={category.id} className="surface-card overflow-hidden"><div className="flex flex-wrap items-center gap-3 p-4"><button type="button" className="flex flex-1 min-w-0 items-center gap-3 text-left" aria-expanded={open} onClick={() => setExpanded(prev => ({...prev,[category.id]: !prev[category.id]}))}>{open ? <ChevronDown size={18}/> : <ChevronRight size={18}/>}<ListTree size={19} className="text-primary shrink-0"/><span className="min-w-0"><span className="block font-semibold break-words">{category.name}</span><span className="text-xs text-muted-foreground">{children.length} items · {category.isDefault ? 'Default' : 'Custom'}{!category.isActive ? ' · Archived' : ''}</span></span></button>{actions(category,'category')}{category.isActive && <button className={secondary} disabled={!workspace.can("accounts.manage") || busy || !!editor || !!confirmation} onClick={() => openEditor('item',null,category.id)}>+ Add Item</button>}</div>{open && <div className="border-t border-border divide-y divide-border">{visible.length ? visible.map(item => <div key={item.id} className="flex items-center gap-3 px-4 sm:px-8 py-3"><div className="flex-1 min-w-0"><p className="text-sm font-medium break-words">{item.name}</p><p className="text-xs text-muted-foreground break-all">{item.code} · {item.isDefault ? 'Default' : 'Custom'}{!item.isActive ? ' · Archived' : !category.isActive ? ' · Category archived' : ''}</p></div>{actions(item,'item',category.id)}</div>) : <p className="p-4 text-sm text-muted-foreground">No matching items.</p>}</div>}</section>;
     }) : <div className="surface-card p-8 text-center text-sm text-muted-foreground">No matching accounts.</div>)}
     <p className="text-xs text-muted-foreground">Archived accounts are hidden from new entries. Historical transactions are retained.</p>
-    </div>
+    </motion.div>
     {confirmation && <dialog id="account-confirmation" aria-labelledby="account-confirmation-title" className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-border bg-card p-5 text-foreground shadow-xl backdrop:bg-black/40" onCancel={event => { event.preventDefault(); if (!busy) setConfirmation(null); }}>
       <div className="space-y-4">
         <div className="flex items-center gap-3"><span className="rounded-xl bg-muted p-3 text-primary">{confirmation.record.isActive ? <Archive size={22}/> : <RotateCcw size={22}/>}</span><h2 id="account-confirmation-title" className="section-heading">{confirmation.record.isActive ? 'Archive' : 'Restore'} {confirmation.kind}?</h2></div>
