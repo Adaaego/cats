@@ -355,6 +355,18 @@ service cloud.firestore {
             )
           );
 
+        // Officers can read only the reference data required by entry forms.
+        // Financial writes are performed by the validated callable function.
+        allow read: if canReadWorkspace(organizationId)
+          && userProfile().role == 'data_entry'
+          && userProfile().accessLevel == 'contributor'
+          && collectionName in ['wallets', 'account_categories', 'account_items'];
+
+        allow get: if canReadWorkspace(organizationId)
+          && userProfile().role == 'data_entry'
+          && userProfile().accessLevel == 'contributor'
+          && collectionName == 'attendanceRecords';
+
         // Officers may register members but cannot edit
         // or delete existing member profiles.
         allow create: if canReadWorkspace(organizationId)

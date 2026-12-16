@@ -1,3 +1,5 @@
+import { httpsCallable } from "firebase/functions";
+import { functions } from "../../firebase/firebase";
 import { useAuth } from "../../firebase/authContext";
 import { useOrganization } from "../../firebase/organizationContext";
 import { createWorkspaceScope } from "../../Lib/firestoreScope";
@@ -35,8 +37,9 @@ const normalizeWallet = (id, data) => ({
 
 const IncomeForm = ({ onBack }) => {
   const workspace = useOrganization();
-  const { authUser, userProfile } = useAuth();
-  const recorderName = userProfile?.displayName || authUser?.displayName || "";
+  const { authUser, userProfile, role } = useAuth();
+  const officer = role === "data_entry";
+  const recorderName = userProfile?.displayName || authUser?.displayName || authUser?.email || "";
   // The dashboard remounts forms when the authorized workspace changes.
   // Use that workspace for every reference, including related transaction records.
   const scope = createWorkspaceScope(workspace);
@@ -168,7 +171,7 @@ const IncomeForm = ({ onBack }) => {
   };
 
   const accountBusy = loadingAccounts || savingAccount || !!pendingSelection || !!accountError;
-  const accountEditor = kind => (
+  const accountEditor = kind => !workspace.can("accounts.manage") ? null : (
     <div className="space-y-2">
       {adding === kind ? (
         <div className="rounded-xl border border-border p-3 space-y-2">
@@ -251,6 +254,7 @@ const IncomeForm = ({ onBack }) => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isLoading || successMsg) return;
     if (!workspace.can("finance.create")) {
       setErrorMsg("You do not have permission to submit this form.");
       return;
@@ -274,7 +278,13 @@ const IncomeForm = ({ onBack }) => {
       const walletRef = scope.doc("wallets", formData.sourceWalletId);
       const monthKey = createMonthKey(formData.date);
 
-      await runTransaction(db, async (transaction) => {
+      // Officers submit through the server; direct wallet writes remain admin-only.
+      if (officer) {
+        await httpsCallable(functions, "submitOfficerEntry")({
+          organizationId: workspace.organizationId, date: formData.date,
+          walletId: formData.sourceWalletId, kind: "income", amount, categoryId: categoryDefinition.id, accountItemId: selectedIncomeType.accountItemId, actor: formData.recordedBy,
+        });
+      } else await runTransaction(db, async (transaction) => {
         const [walletSnap, categorySnap, itemSnap] = await Promise.all([
           transaction.get(walletRef),
           transaction.get(scope.doc("account_categories", categoryDefinition.id)),
@@ -360,7 +370,7 @@ const IncomeForm = ({ onBack }) => {
         onBack();
       }, 1500);
     } catch (error) {
-      setErrorMsg("Failed to record income. Please try again.");
+      setErrorMsg(error.message || "Failed to record income. Please try again.");
       console.error("Error recording income:", error);
     } finally {
       setIsLoading(false);

@@ -79,3 +79,5 @@ exports.resolveWorkspaceLogo = onCall(async (request) => {
   }
   return {logoUrl: null, sourceName: null, sourceId: null};
 });
+
+exports.submitOfficerEntry = require("./submitOfficerEntry").submitOfficerEntry;

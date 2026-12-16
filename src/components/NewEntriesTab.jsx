@@ -128,7 +128,8 @@ export default function NewEntriesTab() {
 
   // Resolve the selected entry form
 
-  const ActiveForm = entryForms[view];
+  const allowBudget = workspace.can("budget.manage");
+  const ActiveForm = view === "budget" && !allowBudget ? null : entryForms[view];
 
   const animationContext = {
     direction,
@@ -165,7 +166,7 @@ export default function NewEntriesTab() {
               onBack={() => goToView("menu")}
             />
           ) : (
-            <EntryMenu onSelect={goToView} />
+            <EntryMenu onSelect={goToView} allowBudget={allowBudget} />
           )}
         </motion.div>
       </AnimatePresence>
@@ -175,7 +176,7 @@ export default function NewEntriesTab() {
 
 // Entry selection menu
 
-function EntryMenu({ onSelect }) {
+function EntryMenu({ onSelect, allowBudget }) {
   const reduceMotion = useReducedMotion();
 
   // Staggered card entrance animations
@@ -221,7 +222,7 @@ function EntryMenu({ onSelect }) {
       <div className="mb-7 border-b border-border pb-6 sm:mb-8">
 
         <p className="eyebrow mb-2 text-primary">
-          Parish administration
+          {allowBudget ? "Parish administration" : "Record keeping"}
         </p>
 
         <h2
@@ -244,7 +245,7 @@ function EntryMenu({ onSelect }) {
         animate="visible"
         className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5"
       >
-        {entryOptions.map((option) => (
+        {entryOptions.filter(option => allowBudget || option.id !== "budget").map((option) => (
           <motion.div
             key={option.id}
             variants={cardVariants}

@@ -1,3 +1,5 @@
+import { httpsCallable } from "firebase/functions";
+import { functions } from "../../firebase/firebase";
 import { useAuth } from "../../firebase/authContext";
 import { useOrganization } from "../../firebase/organizationContext";
 import { createWorkspaceScope } from "../../Lib/firestoreScope";
@@ -27,8 +29,9 @@ const normalizeWallet = (id, data) => ({
 
 export default function MidweekForm({ onBack }) {
   const workspace = useOrganization();
-  const { authUser, userProfile } = useAuth();
-  const recorderName = userProfile?.displayName || authUser?.displayName || "";
+  const { authUser, userProfile, role } = useAuth();
+  const officer = role === "data_entry";
+  const recorderName = userProfile?.displayName || authUser?.displayName || authUser?.email || "";
   // The dashboard remounts forms when the authorized workspace changes.
   // Use that workspace for every reference, including related transaction records.
   const scope = createWorkspaceScope(workspace);
@@ -117,6 +120,7 @@ export default function MidweekForm({ onBack }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isLoading || successMsg) return;
     if (!workspace.can("finance.create")) {
       setErrorMsg("You do not have permission to submit this form.");
       return;
@@ -150,7 +154,13 @@ export default function MidweekForm({ onBack }) {
       const walletRef = scope.doc("wallets", formData.sourceWalletId);
       const monthKey = createMonthKey(formData.date);
 
-      await runTransaction(db, async (transaction) => {
+      // Officers submit through the server; direct wallet writes remain admin-only.
+      if (officer) {
+        await httpsCallable(functions, "submitOfficerEntry")({
+          organizationId: workspace.organizationId, date: formData.date,
+          walletId: formData.sourceWalletId, kind: formData.serviceType, actor: formData.recordedBy, serviceNumber: formData.serviceNumber, linked: Boolean(linked), manual, numberAdults, numberChildren, offering: offeringAmount, eventName: formData.eventName,
+        });
+      } else await runTransaction(db, async (transaction) => {
         const walletSnap = await transaction.get(walletRef);
         const attendanceRef = scope.doc("attendanceRecords", attendanceId);
         const attendanceSnap = await transaction.get(attendanceRef);

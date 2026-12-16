@@ -1,3 +1,4 @@
+import NewEntriesTab from "../components/NewEntriesTab";
 import { useEffect, useState } from "react";
 import { signOut } from "firebase/auth";
 import { Church, LogOut } from "lucide-react";
@@ -83,11 +84,11 @@ function DataEntryWorkspace({ workspace, name }) {
             <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)} className={`rounded-lg px-2 py-3 text-sm font-semibold transition-colors ${tab === id ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>{label}</button>
           ))}
         </nav>
-        {/* Keep financial forms unmounted until their submission rules are ready. */}
-        <section className="surface-card space-y-2 p-5" aria-live="polite">
-          <h2 className="font-semibold">{tab === "entry" ? "Record an entry" : "Recent records"}</h2>
-          <p className="text-sm text-muted-foreground">{tab === "entry" ? (canCreate ? "Your workspace is active. Record-taking forms are not available yet." : "Your account has read-only access.") : "Submission history is not available yet."}</p>
-        </section>
+        {tab === "entry" && canCreate ? <NewEntriesTab /> : (
+          <section className="surface-card p-5 text-sm text-muted-foreground">
+            {tab === "entry" ? "Your account has read-only access." : "Submission history is not available yet."}
+          </section>
+        )}
       </main>
     </div>
   );

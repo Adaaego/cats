@@ -1,3 +1,5 @@
+import { httpsCallable } from "firebase/functions";
+import { functions } from "../../firebase/firebase";
 import { useAuth } from "../../firebase/authContext";
 import { useOrganization } from "../../firebase/organizationContext";
 import { createWorkspaceScope } from "../../Lib/firestoreScope";
@@ -29,8 +31,9 @@ const normalizeWallet = (id, data) => ({
 
 const ExpenseForm = ({ onBack }) => {
   const workspace = useOrganization();
-  const { authUser, userProfile } = useAuth();
-  const recorderName = userProfile?.displayName || authUser?.displayName || "";
+  const { authUser, userProfile, role } = useAuth();
+  const officer = role === "data_entry";
+  const recorderName = userProfile?.displayName || authUser?.displayName || authUser?.email || "";
   // The dashboard remounts forms when the authorized workspace changes.
   // Use that workspace for every reference, including related transaction records.
   const scope = createWorkspaceScope(workspace);
@@ -46,6 +49,7 @@ const ExpenseForm = ({ onBack }) => {
   const openObligations = obligations.filter(row => outstanding(row) > 0);
 
   useEffect(() => {
+    if (!workspace.can("obligations.manage")) return;
     return subscribeToObligations(workspace,
       (rows) => {
         setObligations(rows);
@@ -111,7 +115,7 @@ const ExpenseForm = ({ onBack }) => {
     expenseType: "",
     amount: "",
     sourceWalletId: "",
-    approvedBy: "Finance Committee",
+    approvedBy: recorderName,
     paidBy: recorderName,
   });
   const [isLoading, setIsLoading] = useState(false);
@@ -187,7 +191,7 @@ const ExpenseForm = ({ onBack }) => {
   };
 
   const accountBusy = loadingAccounts || savingAccount || !!pendingSelection || !!accountError;
-  const accountEditor = kind => (
+  const accountEditor = kind => !workspace.can("accounts.manage") ? null : (
     <div className="space-y-2">
       {adding === kind ? (
         <div className="rounded-xl border border-border p-3 space-y-2">
@@ -282,6 +286,7 @@ const ExpenseForm = ({ onBack }) => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isLoading || successMsg) return;
     if (!workspace.can("finance.create")) {
       setErrorMsg("You do not have permission to submit this form.");
       return;
@@ -306,7 +311,13 @@ const ExpenseForm = ({ onBack }) => {
       const walletRef = scope.doc("wallets", formData.sourceWalletId);
       const monthKey = createMonthKey(formData.date);
 
-      await runTransaction(db, async (transaction) => {
+      // Officers submit through the server; direct wallet writes remain admin-only.
+      if (officer) {
+        await httpsCallable(functions, "submitOfficerEntry")({
+          organizationId: workspace.organizationId, date: formData.date,
+          walletId: formData.sourceWalletId, kind: "expense", amount, categoryId: categoryDefinition.id, accountItemId: selectedExpenseType.accountItemId, actor: formData.approvedBy,
+        });
+      } else await runTransaction(db, async (transaction) => {
         const walletSnap = await transaction.get(walletRef);
         let account;
         let settlement = null;
@@ -443,7 +454,7 @@ const ExpenseForm = ({ onBack }) => {
         expenseType: "",
         amount: "",
         sourceWalletId: "",
-        approvedBy: "Finance Committee",
+        approvedBy: recorderName,
     paidBy: recorderName,
       });
 
@@ -496,7 +507,7 @@ const ExpenseForm = ({ onBack }) => {
           <form onSubmit={handleSubmit} className="space-y-6">
             {/* Choose whether this is a new expense or settlement of a liability. */}
             <div className="grid grid-cols-2 gap-2">
-              {[["regular", "Regular expense"], ["settlement", "Obligation payment"]].map(([value, label]) => (
+              {[["regular", "Regular expense"], ["settlement", "Obligation payment"]].filter(([value]) => value === "regular" || workspace.can("obligations.manage")).map(([value, label]) => (
                 <button key={value} type="button" aria-pressed={mode === value}
                   disabled={isLoading || !!successMsg || savingAccount || !!pendingSelection}
                   onClick={() => {
