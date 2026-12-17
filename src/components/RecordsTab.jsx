@@ -1,3 +1,5 @@
+import { loadServiceHistory } from "../Lib/serviceHistoryService";
+import { resolveColumns, historyHeaders, displayCollection, collectionValue } from "../Lib/serviceHistoryColumns";
 import { useOrganization } from "../firebase/organizationContext";
 import { useEffect, useMemo, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
@@ -54,6 +56,14 @@ export default function RecordsTab() {
   const workspace = useOrganization();
   const reduceMotion = useReducedMotion();
   const [records, setRecords] = useState([]);
+  const [history, setHistory] = useState(null);
+  const [historyError, setHistoryError] = useState('');
+  const columns = history ? resolveColumns(history.columns, history.options) : [];
+  useEffect(() => {
+    let active = true;
+    loadServiceHistory(workspace).then(data => { if (active) setHistory(data); }).catch(err => { if (active) setHistoryError(err.message); });
+    return () => { active = false; };
+  }, [workspace.organization?.id]);
 
   const [serviceFilter, setServiceFilter] = useState("all");
   const serviceLabel = useMemo(() => createServiceLabeler(records), [records]);
@@ -465,13 +475,14 @@ export default function RecordsTab() {
     const money = (value) => Number(value || 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const cells = (values) => values.map((value) => `<td>${escape(value)}</td>`).join("");
     const rows = filteredRecords.map((record) => `<tr>${cells([
-      formatDate(record.date), serviceLabel(record), money(record.offering),
-      money(record.childrenOffering), money(record.contributions), money(record.tithe),
-      record.numberChildren ?? "—", record.numberAdults ?? "—",
+      formatDate(record.date), serviceLabel(record),
+      record.numberAdults ?? "—", record.numberChildren ?? "—",
+      displayCollection(record, "offering"),
+      ...columns.map(c => displayCollection(record, c.id)),
       record.totalAttendance ?? "—",
       money(calculateTotalMoneyReceived(record)),
     ])}</tr>`).join("");
-    const totalRow = cells(["Total", "", money(totals.offering), money(totals.childrenOffering), money(totals.contributions), money(totals.tithe), totals.children, totals.adults, totals.attendance, money(totalMoney)]);
+    const totalRow = cells(["Total", "", totals.adults, totals.children, money(totals.offering), ...columns.map(c => money(filteredRecords.reduce((sum, r) => sum + (collectionValue(r, c.id) ?? 0), 0))), totals.attendance, money(totalMoney)]);
     const filename = `Service_Records_${period.replace(/[^a-zA-Z0-9]+/g, "_")}`;
     doc.open();
     doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escape(filename)}</title><style>
@@ -493,7 +504,7 @@ export default function RecordsTab() {
       .report-note { margin-top: 6px; }
       @media screen { body { padding: 24px; } }
       @media print { * { print-color-adjust: exact; -webkit-print-color-adjust: exact; } .print-controls { display: none; } }
-    </style></head><body><div class="print-controls"><button id="print-report">Print / Save as PDF</button><p>Turn off browser headers and footers in the print dialog.</p></div><header><img id="parish-logo" alt="Parish logo" hidden><div><h1>${escape(workspace.organization?.name || "Parish")}</h1><h2>Service Records Report</h2><p>${escape(period)} · ${escape(type)} · Amounts in GHS</p></div></header><table><thead><tr>${["Date", "Service Type", "Offering", "Children Offering", "Contributions", "Tithe", "Children", "Adults", "Total Attendance", "Total Sum"].map((label) => `<th>${label}</th>`).join("")}</tr></thead><tbody>${rows}</tbody><tfoot><tr>${totalRow}</tr></tfoot></table><footer><div class="report-meta"><strong>${filteredRecords.length} service ${filteredRecords.length === 1 ? "record" : "records"}</strong><span>Generated on ${escape(now.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }))}</span></div><p class="report-note">Attendance not recorded is shown as a dash (—). Totals reflect recorded attendance only.</p></footer></body></html>`);
+    </style></head><body><div class="print-controls"><button id="print-report">Print / Save as PDF</button><p>Turn off browser headers and footers in the print dialog.</p></div><header><img id="parish-logo" alt="Parish logo" hidden><div><h1>${escape(workspace.organization?.name || "Parish")}</h1><h2>Service Records Report</h2><p>${escape(period)} · ${escape(type)} · Amounts in GHS</p></div></header><table><thead><tr>${historyHeaders(columns).map((label) => `<th>${escape(label)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody><tfoot><tr>${totalRow}</tr></tfoot></table><footer><div class="report-meta"><strong>${filteredRecords.length} service ${filteredRecords.length === 1 ? "record" : "records"}</strong><span>Generated on ${escape(now.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }))}</span></div><p class="report-note">Attendance not recorded is shown as a dash (—). Totals reflect recorded attendance only.</p></footer></body></html>`);
     doc.close();
     doc.getElementById("print-report").onclick = () => report.print();
     const logo = doc.getElementById("parish-logo");
@@ -516,6 +527,8 @@ export default function RecordsTab() {
       </div>
     );
   }
+
+  if (!history) return <div className="p-5 text-sm">{historyError || 'Loading service history configuration…'} {historyError && <button className="underline" onClick={() => window.location.reload()}>Reload</button>}</div>;
 
   return (
     <div className="min-w-0 space-y-7">
@@ -540,7 +553,7 @@ export default function RecordsTab() {
         </button>
         <button
           onClick={() =>
-            exportRecordsToCSV(filteredRecords)
+            exportRecordsToCSV(filteredRecords, "service-records.csv", columns, serviceLabel)
           }
           className="
             inline-flex
@@ -869,53 +882,10 @@ export default function RecordsTab() {
           
           <thead>
             <tr className="bg-primary/10 border-y border-border">
-              {[
-                {
-                  label: "Date",
-                  align: "left",
-                },
-                {
-                  label: "Service Type",
-                  align: "left",
-                },
-                {
-                  label: "Offering",
-                  align: "right",
-                },
-                {
-                  label:
-                    "Children Offering",
-                  align: "right",
-                },
-                {
-                  label: "Contributions",
-                  align: "right",
-                },
-                {
-                  label: "Tithe",
-                  align: "right",
-                },
-                {
-                  label: "Children",
-                  align: "right",
-                },
-                {
-                  label: "Adults",
-                  align: "right",
-                },
-                {
-                  label:
-                    "Total Attendance",
-                  align: "right",
-                },
-                {
-                  label: "Total Sum",
-                  align: "right",
-                },
-              ].map(
-                ({ label, align }) => (
+              {historyHeaders(columns).map((label, i) => ({label, align: i < 2 ? "left" : "right", key: i})).map(
+                ({ label, align, key }) => (
                   <th
-                    key={label}
+                    key={key}
                     className={`px-6 py-4 text-[13px] font-semibold text-foreground whitespace-nowrap ${
                       align === "right"
                         ? "text-right"
@@ -934,7 +904,7 @@ export default function RecordsTab() {
             0 ? (
               <tr>
                 <td
-                  colSpan={10}
+                  colSpan={7 + columns.length}
                   className="px-6 py-16 text-center text-[14px] text-muted-foreground"
                 >
                   {emptyMessage}
@@ -981,39 +951,14 @@ export default function RecordsTab() {
                       </td>
 
                       <td className="px-6 py-4 text-right text-[14px] text-foreground tabular-nums">
-                        {(
-                          record.offering ||
-                          0
-                        ).toFixed(2)}
-                      </td>
-
-                      <td className="px-6 py-4 text-right text-[14px] text-foreground tabular-nums">
-                        {(
-                          record.childrenOffering ||
-                          0
-                        ).toFixed(2)}
-                      </td>
-
-                      <td className="px-6 py-4 text-right text-[14px] text-foreground tabular-nums">
-                        {(
-                          record.contributions ||
-                          0
-                        ).toFixed(2)}
-                      </td>
-
-                      <td className="px-6 py-4 text-right text-[14px] text-foreground tabular-nums">
-                        {(
-                          record.tithe || 0
-                        ).toFixed(2)}
+                        {record.numberAdults ?? "—"}
                       </td>
 
                       <td className="px-6 py-4 text-right text-[14px] text-foreground tabular-nums">
                         {record.numberChildren ?? "—"}
                       </td>
 
-                      <td className="px-6 py-4 text-right text-[14px] text-foreground tabular-nums">
-                        {record.numberAdults ?? "—"}
-                      </td>
+                      {['offering', ...columns.map(c => c.id)].map(id => <td key={id} className="px-6 py-4 text-right text-[14px] text-foreground tabular-nums">{displayCollection(record, id)}</td>)}
 
                       <td className="px-6 py-4 text-right text-[14px] font-medium text-foreground tabular-nums">
                         {record.totalAttendance ?? "—"}{record.attendanceStatus && <span className="block text-xs text-muted-foreground">{record.attendanceStatus}</span>}
@@ -1080,36 +1025,9 @@ export default function RecordsTab() {
                 </div>
 
                 <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-[13px]">
-                  {[
-                    [
-                      "Offering",
-                      (
-                        record.offering || 0
-                      ).toFixed(2),
-                    ],
-                    [
-                      "Children Offering",
-                      (
-                        record.childrenOffering ||
-                        0
-                      ).toFixed(2),
-                    ],
-                    [
-                      "Contributions",
-                      (
-                        record.contributions ||
-                        0
-                      ).toFixed(2),
-                    ],
-                    [
-                      "Tithe",
-                      (
-                        record.tithe || 0
-                      ).toFixed(2),
-                    ],
-                  ].map(
-                    ([label, value]) => (
-                      <div key={label}>
+                  {[['Adults', record.numberAdults ?? '—', 'adults'], ['Children', record.numberChildren ?? '—', 'children'], ['Offering', displayCollection(record, 'offering'), 'offering'], ...columns.map(c => [c.name, displayCollection(record, c.id), c.id])].map(
+                    ([label, value, id]) => (
+                      <div key={id}>
                         <p className="text-muted-foreground">
                           {label}
                         </p>
@@ -1127,13 +1045,6 @@ export default function RecordsTab() {
                     Attendance:{" "}
                     <span className="font-medium text-foreground">
                       {record.totalAttendance ?? "—"}{record.attendanceStatus && <span className="block text-xs text-muted-foreground">{record.attendanceStatus}</span>}
-                    </span>{" "}
-                    <span className="text-muted-foreground">
-                      (
-                      {record.numberAdults ?? "—"}{" "}
-                      adults,{" "}
-                      {record.numberChildren ?? "—"}{" "}
-                      children)
                     </span>
                   </span>
 
