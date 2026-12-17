@@ -1,3 +1,4 @@
+import { exportFilename, periodDate } from "../Lib/exportNaming";
 import AttendanceSessions from "./AttendanceSessions";
 import { useOrganization } from "../firebase/organizationContext";
 import { useEffect, useMemo, useState } from "react";
@@ -549,7 +550,8 @@ function LegacyAttendanceTab({ allServices = false, compact = false }) {
             exportAttendanceToCSV(
               displayedMembers,
               weekPresence,
-              sundayDates
+              sundayDates,
+              exportFilename(workspace, "Attendance Register", allServices ? "All Time" : [periodDate(sundayDates[0]), periodDate(sundayDates.at(-1))].filter(Boolean).join(" to "))
             )
           }
           className="

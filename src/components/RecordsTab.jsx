@@ -1,3 +1,4 @@
+import { exportTitle, exportFilename, periodDate } from "../Lib/exportNaming";
 import { loadServiceHistory } from "../Lib/serviceHistoryService";
 import { resolveColumns, historyHeaders, displayCollection, collectionValue } from "../Lib/serviceHistoryColumns";
 import { useOrganization } from "../firebase/organizationContext";
@@ -456,6 +457,11 @@ export default function RecordsTab() {
       ? "No service records yet."
       : "No records available for the selected period.";
 
+  const exportPeriod = filterType === "month" ? `${MONTH_NAMES[monthIndex]} ${monthYear}`
+      : filterType === "quarter" ? `Q${quarterValue} ${quarterYear}`
+      : filterType === "today" ? `Today - ${periodDate(now)}`
+      : filterType === "custom" && customDate ? periodDate(customDate) : "All Time";
+
   // Print a separate document so dashboard controls and pagination never enter the report.
   const exportPDF = async () => {
     const report = window.open("", "_blank");
@@ -467,10 +473,7 @@ export default function RecordsTab() {
     const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
     })[char]);
-    const period = filterType === "month" ? `${MONTH_NAMES[monthIndex]} ${monthYear}`
-      : filterType === "quarter" ? `Q${quarterValue} ${quarterYear}`
-      : filterType === "today" ? now.toLocaleDateString("en-GB")
-      : filterType === "custom" && customDate ? formatDate(customDate) : "All time";
+    const period = exportPeriod;
     const type = { all: "All services", sunday: "Sunday", midweek: "Midweek", special: "Special services / events" }[serviceFilter];
     const money = (value) => Number(value || 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const cells = (values) => values.map((value) => `<td>${escape(value)}</td>`).join("");
@@ -483,7 +486,7 @@ export default function RecordsTab() {
       money(calculateTotalMoneyReceived(record)),
     ])}</tr>`).join("");
     const totalRow = cells(["Total", "", totals.adults, totals.children, money(totals.offering), ...columns.map(c => money(filteredRecords.reduce((sum, r) => sum + (collectionValue(r, c.id) ?? 0), 0))), totals.attendance, money(totalMoney)]);
-    const filename = `Service_Records_${period.replace(/[^a-zA-Z0-9]+/g, "_")}`;
+    const filename = exportTitle(workspace, "Service Records", period);
     doc.open();
     doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escape(filename)}</title><style>
       @page { size: A4 landscape; margin: 12mm; }
@@ -553,7 +556,7 @@ export default function RecordsTab() {
         </button>
         <button
           onClick={() =>
-            exportRecordsToCSV(filteredRecords, "service-records.csv", columns, serviceLabel)
+            exportRecordsToCSV(filteredRecords, exportFilename(workspace, "Service Records", exportPeriod), columns, serviceLabel)
           }
           className="
             inline-flex

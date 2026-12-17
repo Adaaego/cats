@@ -1,3 +1,4 @@
+import { exportFilename } from "../Lib/exportNaming";
 import { useOrganization } from "../firebase/organizationContext";
 import { useEffect, useMemo, useState } from "react";
 
@@ -244,7 +245,7 @@ export default function MembersTab() {
           <p className="page-description mt-2">Manage your congregation directory.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => exportMembersToCSV(members)} className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-semibold text-foreground transition-colors hover:bg-secondary">
+          <button type="button" onClick={() => exportMembersToCSV(members, exportFilename(workspace, "Members Register", ""))} className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-semibold text-foreground transition-colors hover:bg-secondary">
             <Download size={16} /> Export CSV
           </button>
           <button type="button" disabled={isSubmitting || (!showForm && !workspace.can("members.create"))} aria-expanded={showForm} aria-controls="add-member-form" onClick={toggleForm} className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90">

@@ -1,3 +1,4 @@
+import { exportTitle, printWithTitle } from "../Lib/exportNaming";
 import { createWorkspaceScope } from "../Lib/firestoreScope";
 import { useOrganization } from "../firebase/organizationContext";
 import { disposeSubscriptions } from "../Lib/disposeSubscriptions";
@@ -182,7 +183,7 @@ const MonthlyReportsTab = () => {
     return names.map(name=>({name,values:(annual ? [previous,current] : [previous,current,ytd]).map(group=>total(group.filter(r=>r.item===name),type))}));
   };
   const handlePrint = () => {
-    window.print();
+    printWithTitle(exportTitle(workspace, titles[reportView], period));
   };
   if (loadingServices || loadingIncomes || loadingExpenses) return <p className="py-12 text-center text-muted-foreground">Loading report...</p>;
   if (loadError) return <p role="alert" className="surface-card p-5 text-destructive">Unable to load all financial records. Reload before preparing accounts.</p>;

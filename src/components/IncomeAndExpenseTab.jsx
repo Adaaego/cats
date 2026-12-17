@@ -1,3 +1,4 @@
+import { exportFilename, periodDate } from "../Lib/exportNaming";
 import { createWorkspaceScope } from "../Lib/firestoreScope";
 import { useOrganization } from "../firebase/organizationContext";
 import { disposeSubscriptions } from "../Lib/disposeSubscriptions";
@@ -547,16 +548,14 @@ const IncomeAndExpenseTab = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
 
-    const stamp = new Date()
-      .toISOString()
-      .split("T")[0];
-
+    const start = new Date(now);
+    start.setDate(start.getDate() - (filterType === "week" ? 6 : 29));
+    const period = filterType === "today" ? `Today - ${periodDate(now)}`
+      : filterType === "week" || filterType === "month" ? `${periodDate(start)} to ${periodDate(now)}`
+      : filterType === "monthly" ? new Date(selectedYear, selectedMonth).toLocaleDateString("en-GB", {month: "long", year: "numeric"})
+      : filterType === "quarterly" ? `Q${selectedQuarter} ${selectedQYear}` : "All Time";
     link.href = url;
-
-    link.setAttribute(
-      "download",
-      `financial_ledger_${stamp}.csv`
-    );
+    link.download = exportFilename(workspace, "Income and Expenses", period);
 
     document.body.appendChild(link);
     link.click();

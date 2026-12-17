@@ -1,3 +1,4 @@
+import { exportTitle, printWithTitle } from "../Lib/exportNaming";
 import { createWorkspaceScope } from "../Lib/firestoreScope";
 import { useOrganization } from "../firebase/organizationContext";
 import { useEffect, useMemo, useState } from 'react';
@@ -582,6 +583,7 @@ const FragmentSection = ({
       <tr className="bg-card border-t border-border">
         <td
           colSpan={colSpan}
+          data-budget-span={colSpan}
           className="px-4 pt-4 pb-2.5"
         >
           <div className="flex items-center gap-2.5">
@@ -672,6 +674,7 @@ const EmptyTableRow = ({
   <tr className="bg-card">
     <td
       colSpan={colSpan}
+          data-budget-span={colSpan}
       className="px-4 py-10 text-center text-[14px] text-muted-foreground"
     >
       {text}
@@ -973,32 +976,32 @@ const BudgetManagementTab = () => {
     }
   };
 
+  // Hiding action cells alone leaves their colgroup track and spanning rows
+  // in the table layout. Adjust both for printing, then restore the dashboard.
+  useEffect(() => {
+    const preparePrint = () => {
+      document.querySelectorAll('.budget-print-root td[data-budget-span]').forEach((cell) => {
+        cell.colSpan = Number(cell.dataset.budgetSpan) - 1;
+      });
+    };
+    const restorePrint = () => {
+      document.querySelectorAll('.budget-print-root td[data-budget-span]').forEach((cell) => {
+        cell.colSpan = Number(cell.dataset.budgetSpan);
+      });
+    };
+    window.addEventListener('beforeprint', preparePrint);
+    window.addEventListener('afterprint', restorePrint);
+    return () => {
+      window.removeEventListener('beforeprint', preparePrint);
+      window.removeEventListener('afterprint', restorePrint);
+      restorePrint();
+    };
+  }, []);
+
   const handlePrint = () => {
-    const original =
-      document.title;
-
-    const label =
-      viewType === 'yearly'
-        ? `${selectedYear} Annual Budget`
-        : `${new Date(
-            selectedMonthYear,
-            selectedMonth
-          ).toLocaleDateString(
-            'en-US',
-            {
-              month: 'long',
-              year: 'numeric',
-            }
-          )} Budget`;
-
-    document.title =
-      `St Monica Anglican Church — Budget Management — ${label}`;
-
-    window.print();
-
-    setTimeout(() => {
-      document.title = original;
-    }, 1000);
+    const period = viewType === 'yearly' ? String(selectedYear)
+      : new Date(selectedMonthYear, selectedMonth).toLocaleDateString('en-GB', {month: 'long', year: 'numeric'});
+    printWithTitle(exportTitle(workspace, 'Budget', period));
   };
 
   const selectedMonthName =
@@ -1366,7 +1369,7 @@ const BudgetManagementTab = () => {
               <col style={{ width: '10%' }} />
               <col style={{ width: '10%' }} />
               <col style={{ width: '8%' }} />
-              <col style={{ width: '6%' }} />
+              <col className="budget-action-col" style={{ width: '6%' }} />
             </colgroup>
 
             <thead>
@@ -1628,7 +1631,7 @@ const BudgetManagementTab = () => {
               <col style={{ width: '20%' }} />
               <col style={{ width: '20%' }} />
               <col style={{ width: '20%' }} />
-              <col style={{ width: '12%' }} />
+              <col className="budget-action-col" style={{ width: '12%' }} />
             </colgroup>
 
             <thead>
@@ -1947,66 +1950,27 @@ const BudgetManagementTab = () => {
           animation: fadeSlideIn 180ms ease;
         }
 
+        .budget-report-brand { display: none; }
         @media print {
-          html,
-          body {
-            height: auto !important;
-            overflow: visible !important;
-            background: white !important;
-            margin: 0 !important;
-            padding: 0 !important;
-          }
+          @page { size: A4 landscape; margin: 0; }
+          html, body { height: auto !important; overflow: visible !important; background: white !important; }
+          body *:not(.budget-print-root):not(.budget-print-root *):not(:has(.budget-print-root)) { display: none !important; }
+          body *:has(.budget-print-root) { display: block !important; position: static !important; width: auto !important; max-width: none !important; height: auto !important; max-height: none !important; overflow: visible !important; margin: 0 !important; padding: 0 !important; transform: none !important; }
+          .budget-print-root { padding: 10mm !important; background: white !important; }
+          .budget-print-root, .budget-print-root * { print-color-adjust: exact; -webkit-print-color-adjust: exact; animation: none !important; transition: none !important; }
+          .budget-print-root .no-print { display: none !important; }
+          /* Remove the action track itself, not just its visible cells. Let the
+             remaining columns expand to the full printable table width. */
+          .budget-print-root col.budget-action-col { display: none !important; width: 0 !important; }
+          .budget-print-root .budget-stat-grid > div { padding: 12px !important; }
 
-          body > * {
-            display: none !important;
-          }
-
-          body > *:has(.budget-print-root),
-          body > * > *:has(.budget-print-root),
-          body > * > * > *:has(.budget-print-root),
-          body > * > * > * > *:has(.budget-print-root) {
-            display: block !important;
-            width: 100% !important;
-            height: auto !important;
-            overflow: visible !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            background: white !important;
-            position: static !important;
-          }
-
-          .no-print,
-          nav,
-          aside,
-          header,
-          [class*="sidebar"],
-          [class*="Sidebar"],
-          [class*="nav-"],
-          [class*="Nav"] {
-            display: none !important;
-          }
-
-          .budget-print-root {
-            display: block !important;
-            width: 100% !important;
-            padding: 0 !important;
-            margin: 0 !important;
-            background: white !important;
-          }
-
-          .budget-print-root, .budget-print-root * {
-            animation: none !important;
-            transition: none !important;
-          }
-
-          .budget-featured, .budget-featured * {
-            background: white !important;
-            color: black !important;
-          }
-
-          .budget-featured::before, .budget-featured::after {
-            display: none !important;
-          }
+          .budget-report-brand { display: flex !important; align-items: center; gap: 16px; border-bottom: 1px solid #dce5e3; padding-bottom: 12px; break-inside: avoid; }
+          .budget-print-root .overflow-x-auto { overflow: visible !important; }
+          .budget-print-root table { width: 100% !important; min-width: 0 !important; font-size: 9pt !important; }
+          .budget-print-root th, .budget-print-root td { padding: 5px !important; overflow-wrap: anywhere; }
+          .budget-print-root thead { display: table-header-group; }
+          .budget-print-root tr { break-inside: avoid; }
+          .budget-print-root h2, .budget-print-root h3 { break-after: avoid; }
 
           .budget-stat-grid {
             display: grid !important;
@@ -2040,6 +2004,11 @@ const BudgetManagementTab = () => {
       `}</style>
 
       <div className="budget-print-root space-y-6 animate-page-enter">
+        {/* Print the same dashboard content rather than recalculating budget figures in a second template. */}
+        <div className="budget-report-brand">
+          {workspace.logoUrl && <img src={workspace.logoUrl} alt="Parish logo" className="h-16 w-16 object-contain" onError={e => { e.currentTarget.hidden = true; }} />}
+          <div><h1 className="text-xl font-bold text-primary">{workspace.organization?.name || 'Parish'}</h1><p className="text-sm text-muted-foreground">Budget report · Amounts in GHS</p></div>
+        </div>
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
           <div>
             <p className="eyebrow text-primary mb-2">Financial planning</p>
@@ -2141,7 +2110,7 @@ const BudgetManagementTab = () => {
                   style={{ '--delay': `${index * 60}ms` }}
                   className={`p-5 min-w-0 animate-card-enter ${index === 2 ? 'balance-card budget-featured' : 'surface-card'}`}
                 >
-                  <div className={`icon-container mb-4 ${index === 2 ? 'bg-white/15 text-white' : index === 1 && viewType === 'yearly' ? 'bg-destructive-soft text-destructive' : 'bg-success-soft text-success'}`}>
+                  <div className={`no-print icon-container mb-4 ${index === 2 ? 'bg-white/15 text-white' : index === 1 && viewType === 'yearly' ? 'bg-destructive-soft text-destructive' : 'bg-success-soft text-success'}`}>
                     {icon}
                   </div>
 
