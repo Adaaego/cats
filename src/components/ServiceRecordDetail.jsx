@@ -50,25 +50,25 @@ export default function ServiceRecordDetail({ record, workspace, onBack, label }
   }
 
   return <motion.div initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-5 min-w-0">
-    <div className="flex flex-wrap justify-between gap-3">
-      <button type="button" onClick={onBack} className="inline-flex items-center gap-2 text-sm text-primary"><ArrowLeft size={18}/> Back to Service Records</button>
-      <button type="button" onClick={printRecord} className="inline-flex items-center gap-2 rounded-lg bg-primary text-primary-foreground px-4 py-2 text-sm"><Download size={16}/> Export PDF</button>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 rounded-md text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"><ArrowLeft size={16}/> Back to Service Records</button>
+      <button type="button" onClick={printRecord} className="inline-flex items-center gap-2 rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground shadow-sm shadow-black/10 ring-1 ring-inset ring-black/10 transition hover:opacity-90 active:translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"><Download size={15}/> Export PDF</button>
     </div>
-    <article ref={content} className="rounded-2xl border border-border bg-card p-5 sm:p-8 space-y-6">
-      <header className="flex items-center gap-4 border-b border-border pb-5">
-        {workspace.logoUrl && <img src={workspace.logoUrl} alt="Parish logo" className="w-16 h-16 object-contain"/>}
-        <div><h1 className="text-xl font-semibold">{workspace.organization?.name || "Parish"}</h1><p className="text-sm text-muted-foreground">Service record</p></div>
+    <article ref={content} className="space-y-8 rounded-xl border border-border bg-card p-6 shadow-[0_1px_1px_rgba(16,24,40,0.04),0_12px_32px_-12px_rgba(16,24,40,0.12)] sm:p-10">
+      <header className="flex items-center gap-4 border-b border-border pb-6">
+        {workspace.logoUrl && <img src={workspace.logoUrl} alt="Parish logo" className="h-14 w-14 rounded-md object-contain"/>}
+        <div><h1 className="text-base font-semibold tracking-tight">{workspace.organization?.name || "Parish"}</h1><p className="text-sm text-muted-foreground">Service record</p></div>
       </header>
-      <div><h2 className="text-2xl font-semibold">{title}</h2><p className="text-muted-foreground">{show(date)}</p></div>
-      <div className="summary grid grid-cols-2 gap-3">
-        <div className="rounded-xl bg-primary/10 p-4"><p className="text-sm">Total collections</p><strong className="text-xl text-primary">GH₵ {money(total)}</strong></div>
-        <div className="rounded-xl bg-secondary p-4"><p className="text-sm">Total attendance</p><strong className="text-xl">{show(record.totalAttendance)}</strong></div>
+      <div><h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h2><p className="mt-1 text-sm text-muted-foreground">{show(date)}</p></div>
+      <div className="summary grid grid-cols-2 gap-4">
+        <div className="rounded-lg border border-border bg-primary/5 p-5"><p className="text-sm text-muted-foreground">Total collections</p><strong className="mt-1 block text-2xl font-semibold tracking-tight tabular-nums text-primary">GH₵ {money(total)}</strong></div>
+        <div className="rounded-lg border border-border bg-secondary/50 p-5"><p className="text-sm text-muted-foreground">Total attendance</p><strong className="mt-1 block text-2xl font-semibold tracking-tight tabular-nums">{show(record.totalAttendance)}</strong></div>
       </div>
-      <section><h3 className="font-semibold mb-3">Service information</h3><dl className="grid grid-cols-1 sm:grid-cols-2 gap-4">{info.map(([name,value]) => <div key={name}><dt className="text-sm text-muted-foreground">{name}</dt><dd className="font-medium">{show(value)}</dd></div>)}</dl></section>
-      <section><h3 className="font-semibold mb-3">Attendance breakdown</h3><dl className="grid grid-cols-3 gap-3">{[["Adults",record.numberAdults],["Children",record.numberChildren],["Total",record.totalAttendance]].map(([name,value]) => <div key={name}><dt className="text-sm text-muted-foreground">{name}</dt><dd className="text-lg font-semibold">{show(value)}</dd></div>)}</dl></section>
-      <section><h3 className="font-semibold mb-3">Financial collections</h3><div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="bg-secondary text-left"><th className="p-3">Collection</th><th className="p-3">Income account</th><th className="p-3 text-right">GHS</th></tr></thead><tbody>{rows.map(row => <tr key={row.id} className="border-b border-border"><td className="p-3">{show(row.name)}</td><td className="p-3">{show(row.account)}</td><td className="p-3 text-right tabular-nums">{row.amount == null ? "—" : money(row.amount)}</td></tr>)}</tbody><tfoot><tr className="font-semibold"><td colSpan={2} className="p-3">Total collections</td><td className="p-3 text-right">{money(total)}</td></tr></tfoot></table></div></section>
-      {!!record.additionalInformation?.length && <section><h3 className="font-semibold mb-3">Additional information</h3><dl>{record.additionalInformation.map((field,i) => <div key={i}><dt>{field.name}</dt><dd>{show(field.value)}</dd></div>)}</dl></section>}
-      <p className="text-xs text-muted-foreground">A dash indicates information not recorded or unavailable in the original record.</p>
+      <section><h3 className="mb-4 text-sm font-semibold">Service information</h3><dl className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2">{info.map(([name,value]) => <div key={name} className="border-b border-border/60 pb-3"><dt className="text-xs font-medium text-muted-foreground">{name}</dt><dd className="mt-1 text-sm font-medium">{show(value)}</dd></div>)}</dl></section>
+      <section><h3 className="mb-4 text-sm font-semibold">Attendance breakdown</h3><dl className="grid grid-cols-3 gap-4">{[["Adults",record.numberAdults],["Children",record.numberChildren],["Total",record.totalAttendance]].map(([name,value]) => <div key={name} className="rounded-lg border border-border p-4"><dt className="text-xs font-medium text-muted-foreground">{name}</dt><dd className="mt-1 text-xl font-semibold tracking-tight tabular-nums">{show(value)}</dd></div>)}</dl></section>
+      <section><h3 className="mb-4 text-sm font-semibold">Financial collections</h3><div className="overflow-x-auto rounded-lg border border-border"><table className="w-full text-sm"><thead><tr className="border-b border-border bg-secondary/60 text-left"><th className="px-4 py-2.5 text-xs font-medium text-muted-foreground">Collection</th><th className="px-4 py-2.5 text-xs font-medium text-muted-foreground">Income account</th><th className="px-4 py-2.5 text-right text-xs font-medium text-muted-foreground">GHS</th></tr></thead><tbody>{rows.map(row => <tr key={row.id} className="border-b border-border last:border-0"><td className="px-4 py-3 font-medium">{show(row.name)}</td><td className="px-4 py-3 text-muted-foreground">{show(row.account)}</td><td className="px-4 py-3 text-right tabular-nums">{row.amount == null ? "—" : money(row.amount)}</td></tr>)}</tbody><tfoot><tr className="border-t border-border bg-secondary/40 font-semibold"><td colSpan={2} className="px-4 py-3">Total collections</td><td className="px-4 py-3 text-right tabular-nums">{money(total)}</td></tr></tfoot></table></div></section>
+      {!!record.additionalInformation?.length && <section><h3 className="mb-4 text-sm font-semibold">Additional information</h3><dl className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2">{record.additionalInformation.map((field,i) => <div key={i} className="border-b border-border/60 pb-3"><dt className="text-xs font-medium text-muted-foreground">{field.name}</dt><dd className="mt-1 text-sm font-medium">{show(field.value)}</dd></div>)}</dl></section>}
+      <p className="border-t border-border pt-5 text-xs text-muted-foreground">A dash indicates information not recorded or unavailable in the original record.</p>
     </article>
   </motion.div>;
 }
