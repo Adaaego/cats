@@ -1,3 +1,4 @@
+import ServiceRecordDetail from "./ServiceRecordDetail";
 import { exportTitle, exportFilename, periodDate } from "../Lib/exportNaming";
 import { loadServiceHistory } from "../Lib/serviceHistoryService";
 import { resolveColumns, historyHeaders, displayCollection, collectionValue } from "../Lib/serviceHistoryColumns";
@@ -57,14 +58,36 @@ export default function RecordsTab() {
   const workspace = useOrganization();
   const reduceMotion = useReducedMotion();
   const [records, setRecords] = useState([]);
+  // Keep the register mounted logically so returning from a detail retains filters.
+  const [selectedRecordId, setSelectedRecordId] = useState(null);
   const [history, setHistory] = useState(null);
   const [historyError, setHistoryError] = useState('');
   const columns = history ? resolveColumns(history.columns, history.options) : [];
+  const [historyAttempt, setHistoryAttempt] = useState(0);
+  const organizationId = workspace.organizationId;
+  const authorized = workspace.authorized;
   useEffect(() => {
+    if (!authorized || !organizationId) return;
     let active = true;
-    loadServiceHistory(workspace).then(data => { if (active) setHistory(data); }).catch(err => { if (active) setHistoryError(err.message); });
-    return () => { active = false; };
-  }, [workspace.organization?.id]);
+    setHistory(null);
+    setHistoryError('');
+    // A server read can remain pending during connectivity problems. Surface
+    // a retry instead of leaving the register indefinitely behind a spinner.
+    const timer = setTimeout(() => {
+      if (active) setHistoryError('Service history configuration is taking too long to load. Check your connection and retry.');
+    }, 12000);
+    loadServiceHistory(workspace).then(data => {
+      if (active) { setHistory(data); setHistoryError(''); }
+    }).catch(err => {
+      if (active) {
+        console.error('Error loading service history configuration:', err);
+        setHistoryError(err?.message || 'Unable to load service history configuration.');
+      }
+    }).finally(() => clearTimeout(timer));
+    // Ignore responses from a previous parish or retry. Never substitute
+    // default columns for a failed read of a saved configuration.
+    return () => { active = false; clearTimeout(timer); };
+  }, [organizationId, authorized, historyAttempt]);
 
   const [serviceFilter, setServiceFilter] = useState("all");
   const serviceLabel = useMemo(() => createServiceLabeler(records), [records]);
@@ -130,7 +153,6 @@ export default function RecordsTab() {
     monthIndex,
     quarterYear,
     quarterValue,
-    records,
   ]);
 
   const formatDate = (dateStr) => {
@@ -531,7 +553,13 @@ export default function RecordsTab() {
     );
   }
 
-  if (!history) return <div className="p-5 text-sm">{historyError || 'Loading service history configuration…'} {historyError && <button className="underline" onClick={() => window.location.reload()}>Reload</button>}</div>;
+  if (!history) return <div className="p-5 text-sm">{historyError || 'Loading service history configuration…'} {historyError && <button className="underline" onClick={() => setHistoryAttempt(value => value + 1)}>Retry</button>}</div>;
+
+  // Resolve the selected ID from the live parish subscription, not a stale copy.
+  if (selectedRecordId) {
+    const selected = records.find(record => record.id === selectedRecordId);
+    return selected ? <ServiceRecordDetail key={selected.id} record={selected} workspace={workspace} label={serviceLabel(selected)} onBack={() => setSelectedRecordId(null)} /> : <div className="space-y-3"><p>Service record is no longer available.</p><button className="text-primary underline" onClick={() => setSelectedRecordId(null)}>Back to Service Records</button></div>;
+  }
 
   return (
     <div className="min-w-0 space-y-7">
@@ -922,12 +950,11 @@ export default function RecordsTab() {
                   return (
                     <tr
                       key={record.id}
-                      className="border-b last:border-b-0 border-border even:bg-secondary/20 hover:bg-secondary/50 transition-colors"
+                      onClick={() => setSelectedRecordId(record.id)}
+                      className="cursor-pointer border-b last:border-b-0 border-border even:bg-secondary/20 hover:bg-secondary/50 transition-colors"
                     >
                       <td className="px-6 py-4 text-foreground font-medium text-[14px] whitespace-nowrap">
-                        {formatDate(
-                          record.date
-                        )}
+                        <button type="button" className="text-left hover:underline focus-visible:underline" onClick={event => { event.stopPropagation(); setSelectedRecordId(record.id); }}>{formatDate(record.date)}</button>
                       </td>
 
                       <td className="px-6 py-4 text-[14px]">
@@ -1001,13 +1028,12 @@ export default function RecordsTab() {
             return (
               <div
                 key={record.id}
-                className="rounded-2xl border border-border bg-card p-5 space-y-4"
+                onClick={() => setSelectedRecordId(record.id)}
+                className="cursor-pointer rounded-2xl border border-border bg-card p-5 space-y-4"
               >
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[14px] font-semibold text-foreground">
-                    {formatDateShort(
-                      record.date
-                    )}
+                    <button type="button" className="text-left hover:underline focus-visible:underline" onClick={event => { event.stopPropagation(); setSelectedRecordId(record.id); }}>{formatDateShort(record.date)}</button>
                   </p>
 
                   <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium ${isSunday ? "bg-[#F5EBD5] text-[#805B20]" : "bg-[#E8E5F2] text-[#6F6295]"}`}>
