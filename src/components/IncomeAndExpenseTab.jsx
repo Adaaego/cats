@@ -264,16 +264,17 @@ const IncomeAndExpenseTab = () => {
       .filter((record) => parseDate(record.date))
       .flatMap((record) => {
         const isSunday = record.type === "sunday-service" || record.serviceType === "sunday";
-        const items = [
+        // Use the recorded collection name, not the current configuration label.
+        const items = record.collections ? record.collections.map(c => [c.collectionFieldId, c.collectionName, c.amount, c.accountName]) : [
           ["offering", isSunday ? "Sunday Service Offering" : "Other Services & Events", record.offering],
           ["children", "Children's Offering", record.childrenOffering],
           ["contributions", "Contributions", record.contributions],
           ["tithe", "Tithes", record.tithe],
         ];
-        return items.filter(([, , amount]) => Number(amount || 0) !== 0).map(([key, label, amount]) => ({
+        return items.filter(([, , amount]) => Number(amount || 0) !== 0).map(([key, label, amount, account]) => ({
           id: `service-${record.id}-${key}`,
           type: "income", source: "service", date: record.date,
-          amount: Number(amount), description: label, category: label,
+          amount: Number(amount), description: label, category: account || label,
           wallet: cleanMetadata(record.sourceWalletName), 
           approvedBy: cleanMetadata(record.recordedBy) || "Not recorded", timestamp: record.timestamp || null,
         }));

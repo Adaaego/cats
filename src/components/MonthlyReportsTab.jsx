@@ -117,6 +117,11 @@ const MonthlyReportsTab = () => {
       rows.push({ id: `${type}-${record.id}-${key}`, date, type, description, item, amount: value, wallet: clean(record.sourceWalletName) });
     };
     serviceRecords.forEach(r => {
+      // Group by the account snapshot while retaining individual descriptions.
+      if (r.collections) {
+        r.collections.forEach(c => { if (c.amount) add(r, "income", c.collectionName, c.accountName, c.amount, c.collectionFieldId); });
+        return;
+      }
       const sunday = r.serviceType === "sunday";
       [["offering",sunday ? "Sunday Service Offering" : "Other Services & Events"], ["childrenOffering","Children's Offering"], ["contributions","Contributions"], ["tithe","Tithes"]].forEach(([key,label]) => {
         if (Number(r[key] || 0) !== 0) add(r,"income",label,label,r[key],key);

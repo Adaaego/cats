@@ -7,18 +7,12 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, CheckCircle, ChevronDown, CalendarDays, Wallet, Users } from "lucide-react";
 import {
   onSnapshot,
-  runTransaction,
-  serverTimestamp,
 } from "firebase/firestore";
-import { db } from "../../firebase/firebase";
+import { useCollectionEntry } from "../../Lib/useCollectionEntry";
 import { sessionKey } from "../../Lib/attendanceService";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { validServiceDate } from "../../Lib/serviceDates";
 import FormField from "./FormField";
-
-const createMonthKey = (dateString) => {
-  return dateString.slice(0, 7);
-};
 
 const normalizeWallet = (id, data) => ({
   id,
@@ -29,13 +23,13 @@ const normalizeWallet = (id, data) => ({
 
 export default function MidweekForm({ onBack }) {
   const workspace = useOrganization();
-  const { authUser, userProfile, role } = useAuth();
-  const officer = role === "data_entry";
+  const { authUser, userProfile } = useAuth();
   const recorderName = userProfile?.displayName || authUser?.displayName || authUser?.email || "";
   // The dashboard remounts forms when the authorized workspace changes.
   // Use that workspace for every reference, including related transaction records.
   const scope = createWorkspaceScope(workspace);
 
+  const collections = useCollectionEntry(workspace, "midweekOfferingForm");
   const [walletList, setWalletList] = useState([]);
   const [loadingWallets, setLoadingWallets] = useState(true);
 
@@ -59,7 +53,7 @@ export default function MidweekForm({ onBack }) {
   const serviceDay = formData.date
     ? new Date(`${formData.date}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" })
     : "";
-  const offeringAmount = parseFloat(formData.offering) || 0;
+  const offeringAmount = collections.total;
 
   useEffect(() => {
     const unsubscribe = onSnapshot(
@@ -139,102 +133,17 @@ export default function MidweekForm({ onBack }) {
       if (!attendanceReady) throw new Error("Wait for attendance to load.");
       const manual = formData.numberAdults !== "" || formData.numberChildren !== "";
       if (!linked && manual && ![numberAdults, numberChildren].every(n => Number.isInteger(n) && n >= 0 && n <= 100000)) throw new Error("Enter valid attendance counts.");
-      const offeringAmount = parseFloat(formData.offering) || 0;
-
-      if (!serviceDay || serviceDay === "Invalid Date") {
-        throw new Error("Please select a valid service or event date");
-      }
-
-      if (!selectedWallet) {
-        throw new Error("Selected wallet does not exist");
-      }
-
-      const serviceRecordRef = scope.newDoc("service-records");
-      const ledgerRef = scope.newDoc("unified_ledger");
-      const walletRef = scope.doc("wallets", formData.sourceWalletId);
-      const monthKey = createMonthKey(formData.date);
-
-      // Officers submit through the server; direct wallet writes remain admin-only.
-      if (officer) {
-        await httpsCallable(functions, "submitOfficerEntry")({
-          organizationId: workspace.organizationId, date: formData.date,
-          walletId: formData.sourceWalletId, kind: formData.serviceType, actor: formData.recordedBy, serviceNumber: formData.serviceNumber, linked: Boolean(linked), manual, numberAdults, numberChildren, offering: offeringAmount, eventName: formData.eventName,
-        });
-      } else await runTransaction(db, async (transaction) => {
-        const walletSnap = await transaction.get(walletRef);
-        const attendanceRef = scope.doc("attendanceRecords", attendanceId);
-        const attendanceSnap = await transaction.get(attendanceRef);
-        const session = attendanceSnap.exists() ? attendanceSnap.data() : null;
-        // Recheck inside the financial transaction to prevent concurrent manual entry.
-        if (Boolean(session) !== Boolean(linked)) throw new Error("Attendance changed. Review the figures and submit again.");
-        const adults = session ? session.presentMemberIds.length + session.adultVisitorCount : numberAdults;
-        const children = session ? session.childrenCount : numberChildren;
-        if (!session && manual) {
-          transaction.set(attendanceRef, { schema: 2, date: formData.date, type: formData.serviceType, number: formData.serviceNumber, status: "closed", manualHeadcount: true, presentMemberIds: [], rosterIds: [], adultVisitorCount: adults, childrenCount: children, recordedByUid: authUser.uid, closedByUid: authUser.uid, closedAt: serverTimestamp(), updatedAt: serverTimestamp() });
-        }
-
-        if (!walletSnap.exists()) {
-          throw new Error("Selected wallet does not exist");
-        }
-
-        const walletData = walletSnap.data();
-        const currentBalance =
-          Number(
-            walletData?.currentBalance ??
-              walletData?.value ??
-              walletData?.balance ??
-              0
-          ) || 0;
-
-        const newBalance = currentBalance + offeringAmount;
-
-        const serviceData = {
-          date: formData.date,
-          serviceDay: serviceDay,
-          offering: offeringAmount,
-          numberChildren: session || manual ? children : null,
-          numberAdults: session || manual ? adults : null,
-          totalAttendance: session || manual ? adults + children : null,
-          attendanceSessionId: attendanceId,
-          serviceNumber: formData.serviceNumber,
-          // Keep legacy identifiers for existing reports and budget mappings.
-          serviceType: formData.serviceType,
-          eventName: formData.serviceType === "special" ? formData.eventName.trim() : "",
-          type: formData.serviceType === "special" ? "special-service" : "mid-week-service",
-          sourceWalletId: selectedWallet.id,
-          sourceWalletName: selectedWallet.name,
-          recordedBy: formData.recordedBy.trim(),
-          submittedByUid: authUser.uid,
-          timestamp: serverTimestamp(),
-        };
-
-        const ledgerData = {
-          budgetCode: "mid-week-service",
-          amount: offeringAmount,
-          entryType: "income",
-          date: formData.date,
-          monthKey,
-          walletId: selectedWallet.id,
-          walletName: selectedWallet.name,
-            recordedBy: formData.recordedBy.trim(),
-          submittedByUid: authUser.uid,
-          sourceCollection: "service-records",
-          sourceRecordId: serviceRecordRef.id,
-          serviceType: formData.serviceType,
-          eventName: formData.serviceType === "special" ? formData.eventName.trim() : "",
-          serviceDay: serviceDay,
-          timestamp: serverTimestamp(),
-        };
-
-        transaction.set(serviceRecordRef, serviceData);
-        transaction.set(ledgerRef, ledgerData);
-        transaction.update(walletRef, {
-          previousBalance: currentBalance,
-          currentBalance: newBalance,
-          value: newBalance,
-          lastUpdated: serverTimestamp(),
-        });
+      if (!selectedWallet) throw new Error("Select a destination wallet.");
+      // Both roles use the same server transaction so account mappings cannot
+      // diverge between administrator and officer submissions.
+      await httpsCallable(functions, "submitOfficerEntry")({
+        organizationId: workspace.organizationId, date: formData.date,
+        walletId: formData.sourceWalletId, kind: formData.serviceType,
+        actor: formData.recordedBy, serviceNumber: formData.serviceNumber,
+        linked: Boolean(linked), manual, numberAdults, numberChildren,
+        eventName: formData.eventName || "", ...collections.payload(),
       });
+      collections.reset();
 
       setSuccessMsg("Service / event recorded successfully!");
       setFormData({
@@ -304,16 +213,14 @@ export default function MidweekForm({ onBack }) {
             <h3 className="section-heading flex items-center gap-3 mb-4"><span className="icon-container bg-success-soft text-success"><Wallet size={20} /></span>
               Financial information
             </h3>
+            {collections.error && <p role="alert" className="text-sm text-destructive">{collections.error}</p>}
+            {!collections.ready && !collections.error && <p className="text-sm text-muted-foreground">Loading collection fields...</p>}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField
-                label="Offering (GHS)"
-                type="number"
-                name="offering"
-                value={formData.offering}
-                onChange={handleInputChange}
-                placeholder="0.00"
-                step="0.01"
-              />
+              {collections.fields.map(field => <FormField key={field.id} label={`${field.name} (GHS)`}
+                type="number" name={field.id} value={collections.values[field.id] ?? ""}
+                onChange={e => collections.change(field.id, e.target.value)} placeholder="0.00" step="0.01" min="0" />)}
+            </div>
+            <div className="space-y-4 mt-4">
               <div className="space-y-1.5">
                 <label htmlFor="event-wallet" className="text-sm font-medium text-foreground">Destination Wallet</label>
                 <div className="relative">
@@ -322,7 +229,7 @@ export default function MidweekForm({ onBack }) {
                     name="sourceWalletId"
                     value={formData.sourceWalletId}
                     onChange={handleInputChange}
-                    disabled={isLoading || !!successMsg || loadingWallets || walletList.length === 0}
+                    disabled={isLoading || !!successMsg || !collections.ready || loadingWallets || walletList.length === 0}
                     className="w-full h-11 px-4 pr-10 border border-input rounded-lg bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary appearance-none text-sm transition-colors disabled:opacity-50"
                     required
                   >
@@ -348,7 +255,7 @@ export default function MidweekForm({ onBack }) {
 
               </div>
               <div className="balance-card mt-4 p-5 sm:p-6" aria-live="polite">
-                <div className="flex items-center justify-between gap-3"><p className="text-xs font-semibold uppercase tracking-wider text-white/80">Total offering</p><Wallet size={20} /></div>
+                <div className="flex items-center justify-between gap-3"><p className="text-xs font-semibold uppercase tracking-wider text-white/80">Total money recorded</p><Wallet size={20} /></div>
                 <p className="financial-value text-2xl sm:text-3xl mt-2 break-words">GHS {offeringAmount.toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
                 <p className="text-sm text-white/80 mt-2">{selectedWallet ? `Funds will be added to ${selectedWallet.name} when saved.` : "Select a destination wallet to allocate these funds."}</p>
               </div>
@@ -402,7 +309,7 @@ export default function MidweekForm({ onBack }) {
             </button>
             <button
               type="submit"
-              disabled={isLoading || !!successMsg || loadingWallets || walletList.length === 0}
+              disabled={isLoading || !!successMsg || !collections.ready || loadingWallets || walletList.length === 0}
               className="flex-[2] px-4 py-3 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
             >
               {isLoading ? "Saving..." : "Save Entry"}

@@ -89,10 +89,7 @@ export function exportRecordsToCSV(
     record.numberChildren ?? "",
     record.numberAdults ?? "",
     record.totalAttendance ?? "",
-    (record.offering || 0) +
-      (record.childrenOffering || 0) +
-      (record.contributions || 0) +
-      (record.tithe || 0),
+    record.totalAmount ?? ((record.offering || 0) + (record.childrenOffering || 0) + (record.contributions || 0) + (record.tithe || 0)),
   ]);
 
   const csvContent = [headers, ...rows]

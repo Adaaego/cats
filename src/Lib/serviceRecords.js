@@ -34,6 +34,9 @@ import {
           : data.type === "mid-week-service"
           ? "midweek"
           : ""),
+      // Historical records have no collection snapshot; retain their legacy fields.
+      collections: Array.isArray(data.collections) ? data.collections : null,
+      totalAmount: data.totalAmount == null ? [data.offering, data.childrenOffering, data.contributions, data.tithe].reduce((sum, value) => sum + Number(value || 0), 0) : Number(data.totalAmount),
       offering: Number(data.offering || 0),
       childrenOffering: Number(data.childrenOffering || 0),
       contributions: Number(data.contributions || 0),

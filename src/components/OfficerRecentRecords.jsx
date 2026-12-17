@@ -11,7 +11,7 @@ const money = new Intl.NumberFormat("en-GH", { style: "currency", currency: "GHS
 function normalizeRecord(collection, snapshot) {
   const data = snapshot.data();
   const kind = collection === "incomes" ? "income" : collection === "expenses" ? "expense" : data.serviceType || ({ "sunday-service": "sunday", "mid-week-service": "midweek", "special-service": "special" }[data.type]);
-  const amount = kind === "sunday" ? data.totalAmount ?? [data.offering, data.childrenOffering, data.contributions, data.tithe].reduce((sum, value) => sum + Number(value || 0), 0) : collection === "service-records" ? data.offering : data.amount;
+  const amount = kind === "sunday" ? data.totalAmount ?? [data.offering, data.childrenOffering, data.contributions, data.tithe].reduce((sum, value) => sum + Number(value || 0), 0) : collection === "service-records" ? (data.totalAmount ?? data.offering) : data.amount;
   return { ...data, key: `${collection}/${snapshot.id}`, kind, amount, submittedAt: data.timestamp?.toMillis?.() ?? data.createdAt?.toMillis?.() ?? 0 };
 }
 

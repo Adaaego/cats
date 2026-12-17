@@ -32,7 +32,7 @@ const count = (v) => {
 };
 const stamp = () => FieldValue.serverTimestamp();
 const denied = () => {
-  throw new HttpsError("permission-denied", "Officer access required.");
+  throw new HttpsError("permission-denied", "Authorized contributor access required.");
 };
 
 exports.submitOfficerEntry = onCall(async (request) => {
@@ -62,7 +62,7 @@ exports.submitOfficerEntry = onCall(async (request) => {
   return db.runTransaction(async (tx) => {
     const profile = (await tx.get(db.collection("users").doc(uid))).data();
     if (!profile || profile.access !== true || profile.status !== "active" ||
-        profile.role !== "data_entry" || profile.accessLevel !== "contributor" ||
+        (!["data_entry", "admin"].includes(profile.role) || (regular && profile.role !== "data_entry")) || profile.accessLevel !== "contributor" ||
         profile.accessScope !== "own" || profile.organizationId !== p.organizationId) denied();
     const org = db.collection("organizations").doc(id(profile.organizationId));
     const [membership, tenant, organization, wallet] = await Promise.all([
@@ -131,12 +131,6 @@ exports.submitOfficerEntry = onCall(async (request) => {
         adults = count(p.numberAdults);
         children = count(p.numberChildren);
       }
-      const fields = kind === "sunday" ? [
-        ["offering", "sunday-service", "Offering"],
-        ["childrenOffering", "children-service", "Children Offering"],
-        ["contributions", "special-offering", "Contributions"],
-        ["tithe", "tithes", "Tithe"],
-      ] : [["offering", "mid-week-service", "Offering"]];
       const eventName = kind === "special" ? text(p.eventName) : "";
       const serviceDay = day.toLocaleDateString("en-GB", {weekday: "long", timeZone: "UTC"});
       data = {...common, recordedBy: actor, serviceType: kind, serviceNumber: number,
@@ -145,19 +139,51 @@ exports.submitOfficerEntry = onCall(async (request) => {
         type: kind === "sunday" ? "sunday-service" : kind === "special" ?
           "special-service" : "mid-week-service"};
       if (kind !== "sunday") Object.assign(data, {eventName, serviceDay});
+      // Read the saved revision and account metadata inside the transaction.
+      // A stale form must fail rather than silently post to a different account.
+      const formId = kind === "sunday" ? "sundayOfferingForm" : "midweekOfferingForm";
+      const config = (await tx.get(org.collection("configurations").doc(formId))).data();
+      const defaults = kind === "sunday" ? [
+        ["sunday-offering", "Offering", "sunday-service", "offering"],
+        ["sunday-children", "Children's Offering", "children-service", "children_offering"],
+        ["sunday-contributions", "Contributions", "special-offering", null],
+        ["sunday-tithe", "Tithe", "tithes", "tithe"],
+      ] : [["midweek-offering", "Offering", "mid-week-service", "offering"]];
+      const revision = config?.revision ?? 0;
+      if (config && (!Array.isArray(config.fields) || config.schemaVersion !== 1)) fail("Invalid collection configuration.");
+      const fields = config ? config.fields.filter((f) => f.isActive) : defaults.map(([fieldId, name, code, semanticKey]) => ({id: fieldId, name, accountItemId: `income-${code}`, semanticKey}));
+      if (p.configurationRevision !== revision || !Array.isArray(p.collections) || p.collections.length !== fields.length || !fields.length || fields.length > 40 || fields.filter((f) => f.semanticKey === "offering").length !== 1 || new Set(fields.map((f) => f.id)).size !== fields.length) fail("Collection configuration changed. Reopen the form and retry.");
+      const values = new Map(p.collections.map((f) => [id(f.fieldId), cents(f.amount)]));
+      if (values.size !== fields.length || fields.some((f) => !values.has(f.id))) fail("Invalid collection fields.");
       total = 0;
-      for (const [field, budgetCode, lineItem] of fields) {
-        const amount = cents(p[field]);
+      data.collections = [];
+      data.configurationRevision = revision;
+      data.collectionFormId = formId;
+      Object.assign(data, {offering: 0, childrenOffering: 0, contributions: 0, tithe: 0});
+      for (const field of fields) {
+        const amount = values.get(field.id);
+        const accountItemId = id(field.accountItemId);
+        const item = (await tx.get(org.collection("account_items").doc(accountItemId))).data();
+        const legacy = defaults.find(([fieldId, , code]) => fieldId === field.id && accountItemId === `income-${code}`);
+        let account;
+        if (item) {
+          const category = (await tx.get(org.collection("account_categories").doc(id(item.categoryId)))).data();
+          if (!item.isActive || item.type !== "income" || !category?.isActive || category.type !== "income") fail(`Income account unavailable for ${field.name}.`);
+          account = {accountItemId, categoryId: item.categoryId, accountName: text(item.name), itemCategory: text(category.name), budgetCode: text(item.code)};
+        } else if (legacy && (!config || (kind !== "sunday" && legacy[2] === "mid-week-service"))) {
+          // Unconfigured parishes retain their original budget codes, including
+          // the historical midweek code which was not seeded in the COA.
+          account = {accountItemId, categoryId: null, accountName: legacy[1], itemCategory: "Service income", budgetCode: legacy[2]};
+        } else fail(`Link ${field.name} to an active income account.`);
+        const collection = {...account, collectionFieldId: field.id, collectionName: text(field.name), semanticKey: field.semanticKey ?? null, amount: amount / 100};
+        data.collections.push(collection);
         total += amount;
-        data[field] = amount / 100;
-        if (amount || kind !== "sunday") {
-lines.push({budgetCode, amount: amount / 100,
-          recordedBy: actor, serviceType: kind, ...(kind === "sunday" ?
-            {lineItem} : {eventName, serviceDay})});
-}
+        const legacyKey = field.semanticKey === "offering" ? "offering" : field.semanticKey === "children_offering" ? "childrenOffering" : field.semanticKey === "tithe" ? "tithe" : field.id === "sunday-contributions" ? "contributions" : null;
+        if (legacyKey) data[legacyKey] += amount / 100;
+        if (amount) lines.push({...collection, configurationRevision: revision, collectionFormId: formId, description: collection.collectionName, lineItem: collection.collectionName, recordedBy: actor, serviceType: kind, eventName, serviceDay});
       }
       if (kind === "sunday" && !total) fail("Enter at least one income amount.");
-      if (kind === "sunday") data.totalAmount = total / 100;
+      data.totalAmount = total / 100;
       // Existing attendance is authoritative and must never be overwritten here.
       if (!session && adults !== null) {
 tx.set(ref, {schema: 2, date, type: kind,

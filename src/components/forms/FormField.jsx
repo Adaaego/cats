@@ -7,6 +7,8 @@ export default function FormField({
   placeholder,
   required = false,
   children,
+  step,
+  min,
 }) {
   return (
     <div className="min-w-0">
@@ -26,6 +28,8 @@ export default function FormField({
           onChange={onChange}
           placeholder={placeholder}
           required={required}
+          step={step}
+          min={min}
           className="block box-border w-full min-w-0 max-w-full px-4 py-2 border border-border rounded-md bg-input text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
         />
       )}

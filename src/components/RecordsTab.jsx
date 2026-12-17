@@ -162,10 +162,7 @@ export default function RecordsTab() {
    * mobile cards and summary figures use the same definition.
    */
   const calculateTotalMoneyReceived = (record) =>
-    (record.offering || 0) +
-    (record.childrenOffering || 0) +
-    (record.contributions || 0) +
-    (record.tithe || 0);
+    record.totalAmount ?? ((record.offering || 0) + (record.childrenOffering || 0) + (record.contributions || 0) + (record.tithe || 0));
 
   /*
    * Only show years that actually contain records, while also
@@ -354,11 +351,7 @@ export default function RecordsTab() {
     );
   }, [filteredRecords]);
 
-  const totalMoney =
-    totals.offering +
-    totals.childrenOffering +
-    totals.contributions +
-    totals.tithe;
+  const totalMoney = filteredRecords.reduce((sum, record) => sum + calculateTotalMoneyReceived(record), 0);
 
   const avgPerService =
     filteredRecords.length > 0

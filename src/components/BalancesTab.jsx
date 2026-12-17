@@ -126,6 +126,7 @@ const normalizeTransaction = (id, data) => {
       data?.createdAt ||
       null,
     description:
+      data?.collectionName ||
       data?.description ||
       data?.category ||
       data?.budgetCode ||

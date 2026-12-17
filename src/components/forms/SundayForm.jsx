@@ -7,20 +7,11 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, CheckCircle, ChevronDown, Sun, CalendarDays, Wallet, Users } from "lucide-react";
 import {
   onSnapshot,
-  runTransaction,
-  serverTimestamp,
 } from "firebase/firestore";
-import { db } from "../../firebase/firebase";
+import { useCollectionEntry } from "../../Lib/useCollectionEntry";
 import { sessionKey } from "../../Lib/attendanceService";
 import { recentSunday, validServiceDate } from "../../Lib/serviceDates";
 import FormField from "./FormField";
-
-const createMonthKey = (dateString) => {
-  const date = new Date(dateString);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  return `${year}-${month}`;
-};
 
 const normalizeWallet = (id, data) => ({
   id,
@@ -31,13 +22,13 @@ const normalizeWallet = (id, data) => ({
 
 export default function SundayForm({ onBack }) {
   const workspace = useOrganization();
-  const { authUser, userProfile, role } = useAuth();
-  const officer = role === "data_entry";
+  const { authUser, userProfile } = useAuth();
   const recorderName = userProfile?.displayName || authUser?.displayName || authUser?.email || "";
   // The dashboard remounts forms when the authorized workspace changes.
   // Use that workspace for every reference, including related transaction records.
   const scope = createWorkspaceScope(workspace);
 
+  const collections = useCollectionEntry(workspace, "sundayOfferingForm");
   const [walletList, setWalletList] = useState([]);
   const [loadingWallets, setLoadingWallets] = useState(true);
 
@@ -109,19 +100,7 @@ export default function SundayForm({ onBack }) {
   const totalAttendance = numberAdults + numberChildren;
 
 
-  const totalAmount = useMemo(() => {
-    return (
-      (parseFloat(formData.offering) || 0) +
-      (parseFloat(formData.childrenOffering) || 0) +
-      (parseFloat(formData.contributions) || 0) +
-      (parseFloat(formData.tithe) || 0)
-    );
-  }, [
-    formData.offering,
-    formData.childrenOffering,
-    formData.contributions,
-    formData.tithe,
-  ]);
+  const totalAmount = collections.total;
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -149,167 +128,17 @@ export default function SundayForm({ onBack }) {
       if (!attendanceReady) throw new Error("Wait for attendance to load.");
       const manual = formData.numberAdults !== "" || formData.numberChildren !== "";
       if (!linked && manual && ![numberAdults, numberChildren].every(n => Number.isInteger(n) && n >= 0 && n <= 100000)) throw new Error("Enter valid attendance counts.");
-      const offeringAmount = parseFloat(formData.offering) || 0;
-      const childrenOfferingAmount = parseFloat(formData.childrenOffering) || 0;
-      const contributionsAmount = parseFloat(formData.contributions) || 0;
-      const titheAmount = parseFloat(formData.tithe) || 0;
-
-      if (!selectedWallet) {
-        throw new Error("Selected wallet does not exist");
-      }
-
-      if (totalAmount <= 0) {
-        throw new Error("Please enter at least one income amount");
-      }
-
-      const serviceRecordRef = scope.newDoc("service-records");
-      const walletRef = scope.doc("wallets", formData.sourceWalletId);
-      const monthKey = createMonthKey(formData.date);
-
-      // Officers submit through the server; direct wallet writes remain admin-only.
-      if (officer) {
-        await httpsCallable(functions, "submitOfficerEntry")({
-          organizationId: workspace.organizationId, date: formData.date,
-          walletId: formData.sourceWalletId, kind: "sunday", actor: formData.recordedBy, serviceNumber: formData.serviceNumber, linked: Boolean(linked), manual, numberAdults, numberChildren, offering: offeringAmount, childrenOffering: childrenOfferingAmount, contributions: contributionsAmount, tithe: titheAmount,
-        });
-      } else await runTransaction(db, async (transaction) => {
-        const walletSnap = await transaction.get(walletRef);
-        const attendanceRef = scope.doc("attendanceRecords", attendanceId);
-        const attendanceSnap = await transaction.get(attendanceRef);
-        const session = attendanceSnap.exists() ? attendanceSnap.data() : null;
-        // Recheck inside the financial transaction to prevent concurrent manual entry.
-        if (Boolean(session) !== Boolean(linked)) throw new Error("Attendance changed. Review the figures and submit again.");
-        const adults = session ? session.presentMemberIds.length + session.adultVisitorCount : numberAdults;
-        const children = session ? session.childrenCount : numberChildren;
-        if (!session && manual) {
-          transaction.set(attendanceRef, { schema: 2, date: formData.date, type: "sunday", number: formData.serviceNumber, status: "closed", manualHeadcount: true, presentMemberIds: [], rosterIds: [], adultVisitorCount: adults, childrenCount: children, recordedByUid: authUser.uid, closedByUid: authUser.uid, closedAt: serverTimestamp(), updatedAt: serverTimestamp() });
-        }
-
-        if (!walletSnap.exists()) {
-          throw new Error("Selected wallet does not exist");
-        }
-
-        const walletData = walletSnap.data();
-        const currentBalance =
-          Number(
-            walletData?.currentBalance ??
-              walletData?.value ??
-              walletData?.balance ??
-              0
-          ) || 0;
-
-        const newBalance = currentBalance + totalAmount;
-
-        const serviceData = {
-          date: formData.date,
-          offering: offeringAmount,
-          childrenOffering: childrenOfferingAmount,
-          contributions: contributionsAmount,
-          tithe: titheAmount,
-          numberChildren: session || manual ? children : null,
-          numberAdults: session || manual ? adults : null,
-          totalAttendance: session || manual ? adults + children : null,
-          attendanceSessionId: attendanceId,
-          serviceNumber: formData.serviceNumber,
-          serviceType: "sunday",
-          type: "sunday-service",
-          sourceWalletId: selectedWallet.id,
-          sourceWalletName: selectedWallet.name,
-          recordedBy: formData.recordedBy.trim(),
-          submittedByUid: authUser.uid,
-          totalAmount,
-          timestamp: serverTimestamp(),
-        };
-
-        transaction.set(serviceRecordRef, serviceData);
-
-        if (offeringAmount > 0) {
-          const ledgerRef = scope.newDoc("unified_ledger");
-          transaction.set(ledgerRef, {
-            budgetCode: "sunday-service",
-            amount: offeringAmount,
-            entryType: "income",
-            date: formData.date,
-            monthKey,
-            walletId: selectedWallet.id,
-            walletName: selectedWallet.name,
-            recordedBy: formData.recordedBy.trim(),
-          submittedByUid: authUser.uid,
-            sourceCollection: "service-records",
-            sourceRecordId: serviceRecordRef.id,
-            serviceType: "sunday",
-            lineItem: "Offering",
-            timestamp: serverTimestamp(),
-          });
-        }
-
-        if (childrenOfferingAmount > 0) {
-          const ledgerRef = scope.newDoc("unified_ledger");
-          transaction.set(ledgerRef, {
-            budgetCode: "children-service",
-            amount: childrenOfferingAmount,
-            entryType: "income",
-            date: formData.date,
-            monthKey,
-            walletId: selectedWallet.id,
-            walletName: selectedWallet.name,
-            recordedBy: formData.recordedBy.trim(),
-          submittedByUid: authUser.uid,
-            sourceCollection: "service-records",
-            sourceRecordId: serviceRecordRef.id,
-            serviceType: "sunday",
-            lineItem: "Children Offering",
-            timestamp: serverTimestamp(),
-          });
-        }
-
-        if (contributionsAmount > 0) {
-          const ledgerRef = scope.newDoc("unified_ledger");
-          transaction.set(ledgerRef, {
-            budgetCode: "special-offering",
-            amount: contributionsAmount,
-            entryType: "income",
-            date: formData.date,
-            monthKey,
-            walletId: selectedWallet.id,
-            walletName: selectedWallet.name,
-            recordedBy: formData.recordedBy.trim(),
-          submittedByUid: authUser.uid,
-            sourceCollection: "service-records",
-            sourceRecordId: serviceRecordRef.id,
-            serviceType: "sunday",
-            lineItem: "Contributions",
-            timestamp: serverTimestamp(),
-          });
-        }
-
-        if (titheAmount > 0) {
-          const ledgerRef = scope.newDoc("unified_ledger");
-          transaction.set(ledgerRef, {
-            budgetCode: "tithes",
-            amount: titheAmount,
-            entryType: "income",
-            date: formData.date,
-            monthKey,
-            walletId: selectedWallet.id,
-            walletName: selectedWallet.name,
-            recordedBy: formData.recordedBy.trim(),
-          submittedByUid: authUser.uid,
-            sourceCollection: "service-records",
-            sourceRecordId: serviceRecordRef.id,
-            serviceType: "sunday",
-            lineItem: "Tithe",
-            timestamp: serverTimestamp(),
-          });
-        }
-
-        transaction.update(walletRef, {
-          previousBalance: currentBalance,
-          currentBalance: newBalance,
-          value: newBalance,
-          lastUpdated: serverTimestamp(),
-        });
+      if (!selectedWallet) throw new Error("Select a destination wallet.");
+      // Both roles use the same server transaction so account mappings cannot
+      // diverge between administrator and officer submissions.
+      await httpsCallable(functions, "submitOfficerEntry")({
+        organizationId: workspace.organizationId, date: formData.date,
+        walletId: formData.sourceWalletId, kind: "sunday",
+        actor: formData.recordedBy, serviceNumber: formData.serviceNumber,
+        linked: Boolean(linked), manual, numberAdults, numberChildren,
+        eventName: formData.eventName || "", ...collections.payload(),
       });
+      collections.reset();
 
       setSuccessMsg("Sunday entry recorded successfully!");
       setFormData({
@@ -370,41 +199,12 @@ export default function SundayForm({ onBack }) {
             <h3 className="section-heading flex items-center gap-3 mb-4"><span className="icon-container bg-success-soft text-success"><Wallet size={20} /></span>
               Financial information
             </h3>
+            {collections.error && <p role="alert" className="text-sm text-destructive">{collections.error}</p>}
+            {!collections.ready && !collections.error && <p className="text-sm text-muted-foreground">Loading collection fields...</p>}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField
-                label="Offering (GHS)"
-                type="number"
-                name="offering"
-                value={formData.offering}
-                onChange={handleInputChange}
-                placeholder="0.00"
-              />
-              <FormField
-                label="Children's Offering (GHS)"
-                type="number"
-                name="childrenOffering"
-                value={formData.childrenOffering}
-                onChange={handleInputChange}
-                placeholder="0.00"
-              />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
-              <FormField
-                label="Contributions (GHS)"
-                type="number"
-                name="contributions"
-                value={formData.contributions}
-                onChange={handleInputChange}
-                placeholder="0.00"
-              />
-              <FormField
-                label="Tithe (GHS)"
-                type="number"
-                name="tithe"
-                value={formData.tithe}
-                onChange={handleInputChange}
-                placeholder="0.00"
-              />
+              {collections.fields.map(field => <FormField key={field.id} label={`${field.name} (GHS)`}
+                type="number" name={field.id} value={collections.values[field.id] ?? ""}
+                onChange={e => collections.change(field.id, e.target.value)} placeholder="0.00" step="0.01" min="0" />)}
             </div>
             <div className="space-y-4 mt-4">
               <div className="space-y-1.5">
@@ -415,7 +215,7 @@ export default function SundayForm({ onBack }) {
                     name="sourceWalletId"
                     value={formData.sourceWalletId}
                     onChange={handleInputChange}
-                    disabled={isLoading || loadingWallets || walletList.length === 0}
+                    disabled={isLoading || !collections.ready || loadingWallets || walletList.length === 0}
                     className="w-full h-11 px-4 pr-10 border border-input rounded-lg bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary appearance-none text-sm transition-colors disabled:opacity-50"
                     required
                   >
@@ -495,7 +295,7 @@ export default function SundayForm({ onBack }) {
             </button>
             <button
               type="submit"
-              disabled={isLoading || loadingWallets || walletList.length === 0}
+              disabled={isLoading || !collections.ready || loadingWallets || walletList.length === 0}
               className="flex-[2] px-4 py-3 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
             >
               {isLoading ? "Saving..." : "Save Entry"}
