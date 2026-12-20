@@ -1,10 +1,10 @@
 // Aggregate existing service records for reporting only. This module never
 // creates transactions, posts income, or changes a service or its attendance.
 const GROUPS = [
-  { id: "sunday", label: "Sunday services" },
-  { id: "midweek", label: "Midweek services" },
-  { id: "special", label: "Special services / events" },
-  { id: "other", label: "Other recorded services" },
+  { id: "sunday", label: "Sunday services", singular: "Sunday service" },
+  { id: "midweek", label: "Midweek services", singular: "Midweek service" },
+  { id: "special", label: "Special services / events", singular: "Special service / event" },
+  { id: "other", label: "Other recorded services", singular: "Other recorded service" },
 ];
 
 const LEGACY_COLLECTIONS = [
@@ -210,6 +210,9 @@ function summarize(records, week) {
   }
 
   for (const group of groups) {
+    // Describe the number actually recorded in this reporting period. Do not
+    // assume that a parish permanently has only one service from one week's data.
+    if (group.services.length === 1) group.label = group.singular;
     group.services.sort((a, b) => a.date.localeCompare(b.date) ||
       String(a.number).localeCompare(String(b.number), undefined, { numeric: true }));
     group.rows = Array.from(group.rowMap.values());
@@ -264,7 +267,7 @@ export function buildWeeklyCollections(records, selectedDate, asOf = null) {
       groups: current.groups.filter(group => group.services.length || previous.groups.find(item => item.id === group.id).services.length).map(group => {
         const before = previous.groups.find(item => item.id === group.id);
         return {
-          id: group.id, label: group.label,
+          id: group.id, label: group.services.length ? group.label : before.label,
           current: group.services.length ? group.total : null,
           previous: before.services.length ? before.total : null,
           difference: group.services.length && before.services.length ? group.total - before.total : null,

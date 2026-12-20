@@ -13,7 +13,7 @@ const money = value => value == null ? "—" : `GH₵ ${formatCents(value)}`;
 const amount = value => value == null ? "—" : formatCents(value);
 const percentage = value => value == null || !Number.isFinite(value)
   ? "—"
-  : `${value.toLocaleString("en-GH", { maximumFractionDigits: 1 })}%`;
+  : `${value.toLocaleString("en-GH", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 const signed = value => value == null ? "—" : `${value > 0 ? "+" : value < 0 ? "−" : ""}${formatCents(Math.abs(value))}`;
 export const periodLabel = week => `${periodDate(week.start)} – ${periodDate(week.end)}`;
 
@@ -51,7 +51,14 @@ export const REPORT_CSS = `
 .weekly-sheet .row-meta { display:block; color:#52615f; font-size:10px; margin-top:2px; }
 .weekly-sheet .comparison-grid { margin:9px 0 12px; }
 .weekly-sheet .comparison-section { margin-top:18px; }
-.weekly-sheet .service-block { margin-top:14px; }
+.weekly-sheet .service-table-heading th { background:white; color:#263b3b; padding:12px 9px 7px; }
+.weekly-sheet .service-heading-content { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:3px 12px; }
+.weekly-sheet .service-heading-title { color:#17585b; font-size:12px; font-weight:bold; }
+.weekly-sheet .service-table-heading .service-date { color:#52615f; font-size:10px; font-weight:normal; }
+.weekly-sheet tbody.service-table-block + tbody.service-table-block .service-table-heading th { padding-top:18px; border-top:1px solid #dce5e3; }
+.weekly-sheet .service-collection-cell { padding-left:22px; }
+.weekly-sheet .service-subtotal { background:#f7faf9; font-weight:bold; }
+.weekly-sheet .label-review { margin-top:6px; }
 .weekly-sheet .table-wrap { width:100%; border:1px solid #dce5e3; border-radius:6px; }
 .weekly-sheet table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:11px; }
 .weekly-sheet th,.weekly-sheet td { text-align:left; vertical-align:top; padding:8px 9px; border-bottom:1px solid #dce5e3; }
@@ -62,7 +69,8 @@ export const REPORT_CSS = `
 .weekly-sheet .account-label { color:#52615f; }
 .weekly-sheet tfoot { font-weight:bold; display:table-row-group; }
 .weekly-sheet tfoot td,.weekly-sheet tfoot th { border-bottom:none; }
-.weekly-sheet .group-total { display:flex; align-items:center; justify-content:space-between; gap:8px; border:1px solid #dce5e3; border-radius:6px; padding:8px 10px; margin-top:10px; font-weight:bold; }
+.weekly-sheet .group-total,.weekly-sheet .weekly-grand-total { display:flex; align-items:center; justify-content:space-between; gap:8px; border:1px solid #dce5e3; border-radius:6px; padding:8px 10px; margin-top:10px; font-weight:bold; }
+.weekly-sheet .weekly-grand-total { background:#edf5f3; color:#17585b; margin-top:14px; padding:10px 12px; font-size:13px; }
 .weekly-sheet .report-footer { border-top:1px solid #dce5e3; padding-top:10px; margin-top:18px; color:#52615f; font-size:10px; }
 .weekly-sheet .report-footer p + p { margin-top:4px; }
 .weekly-sheet thead { display:table-header-group; }
@@ -71,10 +79,45 @@ export const REPORT_CSS = `
 @media screen { .weekly-sheet { padding:24px; } }
 @media print {
   .weekly-sheet { padding:0; max-width:none; }
-  .weekly-sheet .table-wrap { overflow:visible; border-radius:0; }
-  .weekly-sheet table { min-width:0 !important; }
-  .weekly-sheet .report-section { margin-top:16px; }
-  .weekly-sheet th,.weekly-sheet td { padding:6px 7px; }
+  /* Each service category now has one compact table. Keep its heading and
+     subtotal with it. A very large table may still split between complete
+     rows; repeated column headers then make the continuation readable. */
+  .weekly-sheet .table-wrap {
+    display:block; overflow:visible !important; border-radius:0;
+    break-inside:avoid-page; page-break-inside:avoid;
+  }
+  .weekly-sheet table { min-width:0 !important; break-inside:avoid-page; page-break-inside:avoid; }
+  .weekly-sheet .service-section,
+  .weekly-sheet tbody.service-table-block,
+  .weekly-sheet .summary-grid,
+  .weekly-sheet .group-grid,
+  .weekly-sheet .weekly-grand-total {
+    break-inside:avoid-page; page-break-inside:avoid;
+  }
+  /* The chart and comparison have independent blocks, preventing a large
+     analysis section from wasting the remaining space on the preceding page. */
+  .weekly-sheet .analysis-collections,
+  .weekly-sheet .comparison-section {
+    break-inside:auto; page-break-inside:auto;
+  }
+  .weekly-sheet .section-title,.weekly-sheet .sub-title,.weekly-sheet .sub-meta,
+  .weekly-sheet .analysis-heading,.weekly-sheet .service-table-heading {
+    break-after:avoid-page; page-break-after:avoid;
+  }
+  .weekly-sheet .weekly-grand-total { break-before:avoid-page; page-break-before:avoid; margin-top:9px; padding:8px 10px; }
+  .weekly-sheet .report-section { margin-top:12px; }
+  .weekly-sheet .section-title { margin-bottom:7px; }
+  .weekly-sheet .comparison-section { margin-top:12px; }
+  .weekly-sheet .report-header { padding-bottom:9px; margin-bottom:10px; }
+  .weekly-sheet .summary-grid { margin-top:8px; }
+  .weekly-sheet .summary-card { padding:8px 10px; }
+  .weekly-sheet th,.weekly-sheet td { padding:5px 7px; }
+  /* Leave a little space between services, rather than separating them into
+     individual tables that can push an entire category to the next page. */
+  .weekly-sheet .service-table-heading th { padding:8px 7px 6px; }
+  .weekly-sheet tbody.service-table-block + tbody.service-table-block .service-table-heading th { padding-top:13px; }
+  .weekly-sheet .service-collection-cell { padding-left:20px; }
+
 }
 `;
 
@@ -114,60 +157,121 @@ function dot(color) {
   });
 }
 
+function collectionColumns() {
+  return h("colgroup", null,
+    h("col", { style: { width: "38%" } }), h("col", { style: { width: "27%" } }),
+    h("col", { style: { width: "19%" } }), h("col", { style: { width: "16%" } }));
+}
+
+function collectionHeader() {
+  return h("thead", null, h("tr", { className: headerRow },
+    h("th", { scope: "col", className: th }, "Collection"),
+    h("th", { scope: "col", className: th }, "Income account"),
+    h("th", { scope: "col", className: numberHead }, "GHS"),
+    h("th", { scope: "col", className: numberHead }, "Share (%)")));
+}
+
+function collectionBodyRows(rows, difference, weeklyTotal, grouped = false) {
+  // Indent the collection under its service heading without shifting the
+  // account, amount or percentage columns shared by the category.
+  const nameCell = grouped
+    ? "service-collection-cell py-3 pr-3 pl-6 sm:pr-4 sm:pl-8"
+    : cell;
+  return [
+    ...rows.map(row => h("tr", { key: row.key, className: bodyRow },
+      el("td", nameCell + " font-medium", el("span", "row-name", row.displayName || row.name)),
+      el("td", cell + " account-label text-muted-foreground", row.account || "—"),
+      el("td", number, amount(row.cents)),
+      el("td", number + " font-medium", percentage(percentOf(row.cents, weeklyTotal))))),
+    ...(difference !== 0 ? [h("tr", { key: "unallocated-difference", className: bodyRow },
+      h("td", { colSpan: 2, className: nameCell }, "Unallocated difference"),
+      el("td", number, amount(difference)),
+      el("td", number, percentage(percentOf(difference, weeklyTotal))))] : []),
+  ];
+}
+
+function collectionSubtotal(label, total, weeklyTotal, className = footerRow) {
+  return h("tr", { className },
+    h("th", { colSpan: 2, scope: "row", className: cell + " text-left" }, label),
+    el("td", number, amount(total)),
+    el("td", number, percentage(total == null ? null : percentOf(total, weeklyTotal))));
+}
+
 function CollectionTable({ rows, total, difference, weeklyTotal, subtotal = "Subtotal" }) {
   return el("div", tableWrap,
     h("table", { className: tableClass + " min-w-[440px]" },
-      h("colgroup", null,
-        h("col", { style: { width: "38%" } }), h("col", { style: { width: "27%" } }),
-        h("col", { style: { width: "19%" } }), h("col", { style: { width: "16%" } })),
-      h("thead", null, h("tr", { className: headerRow },
-        h("th", { scope: "col", className: th }, "Collection"),
-        h("th", { scope: "col", className: th }, "Income account"),
-        h("th", { scope: "col", className: numberHead }, "GHS"),
-        h("th", { scope: "col", className: numberHead }, "Weekly %"))),
-      h("tbody", null,
-        ...rows.map(row => h("tr", { key: row.key, className: bodyRow },
-          el("td", cell + " font-medium",
-            el("span", "row-name", row.displayName || row.name),
-            row.recordedName && el("span", "row-meta mt-1 block text-xs font-normal text-muted-foreground",
-              `Recorded field: ${row.recordedName}`)),
-          el("td", cell + " account-label text-muted-foreground", row.account || "—"),
-          el("td", number, amount(row.cents)),
-          el("td", number + " font-medium", percentage(percentOf(row.cents, weeklyTotal))))),
-        difference !== 0 && h("tr", { className: bodyRow },
-          h("td", { colSpan: 2, className: cell }, "Unallocated difference"),
-          el("td", number, amount(difference)),
-          el("td", number, percentage(percentOf(difference, weeklyTotal))))),
-      h("tfoot", null, h("tr", { className: footerRow },
-        h("th", { colSpan: 2, scope: "row", className: cell + " text-left" }, subtotal),
-        el("td", number, amount(total)),
-        el("td", number, percentage(total == null ? null : percentOf(total, weeklyTotal)))))));
+      collectionColumns(), collectionHeader(),
+      h("tbody", null, ...collectionBodyRows(rows, difference, weeklyTotal)),
+      h("tfoot", null, collectionSubtotal(subtotal, total, weeklyTotal))));
 }
 
-function GroupReport({ group, weeklyTotal }) {
-  // A shared midweek form may have the same field on both days. Keep the
-  // separate service headings and original recorded field information.
-  const split = group.id === "midweek" || group.id === "special";
-  return section(group.label,
-    ...(split
-      ? group.services.map(service => h("div", {
-        className: "service-block space-y-2 pt-1", key: service.id || service.date + service.number,
+/**
+ * One table per midweek/event group, with the actual service identity on each
+ * row-group heading. This eliminates repeated table headers and duplicate
+ * subtotals for one-collection services. A service with multiple amounts still
+ * gets its own subtotal, and the final footer reconciles the whole category.
+ */
+function GroupedServiceTable({ group, weeklyTotal }) {
+  return el("div", tableWrap,
+    h("table", { className: tableClass + " min-w-[440px]" },
+      collectionColumns(), collectionHeader(),
+      ...group.services.map((service, index) => h("tbody", {
+        key: service.id || service.date + service.number + index,
+        className: "service-table-block",
       },
-          el("h4", "sub-title text-sm font-medium", service.title),
-          el("p", "sub-meta text-xs text-muted-foreground",
-            [periodDate(service.date), service.event].filter(Boolean).join(" · ")),
-          service.recordedEvent && !service.rows.some(row => row.recordedName === service.recordedEvent) &&
-            note(`Recorded event name: ${service.recordedEvent}`),
-          h(CollectionTable, { rows: service.rows, total: service.total, difference: service.difference, weeklyTotal })))
+        h("tr", { className: "service-table-heading border-b border-border" },
+          h("th", { colSpan: 4, scope: "rowgroup", className: `px-3 pb-2 text-left sm:px-4 ${index > 0 ? "border-t border-border pt-5" : "pt-3"}` },
+            el("div", "service-heading-content flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1",
+              el("span", "service-heading-title text-sm font-semibold text-primary", service.title),
+              el("span", "service-date text-xs font-normal text-muted-foreground",
+                [periodDate(service.date), service.event].filter(Boolean).join(" · "))))),
+        ...collectionBodyRows(service.rows, service.difference, weeklyTotal, true),
+        group.services.length > 1 &&
+          (service.rows.length !== 1 || service.difference !== 0) &&
+          collectionSubtotal("Service subtotal", service.total, weeklyTotal,
+            "service-subtotal border-b border-border bg-secondary/20 font-semibold"))),
+      h("tfoot", null, collectionSubtotal(group.label + " total", group.total, weeklyTotal))));
+}
+
+function GroupReport({ group, weeklyTotal, lastGroup }) {
+  const split = group.id === "midweek" || group.id === "special";
+  return el("section", "report-section service-section space-y-3",
+    el("h3", "section-title mb-4 text-sm font-semibold", group.label),
+    ...(split
+      ? [h(GroupedServiceTable, { key: "grouped", group, weeklyTotal })]
       : [
           el("p", "sub-meta text-xs text-muted-foreground", group.services.map(service =>
-            [periodDate(service.date), service.title, money(service.total)].join(" · ")).join(" / ")),
+            group.services.length === 1 ? periodDate(service.date) :
+              [periodDate(service.date), service.title, money(service.total)].join(" · ")).join(" / ")),
           h(CollectionTable, { key: "combined", rows: group.rows, total: group.total, difference: group.difference, weeklyTotal }),
         ]),
-    split && group.services.length > 1 && el("div",
-      "group-total flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-secondary/40 px-4 py-3 text-sm font-semibold",
-      h("span", null, `${group.label} total`),
-      el("span", "tabular-nums", money(group.total))));
+    // Keep the grand total with the final collection table so it cannot be
+    // left at the top of the analysis page on its own.
+    lastGroup && el("div", "weekly-grand-total flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-primary/5 px-4 py-3 text-sm font-semibold",
+      h("span", null, "Total for the week"), el("strong", "tabular-nums text-primary", money(weeklyTotal))));
+}
+
+/**
+ * Historical field and event names are immutable snapshots. The main table
+ * identifies the collection by the actual service date, and the review note
+ * retains the conflicting source label without implying it was corrected.
+ * No record, account association or posted ledger amount changes here.
+ */
+function CollectionLabelReview({ groups }) {
+  const conflicts = groups.flatMap(group => group.services.flatMap(service => [
+    ...service.rows.filter(row => row.recordedName).map(row => ({
+      key: row.key,
+      text: `${periodDate(service.date)} · ${service.title}: ${money(row.cents)} was recorded using the field “${row.recordedName}”.`,
+    })),
+    ...(service.recordedEvent && !service.rows.some(row => row.recordedName === service.recordedEvent)
+      ? [{ key: service.id + "-event", text: `${periodDate(service.date)} · ${service.title}: the saved event name was “${service.recordedEvent}”.` }]
+      : []),
+  ]));
+  if (!conflicts.length) return null;
+  return el("div", "label-review space-y-1",
+    el("p", "font-semibold", "Historical collection label review"),
+    ...conflicts.map(conflict => h("p", { key: conflict.key }, conflict.text)),
+    h("p", null, "The report uses the service date for display. Original collection labels, linked income accounts and amounts are unchanged."));
 }
 
 /**
@@ -206,6 +310,9 @@ function WeeklyAnalysis({ report, includeComparison }) {
   const ranked = report.rankedCollections.slice(0, 5);
   const change = report.comparison;
   return section("Weekly collection analysis",
+    el("div", "analysis-collections space-y-3",
+      ranked.length > 0 && el("p", "report-note text-sm text-muted-foreground",
+        `${ranked[0].name} was the largest recorded collection, contributing ${money(ranked[0].cents)}${percentOf(ranked[0].cents, report.total) == null ? "" : " (" + percentage(percentOf(ranked[0].cents, report.total)) + " of the weekly total)"}.`),
     ranked.length > 0
       ? h(CollectionBreakdown, { report, ranked })
       : note("No positive recorded collection amounts to rank."),
@@ -217,7 +324,7 @@ function WeeklyAnalysis({ report, includeComparison }) {
           h("thead", null, h("tr", { className: headerRow },
             h("th", { scope: "col", className: th }, "Collection"),
             h("th", { scope: "col", className: numberHead }, "GHS"),
-            h("th", { scope: "col", className: numberHead }, "Weekly %"))),
+            h("th", { scope: "col", className: numberHead }, "Share (%)"))),
           h("tbody", null, ...ranked.map((row, index) => h("tr", { key: index + row.key, className: bodyRow },
             el("td", cell + " font-medium",
               el("div", "collection-name flex items-center gap-2.5", dot(COLLECTION_COLORS[index]), h("span", null, row.name)),
@@ -226,7 +333,7 @@ function WeeklyAnalysis({ report, includeComparison }) {
             el("td", number, amount(row.cents)),
             el("td", number + " font-medium", percentage(percentOf(row.cents, report.total)))))))),
       report.rankedCollections.length > ranked.length &&
-        note(`Showing the ${ranked.length} largest of ${report.rankedCollections.length} positive collection lines.`)),
+        note(`Showing the ${ranked.length} largest collections.`))),
     includeComparison && el("div", "comparison-section space-y-3 pt-2",
       el("h4", "analysis-heading text-sm font-semibold", "Previous week comparison"),
       ...(change ? [
@@ -235,7 +342,9 @@ function WeeklyAnalysis({ report, includeComparison }) {
         el("dl", "summary-grid comparison-grid grid grid-cols-2 gap-3",
           summaryCard("Previous collections", money(change.total), null),
           summaryCard("Change in collections", signed(change.difference) + " GHS",
-            change.percent == null ? "Percentage unavailable" : (change.percent > 0 ? "+" : "") + percentage(change.percent))),
+            change.difference === 0 ? "No change" :
+              (change.difference > 0 ? "Increase" : "Decrease") +
+              (change.percent == null ? "" : " of " + percentage(Math.abs(change.percent))))),
         el("div", tableWrap,
           h("table", { className: tableClass + " min-w-[420px]" },
             h("colgroup", null,
@@ -249,7 +358,7 @@ function WeeklyAnalysis({ report, includeComparison }) {
               el("td", number, amount(group.previous)), el("td", number, amount(group.current)),
               el("td", number, signed(group.difference))))))),
         note("Amounts in GHS. A dash means no comparable service record, not zero collections."),
-      ] : [note("No comparable records for the previous reporting period.")])));
+      ] : [note("No comparable figures are available for the previous week.")])));
 
 }
 
@@ -285,22 +394,27 @@ export default function WeeklyReportDocument({ report, workspace, today, include
       report.partial && note(`Week in progress · Records through ${periodDate(report.through)}.`)),
     el("dl", "summary-grid grid grid-cols-2 gap-3 sm:gap-4",
       summaryCard("Total collections", money(report.total), null, { primary: true, large: true }),
-      summaryCard("Services recorded", report.serviceCount, null, { large: true })),
+      summaryCard("Number of services", report.serviceCount, null, { large: true })),
     report.invalidAmounts > 0 && el("p", "warning rounded-md border border-border p-3 text-sm text-destructive",
       "Some amounts are missing or invalid. Correct the affected records before exporting."),
     report.invalidDates > 0 && el("p", "warning rounded-md border border-border p-3 text-xs text-muted-foreground",
       `${report.invalidDates} register record(s) with a missing or invalid date could not be assigned to a week.`),
-    section("Service breakdown",
+    section("Collections by service",
       el("dl", "group-grid grid grid-cols-2 gap-3 sm:grid-cols-3",
         ...activeGroups.map(group => summaryCard(group.label, money(group.total),
           `${percentage(percentOf(group.total, report.total))} of total · ${group.services.length} service${group.services.length === 1 ? "" : "s"}`,
           { key: group.id })))),
+    // Present the actual collection register first; the analysis follows the
+    // reconciled total instead of interrupting the financial breakdown.
+    ...activeGroups.map((group, index) => h(GroupReport, {
+      key: group.id, group, weeklyTotal: report.total, lastGroup: index === activeGroups.length - 1,
+    })),
     h(WeeklyAnalysis, { report, includeComparison }),
-    ...activeGroups.map(group => h(GroupReport, { key: group.id, group, weeklyTotal: report.total })),
     includeAttendance && h(AttendanceSummary, { report }),
     el("footer", "report-footer space-y-1 border-t border-border pt-5 text-xs text-muted-foreground",
       report.mismatchedRecords > 0 && h("p", null,
         `${report.mismatchedRecords} record(s) have a difference between their saved total and named collections. Differences are displayed separately; saved totals are retained.`),
-      h("p", null, "Figures represent recorded service collections, not deposits or other income. Percentages are shares of the weekly total and may differ slightly due to rounding."),
+      h(CollectionLabelReview, { groups: activeGroups }),
+      h("p", null, "This report shows service collections, not bank deposits or other income. Share (%) is each amount's percentage of the entire week's collections. Percentages may vary slightly due to rounding."),
       h("p", null, `Generated on ${periodDate(today)}`)));
 }
