@@ -102,6 +102,45 @@ function groupId(record) {
     : record.type === "mid-week-service" ? "midweek" : "other";
 }
 
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+// The collection form may reuse a field such as "Wednesday Bible studies"
+// on Friday. A field name is not the service identity. Display the actual
+// weekday and retain the original field/event label for audit, without
+// assuming that Friday necessarily means prayer meeting in every parish.
+function wrongWeekday(value, weekday) {
+  const days = String(value || "").match(/\b(?:Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)\b/gi) || [];
+  return days.length > 0 && !days.some(day => day.toLowerCase() === weekday.toLowerCase());
+}
+
+function describeService(record, date, group, rows, amount, difference) {
+  const weekday = WEEKDAYS[calendarDate(date).getUTCDay()];
+  const event = record.eventName || "";
+  const eventConflict = group.id === "midweek" && wrongWeekday(event, weekday);
+  return {
+    id: record.id,
+    date,
+    weekday,
+    number: record.serviceNumber || "1",
+    title: group.id === "midweek" ? weekday + " midweek service"
+      : group.id === "sunday" ? "Sunday service"
+      : event || (group.id === "special" ? "Special service / event" : "Service"),
+    event: group.id === "midweek" && !eventConflict ? event : "",
+    recordedEvent: eventConflict ? event : "",
+    total: amount,
+    difference,
+    rows: rows.map((row, index) => {
+      const conflict = group.id === "midweek" && wrongWeekday(row.name, weekday);
+      return {
+        ...row,
+        key: JSON.stringify([record.id, row.fieldId, row.name, index]),
+        displayName: conflict ? weekday + " collection" : row.name,
+        recordedName: conflict ? row.name : "",
+      };
+    }),
+  };
+}
+
 function count(value) {
   return value != null && value !== "" && Number.isSafeInteger(Number(value)) && Number(value) >= 0
     ? Number(value) : null;
@@ -139,7 +178,8 @@ function summarize(records, week) {
       : toCents(recordedTotal);
     if (amount === null || validRows.length !== rows.length) invalidAmounts++;
 
-    group.services.push({ id: record.id, date, number: record.serviceNumber || "1", event: record.eventName || "" });
+    const difference = amount == null ? 0 : amount - sum;
+    group.services.push(describeService(record, date, group, validRows, amount, difference));
     for (const row of validRows) {
       // Keep distinct collection fields separate even when they link to the
       // same income account. Historical name/account changes remain visible.
@@ -152,7 +192,6 @@ function summarize(records, week) {
       group.total += amount;
       // An imported/older record may not have a complete breakdown. Keep its
       // recorded total and expose the difference rather than invent a category.
-      const difference = amount - sum;
       group.difference += difference;
       if (difference !== 0) mismatchedRecords++;
     }
@@ -175,32 +214,63 @@ function summarize(records, week) {
       String(a.number).localeCompare(String(b.number), undefined, { numeric: true }));
     group.rows = Array.from(group.rowMap.values());
     delete group.rowMap;
+    // Distinguish multiple services on the same date, but do not add a service
+    // number to an ordinary single-service Sunday or midweek meeting.
+    for (const service of group.services) {
+      const multiple = group.services.filter(item => item.date === service.date).length > 1;
+      if (multiple) service.title += ` · Service ${service.number}`;
+    }
   }
   const serviceCount = groups.reduce((sum, group) => sum + group.services.length, 0);
-  const rankedRows = groups.flatMap(group => group.rows.map(row => ({ ...row, group: group.label })))
-    .filter(row => row.cents > 0).sort((a, b) => b.cents - a.cents);
+  // Sunday retains the familiar combined collection table. Midweek/events
+  // are ranked by individual service so repeated form fields never merge
+  // Wednesday and Friday into one apparent collection.
+  const rankedRows = groups.flatMap(group =>
+    group.id === "midweek" || group.id === "special"
+      ? group.services.flatMap(service => service.rows.map(row => ({
+          ...row, name: row.displayName, group: service.title, date: service.date,
+        })))
+      : group.rows.map(row => ({ ...row, group: group.label }))
+  ).filter(row => row.cents > 0)
+    .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
+
 
   return {
     week, groups, total, serviceCount, attendance, invalidDates, invalidAmounts,
     mismatchedRecords, largestCollection: rankedRows[0] || null,
+    rankedCollections: rankedRows,
   };
 }
 
 /** Compare equivalent seven-day periods using the same source and rules.
  * A missing previous week is not treated as a week of zero collections.
  */
-export function buildWeeklyCollections(records, selectedDate) {
+export function buildWeeklyCollections(records, selectedDate, asOf = null) {
   const week = weekForDate(selectedDate);
   if (!week) return null;
-  const current = summarize(records, week);
-  const previous = summarize(records, weekForDate(shiftWeek(week.start, -1)));
+  const currentDate = calendarDate(asOf);
+  const partial = currentDate && asOf >= week.start && asOf < week.end;
+  // Compare Monday through the same weekday when the selected week is still
+  // in progress. Comparing a partial week with seven days would be misleading.
+  const current = summarize(records, partial ? { ...week, end: isoDate(currentDate) } : week);
+  const previousWeek = weekForDate(shiftWeek(week.start, -1));
+  const previous = summarize(records, partial ? { ...previousWeek, end: isoDate(addDays(currentDate, -7)) } : previousWeek);
   const comparison = current.serviceCount > 0 && previous.serviceCount > 0 && !previous.invalidAmounts && !current.invalidAmounts
     ? {
       week: previous.week,
       total: previous.total,
       difference: current.total - previous.total,
       percent: percentOf(current.total - previous.total, previous.total),
+      groups: current.groups.filter(group => group.services.length || previous.groups.find(item => item.id === group.id).services.length).map(group => {
+        const before = previous.groups.find(item => item.id === group.id);
+        return {
+          id: group.id, label: group.label,
+          current: group.services.length ? group.total : null,
+          previous: before.services.length ? before.total : null,
+          difference: group.services.length && before.services.length ? group.total - before.total : null,
+        };
+      }),
     }
     : null;
-  return { ...current, comparison };
+  return { ...current, week, through: current.week.end, partial: Boolean(partial), comparison };
 }
