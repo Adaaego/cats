@@ -1,4 +1,5 @@
 import ServiceRecordDetail from "./ServiceRecordDetail";
+import WeeklyCollectionsReport from "./WeeklyCollectionsReport";
 import { exportTitle, exportFilename, periodDate } from "../Lib/exportNaming";
 import { loadServiceHistory } from "../Lib/serviceHistoryService";
 import { resolveColumns, historyHeaders, displayCollection, collectionValue } from "../Lib/serviceHistoryColumns";
@@ -58,6 +59,8 @@ export default function RecordsTab() {
   const workspace = useOrganization();
   const reduceMotion = useReducedMotion();
   const [records, setRecords] = useState([]);
+  const [weeklyReportOpen, setWeeklyReportOpen] = useState(false);
+  const [recordsError, setRecordsError] = useState("");
   // Keep the register mounted logically so returning from a detail retains filters.
   const [selectedRecordId, setSelectedRecordId] = useState(null);
   const [history, setHistory] = useState(null);
@@ -131,6 +134,8 @@ export default function RecordsTab() {
       },
       (error) => {
         console.error("Error loading records:", error);
+        // Do not export potentially incomplete financial figures after a failed read.
+        setRecordsError("Unable to load service records or attendance. Refresh the page and try again.");
         setLoading(false);
       }
     );
@@ -563,6 +568,16 @@ export default function RecordsTab() {
 
   return (
     <div className="min-w-0 space-y-7">
+      {/* Use the full parish subscription, not filtered or paginated rows.
+          The weekly report has an independent calendar period and never writes data. */}
+      {weeklyReportOpen && (
+        <WeeklyCollectionsReport
+          records={records}
+          workspace={workspace}
+          loadError={recordsError}
+          onClose={() => setWeeklyReportOpen(false)}
+        />
+      )}
       {/* Page heading and primary action */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -579,6 +594,9 @@ export default function RecordsTab() {
 
         
         <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => setWeeklyReportOpen(true)} disabled={!!recordsError} className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-border bg-card text-foreground text-sm font-medium hover:bg-secondary disabled:opacity-50">
+          <CalendarDays size={16} /> Weekly report
+        </button>
         <button type="button" onClick={exportPDF} disabled={!filteredRecords.length} className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-border bg-card text-foreground text-sm font-medium hover:bg-secondary disabled:opacity-50">
           <FileText size={16} /> Export PDF
         </button>
@@ -618,6 +636,8 @@ export default function RecordsTab() {
         </button>
         </div>
       </div>
+
+      {recordsError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{recordsError}</p>}
 
       {/* Date filters */}
       <div className="rounded-2xl border bg-card p-4 sm:p-5">

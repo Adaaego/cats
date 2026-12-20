@@ -36,6 +36,9 @@ import {
           : ""),
       // Historical records have no collection snapshot; retain their legacy fields.
       collections: Array.isArray(data.collections) ? data.collections : null,
+      // Preserve the saved total separately so reporting can distinguish a missing
+      // total from a genuine zero and derive it from collection snapshots if needed.
+      recordedTotalAmount: data.totalAmount ?? null,
       totalAmount: data.totalAmount == null ? [data.offering, data.childrenOffering, data.contributions, data.tithe].reduce((sum, value) => sum + Number(value || 0), 0) : Number(data.totalAmount),
       offering: data.offering == null ? null : Number(data.offering),
       childrenOffering: data.childrenOffering == null ? null : Number(data.childrenOffering),
@@ -64,7 +67,9 @@ import {
     const kind = record.serviceType === "sunday" && day >= 1 && day <= 5 && sessions.has(sessionKey(record.date, "midweek", record.serviceNumber)) && !sessions.has(sessionKey(record.date, "sunday", record.serviceNumber)) ? "midweek" : record.serviceType;
     const key = sessionKey(record.date, kind, record.serviceNumber);
     const session = sessions.get(key);
-    const resolved = {...record, serviceType: kind};
+    // Preserve the recorded classification for financial reports. Attendance
+    // matching may adjust the display type for older service records.
+    const resolved = {...record, storedServiceType: record.serviceType, serviceType: kind};
     if (!session && !record.attendanceSessionId) return resolved;
     if (!session) return { ...resolved, numberAdults: null, numberChildren: null, totalAttendance: null, attendanceStatus: "Not recorded" };
     const numberAdults = session.presentMemberIds.length + session.adultVisitorCount;
