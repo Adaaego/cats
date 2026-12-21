@@ -17,7 +17,7 @@ import {
 
 import { onSnapshot } from "firebase/firestore";
 import { subscribeToServiceRecords } from "../Lib/serviceRecords";
-import { collectionWalletPostings } from "../Lib/serviceWallets";
+import { collectionWalletPostings, transactionWalletPostings } from "../Lib/serviceWallets";
 
 const ITEMS_PER_PAGE = 20;
 
@@ -289,37 +289,37 @@ const IncomeAndExpenseTab = () => {
   const incomeTransactions = useMemo(() => {
     return incomes
       .filter((income) => parseDate(income.date))
-      .map((income) => ({
-        id: `income-${income.id}`,
+      .flatMap((income) => transactionWalletPostings(income).map(part => ({
+        id: `income-${income.id}-${part.walletId}`,
         type: "income",
         source: "income",
         date: income.date,
-        amount: Number(income.amount) || 0,
+        amount: Number(part.amount) || 0,
         description: income.description || income.incomeType || "Income",
         category: cleanMetadata(income.itemCategory) || cleanMetadata(income.incomeType) || "Unclassified",
-        wallet: cleanMetadata(income.sourceWalletName),
+        wallet: cleanMetadata(part.walletName),
         
         approvedBy: income.recordedBy || (income.approvedBy ? `${income.approvedBy} (legacy approver)` : "Not recorded"),
         timestamp: income.timestamp || null,
-      }));
+      })));
   }, [incomes]);
 
   const expenseTransactions = useMemo(() => {
     return expenses
       .filter((expense) => parseDate(expense.date))
-      .map((expense) => ({
-        id: `expense-${expense.id}`,
+      .flatMap((expense) => transactionWalletPostings(expense).map(part => ({
+        id: `expense-${expense.id}-${part.walletId}`,
         type: "expense",
         source: "expense",
         date: expense.date,
-        amount: Number(expense.amount) || 0,
+        amount: Number(part.amount) || 0,
         description: expense.description || expense.expenseType || "Expense",
         category: cleanMetadata(expense.itemCategory) || cleanMetadata(expense.expenseType) || "Unclassified",
-        wallet: cleanMetadata(expense.sourceWalletName),
+        wallet: cleanMetadata(part.walletName),
         
         approvedBy: expense.approvedBy || "-",
         timestamp: expense.timestamp || null,
-      }));
+      })));
   }, [expenses]);
 
   /*

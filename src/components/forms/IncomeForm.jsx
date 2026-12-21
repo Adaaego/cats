@@ -12,6 +12,8 @@ import {
 } from "firebase/firestore";
 import { db } from "../../firebase/firebase";
 import FormField from "./FormField";
+import WalletAllocationField from "./WalletAllocationField";
+import { transactionSplitPayload } from "../../Lib/serviceWallets";
 import { initializeAccounts, subscribeToAccounts, getAccountOptions, createCategory, createItem } from "../../Lib/accountService";
 
 const EXCLUDED_INCOME_CODES = [
@@ -88,6 +90,7 @@ const IncomeForm = ({ onBack }) => {
   }, [accounts, entryYear]);
 
   const [walletList, setWalletList] = useState([]);
+  const [walletSplits, setWalletSplits] = useState([]);
   const [loadingWallets, setLoadingWallets] = useState(true);
 
   const [formData, setFormData] = useState({
@@ -278,11 +281,12 @@ const IncomeForm = ({ onBack }) => {
       const walletRef = scope.doc("wallets", formData.sourceWalletId);
       const monthKey = createMonthKey(formData.date);
 
-      // Officers submit through the server; direct wallet writes remain admin-only.
-      if (officer) {
+      // Use the validated server transaction for all splits and for officer entries.
+      if (officer || walletSplits.length > 0) {
         await httpsCallable(functions, "submitOfficerEntry")({
           organizationId: workspace.organizationId, date: formData.date,
           walletId: formData.sourceWalletId, kind: "income", amount, categoryId: categoryDefinition.id, accountItemId: selectedIncomeType.accountItemId, actor: formData.recordedBy,
+          ...transactionSplitPayload(amount, formData.sourceWalletId, walletSplits, walletList),
         });
       } else await runTransaction(db, async (transaction) => {
         const [walletSnap, categorySnap, itemSnap] = await Promise.all([
@@ -357,6 +361,7 @@ const IncomeForm = ({ onBack }) => {
       });
 
       setSuccessMsg("Income recorded successfully!");
+      setWalletSplits([]);
       setFormData({
         date: new Date().toISOString().split("T")[0],
         itemCategory: "",
@@ -509,7 +514,7 @@ const IncomeForm = ({ onBack }) => {
                       : "Select destination wallet"}
                   </option>
                   {walletList.map((wallet) => (
-                    <option key={wallet.id} value={wallet.id}>
+                    <option key={wallet.id} value={wallet.id} disabled={walletSplits.some(split => split.walletId === wallet.id)}>
                       {wallet.name}
                     </option>
                   ))}
@@ -528,10 +533,15 @@ const IncomeForm = ({ onBack }) => {
               />
             </div>
 
+            <WalletAllocationField wallets={walletList} primaryId={formData.sourceWalletId}
+              rows={[{ fieldId: "amount", name: "Income amount", amount: formData.amount }]}
+              extras={walletSplits} onChange={setWalletSplits} entryType="income"
+              disabled={isLoading || !!successMsg || loadingWallets} />
+
             <div className="rounded-xl border border-success/15 bg-success-soft p-4" aria-live="polite">
               <div className="flex items-center gap-2 text-success"><ArrowDownLeft size={18} /><span className="text-xs font-semibold uppercase tracking-wide">Income amount</span></div>
               <p className="financial-value text-2xl text-success mt-2">+GHS {(Number.isFinite(Number(formData.amount)) ? Number(formData.amount) : 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
-              <p className="text-xs text-muted-foreground mt-2">{selectedWallet ? `This amount will be added to ${selectedWallet.name} when saved.` : "Select a destination wallet to allocate this income."}</p>
+              <p className="text-xs text-muted-foreground mt-2">{walletSplits.length ? "This amount will be credited to the selected wallets according to the allocation above." : selectedWallet ? `This amount will be added to ${selectedWallet.name} when saved.` : "Select a destination wallet to allocate this income."}</p>
             </div>
             <div className="flex flex-col sm:flex-row gap-3 pt-5 border-t border-border">
               <button

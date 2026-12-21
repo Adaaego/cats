@@ -75,3 +75,17 @@ export function serviceWalletName(record) {
   }
   return record.sourceWalletName || "";
 }
+
+// Ordinary entries have only one financial amount. Reuse the service split
+// calculator, but send a top-level allocation rather than collection fields.
+export function transactionSplitPayload(amount, primaryId, extras, wallets) {
+  if (!extras.length) return {};
+  const result = walletSplitPayload({ collections: [{ fieldId: "amount", amount }] }, primaryId, extras, wallets);
+  return { splitWalletIds: result.splitWalletIds, walletAllocations: result.collections[0].walletAllocations };
+}
+
+// A regular record contains the authoritative total once. The wallet-filtered
+// ledger represents its portions, not duplicate copies of its total.
+export function transactionWalletPostings(record) {
+  return collectionWalletPostings(record, { amount: record.amount, walletAllocations: record.walletAllocations });
+}

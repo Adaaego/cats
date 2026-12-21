@@ -65,19 +65,22 @@ exports.submitOfficerEntry = onCall(async (request) => {
   // The primary wallet remains the default. Split requests explicitly list
   // additional destinations and every collection's distribution in pesewas.
   const extraIds = p.splitWalletIds === undefined ? [] : p.splitWalletIds;
-  if (!Array.isArray(extraIds) || extraIds.length > 4 || (regular && extraIds.length)) {
-    fail("Select up to five wallets for a service.");
+  if (!Array.isArray(extraIds) || extraIds.length > 4) {
+    fail("Select up to five wallets for an entry.");
   }
   const walletIds = [walletId, ...extraIds.map(id)];
   if (new Set(walletIds).size !== walletIds.length) {
     fail("Each destination wallet must be different.");
   }
   const split = walletIds.length > 1;
+  if ((regular && p.collections !== undefined) || (!regular && p.walletAllocations !== undefined)) {
+    fail("Invalid wallet allocation for this entry type.");
+  }
   const db = getFirestore();
   return db.runTransaction(async (tx) => {
     const profile = (await tx.get(db.collection("users").doc(uid))).data();
     if (!profile || profile.access !== true || profile.status !== "active" ||
-        (!["data_entry", "admin"].includes(profile.role) || (regular && profile.role !== "data_entry")) || profile.accessLevel !== "contributor" ||
+        !["data_entry", "admin"].includes(profile.role) || profile.accessLevel !== "contributor" ||
         profile.accessScope !== "own" || profile.organizationId !== p.organizationId) {
       denied();
     }
@@ -166,7 +169,49 @@ exports.submitOfficerEntry = onCall(async (request) => {
       const attribution = {[kind === "expense" ? "approvedBy" : "recordedBy"]: actor};
       data = {...common, ...account, ...attribution, [`${kind}Code`]: text(i.code),
         amount: total / 100};
-      lines.push({...account, ...attribution, budgetCode: i.code, amount: total / 100});
+      // A regular entry has one account and one total. Its ledger postings
+      // carry the actual amount received into or paid from each wallet.
+      if (split) {
+        const submitted = p.walletAllocations;
+        if (!Array.isArray(submitted) || submitted.length !== walletIds.length) {
+          fail("Allocate the full entry amount across the selected wallets.");
+        }
+        const amounts = new Map();
+        for (const allocation of submitted) {
+          if (!allocation || !destinations.has(allocation.walletId) || amounts.has(allocation.walletId)) {
+            fail("Invalid or duplicate wallet allocation.");
+          }
+          amounts.set(allocation.walletId, cents(allocation.amount));
+        }
+        if (Array.from(amounts.values()).reduce((sum, value) => sum + value, 0) !== total ||
+            extraIds.some((key) => amounts.get(key) <= 0)) {
+          fail("Wallet allocations must equal the entry amount, with a positive amount for each extra wallet.");
+        }
+        data.walletAllocationVersion = 1;
+        data.walletAllocations = walletIds.map((key) => {
+          const part = amounts.get(key);
+          walletTotals.set(key, part);
+          return {walletId: key, walletName: destinations.get(key).name, amount: part / 100};
+        });
+        for (const allocation of data.walletAllocations) {
+          if (allocation.amount > 0) {
+            lines.push({...account, ...attribution, budgetCode: i.code, ...allocation});
+          }
+        }
+        // Preserve the existing expense behavior (including negative recorded balances),
+        // but require exact and representable balance arithmetic for split entries.
+        for (const [key, dest] of destinations) {
+          const delta = (kind === "expense" ? -1 : 1) * walletTotals.get(key);
+          if (!Number.isSafeInteger(Math.round(dest.balance * 100) + delta)) {
+            fail("A wallet balance exceeds the supported amount.");
+          }
+        }
+      } else {
+        if (p.walletAllocations !== undefined) {
+          fail("Select additional wallets before submitting a split.");
+        }
+        lines.push({...account, ...attribution, budgetCode: i.code, amount: total / 100});
+      }
     } else {
       const number = p.serviceNumber;
       if (!["1", "2", "3", "4", "5"].includes(number)) {
@@ -331,7 +376,7 @@ exports.submitOfficerEntry = onCall(async (request) => {
       for (const [key, dest] of destinations) {
         const allocation = walletTotals.get(key);
         if (allocation > 0) {
-          const updated = (Math.round(dest.balance * 100) + allocation) / 100;
+          const updated = (Math.round(dest.balance * 100) + (kind === "expense" ? -allocation : allocation)) / 100;
           tx.update(dest.ref, {previousBalance: dest.balance, currentBalance: updated,
             value: updated, lastUpdated: stamp()});
         }

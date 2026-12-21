@@ -12,6 +12,8 @@ import {
 } from "firebase/firestore";
 import { db } from "../../firebase/firebase";
 import FormField from "./FormField";
+import WalletAllocationField from "./WalletAllocationField";
+import { transactionSplitPayload } from "../../Lib/serviceWallets";
 import { initializeAccounts, subscribeToAccounts, getAccountOptions, createCategory, createItem } from "../../Lib/accountService";
 
 import { subscribeToObligations, outstanding, money, today } from "../../Lib/obligationService";
@@ -107,6 +109,7 @@ const ExpenseForm = ({ onBack }) => {
   }, [accounts, entryYear]);
 
   const [walletList, setWalletList] = useState([]);
+  const [walletSplits, setWalletSplits] = useState([]);
   const [loadingWallets, setLoadingWallets] = useState(true);
 
   const [formData, setFormData] = useState({
@@ -311,11 +314,12 @@ const ExpenseForm = ({ onBack }) => {
       const walletRef = scope.doc("wallets", formData.sourceWalletId);
       const monthKey = createMonthKey(formData.date);
 
-      // Officers submit through the server; direct wallet writes remain admin-only.
-      if (officer) {
+      // Use the validated server transaction for all splits and for officer entries.
+      if (officer || (!settling && walletSplits.length > 0)) {
         await httpsCallable(functions, "submitOfficerEntry")({
           organizationId: workspace.organizationId, date: formData.date,
           walletId: formData.sourceWalletId, kind: "expense", amount, categoryId: categoryDefinition.id, accountItemId: selectedExpenseType.accountItemId, actor: formData.approvedBy,
+          ...transactionSplitPayload(amount, formData.sourceWalletId, walletSplits, walletList),
         });
       } else await runTransaction(db, async (transaction) => {
         const walletSnap = await transaction.get(walletRef);
@@ -446,6 +450,7 @@ const ExpenseForm = ({ onBack }) => {
         });
       });
 
+      setWalletSplits([]);
       setSuccessMsg(settling ? "Obligation payment recorded successfully!" : "Expense recorded successfully!");
       setObligationId("");
       setFormData({
@@ -512,6 +517,7 @@ const ExpenseForm = ({ onBack }) => {
                   disabled={isLoading || !!successMsg || savingAccount || !!pendingSelection}
                   onClick={() => {
                     setMode(value);
+                    setWalletSplits([]);
                     setObligationId("");
                     setAdding("");
                     setNewName("");
@@ -651,7 +657,7 @@ const ExpenseForm = ({ onBack }) => {
                       : "Select source wallet"}
                   </option>
                   {walletList.map((wallet) => (
-                    <option key={wallet.id} value={wallet.id}>
+                    <option key={wallet.id} value={wallet.id} disabled={walletSplits.some(split => split.walletId === wallet.id)}>
                       {wallet.name}
                     </option>
                   ))}
@@ -671,10 +677,17 @@ const ExpenseForm = ({ onBack }) => {
               />
             </div>
 
+            {!settling && (
+            <WalletAllocationField wallets={walletList} primaryId={formData.sourceWalletId}
+              rows={[{ fieldId: "amount", name: "Expense amount", amount: formData.amount }]}
+              extras={walletSplits} onChange={setWalletSplits} entryType="expense"
+              disabled={isLoading || !!successMsg || loadingWallets} />
+            )}
+
             <div className="rounded-xl border border-destructive/15 bg-destructive-soft p-4" aria-live="polite">
               <div className="flex items-center gap-2 text-destructive"><ArrowUpRight size={18} /><span className="text-xs font-semibold uppercase tracking-wide">Expense amount</span></div>
               <p className="financial-value text-2xl text-destructive mt-2">GHS {(Number.isFinite(Number(formData.amount)) ? Number(formData.amount) : 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
-              <p className="text-xs text-muted-foreground mt-2">{selectedWallet ? `This amount will be deducted from ${selectedWallet.name} when saved.` : "Select a source wallet to allocate this expense."}</p>
+              <p className="text-xs text-muted-foreground mt-2">{walletSplits.length ? "This amount will be deducted from the selected wallets according to the allocation above." : selectedWallet ? `This amount will be deducted from ${selectedWallet.name} when saved.` : "Select a source wallet to allocate this expense."}</p>
             </div>
             <div className="flex flex-col sm:flex-row gap-3 pt-5 border-t border-border">
               <button
