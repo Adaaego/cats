@@ -5,12 +5,7 @@ import { useOrganization } from "../../firebase/organizationContext";
 import { createWorkspaceScope } from "../../Lib/firestoreScope";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowDownLeft, TrendingUp, Wallet, CheckCircle } from "lucide-react";
-import {
-  onSnapshot,
-  runTransaction,
-  serverTimestamp,
-} from "firebase/firestore";
-import { db } from "../../firebase/firebase";
+import { onSnapshot } from "firebase/firestore";
 import FormField from "./FormField";
 import WalletAllocationField from "./WalletAllocationField";
 import FundSettlementForm from "./FundSettlementForm";
@@ -27,13 +22,6 @@ const EXCLUDED_INCOME_CODES = [
   "monthly-offering",
 ];
 
-const createMonthKey = (dateString) => {
-  const date = new Date(dateString);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  return `${year}-${month}`;
-};
-
 const normalizeWallet = (id, data) => ({
   id,
   name: data?.name || "",
@@ -43,8 +31,7 @@ const normalizeWallet = (id, data) => ({
 
 const RegularIncomeForm = ({ onBack, onSettle, initialPledge }) => {
   const workspace = useOrganization();
-  const { authUser, userProfile, role } = useAuth();
-  const officer = role === "data_entry";
+  const { authUser, userProfile } = useAuth();
   const runFunds = useFundOperation(workspace);
   const [pledge, setPledge] = useState(initialPledge);
   const [pledgeDetails, setPledgeDetails] = useState({ donor: "", description: "", outstandingAmount: "", dueDate: "" });
@@ -301,88 +288,14 @@ const RegularIncomeForm = ({ onBack, onSettle, initialPledge }) => {
           ...(!noReceipt ? { walletId: formData.sourceWalletId,
             ...transactionSplitPayload(amount, formData.sourceWalletId, walletSplits, walletList) } : {}) });
       } else {
-        const incomeRef = scope.newDoc("incomes");
-        const ledgerRef = scope.newDoc("unified_ledger");
-        const walletRef = scope.doc("wallets", formData.sourceWalletId);
-        const monthKey = createMonthKey(formData.date);
-
-        // Use the validated server transaction for all splits and for officer entries.
-        if (officer || walletSplits.length > 0) {
-          await httpsCallable(functions, "submitOfficerEntry")({
-            organizationId: workspace.organizationId, date: formData.date,
-            walletId: formData.sourceWalletId, kind: "income", amount, categoryId: categoryDefinition.id, accountItemId: selectedIncomeType.accountItemId, actor: formData.recordedBy,
-            ...transactionSplitPayload(amount, formData.sourceWalletId, walletSplits, walletList),
-          });
-        } else await runTransaction(db, async (transaction) => {
-          const [walletSnap, categorySnap, itemSnap] = await Promise.all([
-            transaction.get(walletRef),
-            transaction.get(scope.doc("account_categories", categoryDefinition.id)),
-            transaction.get(scope.doc("account_items", selectedIncomeType.accountItemId)),
-          ]);
-          if (!categorySnap.exists() || !categorySnap.data().isActive ||
-              !itemSnap.exists() || !itemSnap.data().isActive ||
-              itemSnap.data().categoryId !== categoryDefinition.id ||
-              itemSnap.data().type !== "income" || categorySnap.data().type !== "income") {
-            throw new Error("The selected accounting item is no longer available.");
-          }
-
-          if (!walletSnap.exists()) {
-            throw new Error("Selected wallet does not exist");
-          }
-
-          const walletData = walletSnap.data();
-          const currentBalance =
-            Number(
-              walletData?.currentBalance ??
-                walletData?.value ??
-                walletData?.balance ??
-                0
-            ) || 0;
-
-          const newBalance = currentBalance + amount;
-
-          const incomeData = {
-            date: formData.date,
-            categoryId: categoryDefinition.id,
-            accountItemId: selectedIncomeType.accountItemId,
-            itemCategory: formData.itemCategory,
-            incomeType: selectedIncomeType?.label || "",
-            incomeCode: selectedIncomeType?.value || "",
-            amount,
-            sourceWalletId: selectedWallet.id,
-            sourceWalletName: selectedWallet.name,
-            recordedBy: formData.recordedBy.trim(),
-            submittedByUid: authUser.uid,
-            timestamp: serverTimestamp(),
-          };
-
-          const ledgerData = {
-            budgetCode: selectedIncomeType?.value || "",
-            amount,
-            entryType: "income",
-            date: formData.date,
-            monthKey,
-            walletId: selectedWallet.id,
-            walletName: selectedWallet.name,
-            sourceCollection: "incomes",
-            sourceRecordId: incomeRef.id,
-            categoryId: categoryDefinition.id,
-            accountItemId: selectedIncomeType.accountItemId,
-            itemCategory: formData.itemCategory,
-            incomeType: selectedIncomeType?.label || "",
-            recordedBy: formData.recordedBy.trim(),
-            submittedByUid: authUser.uid,
-            timestamp: serverTimestamp(),
-          };
-
-          transaction.set(incomeRef, incomeData);
-          transaction.set(ledgerRef, ledgerData);
-          transaction.update(walletRef, {
-            previousBalance: currentBalance,
-            currentBalance: newBalance,
-            value: newBalance,
-            lastUpdated: serverTimestamp(),
-          });
+        // Route every ordinary cash entry through the validated server transaction.
+        // The record, ledger and wallet cannot be written independently.
+        await httpsCallable(functions, "submitOfficerEntry")({
+          organizationId: workspace.organizationId, date: formData.date,
+          walletId: formData.sourceWalletId, kind: "income", amount,
+          categoryId: categoryDefinition.id, accountItemId: selectedIncomeType.accountItemId,
+          actor: formData.recordedBy,
+          ...transactionSplitPayload(amount, formData.sourceWalletId, walletSplits, walletList),
         });
 
       }

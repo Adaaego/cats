@@ -1,3 +1,4 @@
+import FinancialTransactionDetail from "./FinancialTransactionDetail";
 import { exportFilename, periodDate } from "../Lib/exportNaming";
 import { createWorkspaceScope } from "../Lib/firestoreScope";
 import { useOrganization } from "../firebase/organizationContext";
@@ -65,6 +66,11 @@ const IncomeAndExpenseTab = () => {
   const [transactionType, setTransactionType] = useState("all");
   const [category, setCategory] = useState("");
   const [wallet, setWallet] = useState("");
+  const [selectedTransaction, setSelectedTransaction] = useState(null);
+  // A split ledger display contains several portions of one source record.
+  // Details and corrections always target the complete underlying transaction.
+  const selectedRecord = selectedTransaction && (selectedTransaction.kind === "income" ? incomes : expenses)
+    .find(row => row.id === selectedTransaction.id);
 
   const now = new Date();
 
@@ -110,8 +116,8 @@ const IncomeAndExpenseTab = () => {
       scope.collection("incomes"),
       (snapshot) => {
         const data = snapshot.docs.map((doc) => ({
-          id: doc.id,
           ...doc.data(),
+          id: doc.id,
         }));
 
         setIncomes(data);
@@ -131,8 +137,8 @@ const IncomeAndExpenseTab = () => {
       scope.collection("expenses"),
       (snapshot) => {
         const data = snapshot.docs.map((doc) => ({
-          id: doc.id,
           ...doc.data(),
+          id: doc.id,
         }));
 
         setExpenses(data);
@@ -293,6 +299,8 @@ const IncomeAndExpenseTab = () => {
         id: `income-${income.id}-${part.walletId}`,
         type: "income",
         source: "income",
+        sourceRecordId: income.id,
+        correctionRevision: income.correctionRevision || 0,
         date: income.date,
         amount: Number(part.amount) || 0,
         description: income.description || income.incomeType || "Income",
@@ -311,6 +319,8 @@ const IncomeAndExpenseTab = () => {
         id: `expense-${expense.id}-${part.walletId}`,
         type: "expense",
         source: "expense",
+        sourceRecordId: expense.id,
+        correctionRevision: expense.correctionRevision || 0,
         date: expense.date,
         amount: Number(part.amount) || 0,
         description: expense.description || expense.expenseType || "Expense",
@@ -931,21 +941,26 @@ const IncomeAndExpenseTab = () => {
           </div>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[800px] text-sm">
-            <thead className="bg-secondary text-foreground"><tr>{["Date", "Description / Category", "Wallet", "Approved / Recorded by", "Income", "Expense"].map((label, i) => <th key={label} scope="col" className={`px-4 py-3 font-semibold whitespace-nowrap ${i >= 4 ? "text-right" : "text-left"}`}>{label}</th>)}</tr></thead>
+          <table className="w-full min-w-[880px] text-sm">
+            <thead className="bg-secondary text-foreground"><tr>{["Date", "Description / Category", "Wallet", "Approved / Recorded by", "Income", "Expense", "Details"].map((label, i) => <th key={label} scope="col" className={`px-4 py-3 font-semibold whitespace-nowrap ${i >= 4 ? "text-right" : "text-left"}`}>{label}</th>)}</tr></thead>
             <tbody>{paginatedTransactions.length ? paginatedTransactions.map(t => <tr key={t.id} className="border-b border-border even:bg-muted/20 hover:bg-secondary/40">
               <td className="px-4 py-3 whitespace-nowrap">{formatDateShort(t.date)}</td>
-              <td className="px-4 py-3"><p className="font-medium">{t.description}</p><p className="text-xs text-muted-foreground">{t.category}</p></td>
+              <td className="px-4 py-3"><p className="font-medium">{t.description}</p><p className="text-xs text-muted-foreground">{t.category}</p>{t.correctionRevision > 0 && <span className="mt-1 inline-block rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">Corrected</span>}</td>
               <td className="px-4 py-3">{t.wallet || "—"}</td>
               <td className="px-4 py-3 text-muted-foreground">{t.approvedBy}</td>
               <td className="px-4 py-3 text-right tabular-nums font-medium text-success whitespace-nowrap">{t.type === "income" ? formatCurrency(t.amount) : "—"}</td>
               <td className="px-4 py-3 text-right tabular-nums font-medium text-destructive whitespace-nowrap">{t.type === "expense" ? formatCurrency(t.amount) : "—"}</td>
-            </tr>) : <tr><td colSpan={6} className="p-12 text-center text-muted-foreground">No transactions match the selected filters.</td></tr>}</tbody>
-            <tfoot className="bg-secondary font-semibold"><tr><td colSpan={4} className="px-4 py-3">Filtered totals (all pages)</td><td className="px-4 py-3 text-right tabular-nums text-success whitespace-nowrap">{formatCurrency(totals.income)}</td><td className="px-4 py-3 text-right tabular-nums text-destructive whitespace-nowrap">{formatCurrency(totals.expense)}</td></tr></tfoot>
+              <td className="px-4 py-3 text-right">{t.sourceRecordId && workspace.can("finance.read") ? <button type="button" onClick={() => setSelectedTransaction({ kind: t.source, id: t.sourceRecordId })} className="whitespace-nowrap rounded-md border border-border px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40" aria-label={`View transaction: ${t.description}`}>View</button> : <span className="text-xs text-muted-foreground">Service record</span>}</td>
+            </tr>) : <tr><td colSpan={7} className="p-12 text-center text-muted-foreground">No transactions match the selected filters.</td></tr>}</tbody>
+            <tfoot className="bg-secondary font-semibold"><tr><td colSpan={4} className="px-4 py-3">Filtered totals (all pages)</td><td className="px-4 py-3 text-right tabular-nums text-success whitespace-nowrap">{formatCurrency(totals.income)}</td><td className="px-4 py-3 text-right tabular-nums text-destructive whitespace-nowrap">{formatCurrency(totals.expense)}</td><td /></tr></tfoot>
           </table>
         </div>
       </section>
 
+      {selectedRecord && selectedTransaction && <FinancialTransactionDetail
+        key={`${selectedTransaction.kind}:${selectedTransaction.id}`}
+        record={selectedRecord} kind={selectedTransaction.kind} workspace={workspace}
+        onClose={() => setSelectedTransaction(null)} />}
       {/* Pagination */}
       {filteredTransactions.length >
         ITEMS_PER_PAGE && (

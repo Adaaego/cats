@@ -89,3 +89,7 @@ exports.correctServiceRecord =
 // Record pledges and settle outstanding funds atomically.
 exports.manageOutstandingFunds =
   require("./manageOutstandingFunds").manageOutstandingFunds;
+
+// Correct ordinary income and expense postings with an immutable audit.
+exports.correctFinancialTransaction =
+require("./correctFinancialTransaction").correctFinancialTransaction;

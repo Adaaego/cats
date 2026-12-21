@@ -5,12 +5,7 @@ import { useOrganization } from "../../firebase/organizationContext";
 import { createWorkspaceScope } from "../../Lib/firestoreScope";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowUpRight, Receipt, Wallet, CheckCircle } from "lucide-react";
-import {
-  onSnapshot,
-  runTransaction,
-  serverTimestamp,
-} from "firebase/firestore";
-import { db } from "../../firebase/firebase";
+import { onSnapshot } from "firebase/firestore";
 import FormField from "./FormField";
 import WalletAllocationField from "./WalletAllocationField";
 import { transactionSplitPayload } from "../../Lib/serviceWallets";
@@ -21,10 +16,6 @@ import FundSettlementForm from "./FundSettlementForm";
 
 const EXCLUDED_EXPENSE_CODES = [];
 
-const createMonthKey = (dateString) => {
-  return dateString.slice(0, 7);
-};
-
 const normalizeWallet = (id, data) => ({
   id,
   name: data?.name || "",
@@ -34,8 +25,7 @@ const normalizeWallet = (id, data) => ({
 
 const RegularExpenseForm = ({ onBack, onSettle }) => {
   const workspace = useOrganization();
-  const { authUser, userProfile, role } = useAuth();
-  const officer = role === "data_entry";
+  const { authUser, userProfile } = useAuth();
   const recorderName = userProfile?.displayName || authUser?.displayName || authUser?.email || "";
   // The dashboard remounts forms when the authorized workspace changes.
   // Use that workspace for every reference, including related transaction records.
@@ -277,91 +267,14 @@ const RegularExpenseForm = ({ onBack, onSettle }) => {
 
     try {
       const amount = Math.round(Number(formData.amount) * 100) / 100;
-      const expenseRef = scope.newDoc("expenses");
-      const ledgerRef = scope.newDoc("unified_ledger");
-      const walletRef = scope.doc("wallets", formData.sourceWalletId);
-      const monthKey = createMonthKey(formData.date);
-
-      // Use the validated server transaction for all splits and for officer entries.
-      if (officer || walletSplits.length > 0) {
-        await httpsCallable(functions, "submitOfficerEntry")({
-          organizationId: workspace.organizationId, date: formData.date,
-          walletId: formData.sourceWalletId, kind: "expense", amount, categoryId: categoryDefinition.id, accountItemId: selectedExpenseType.accountItemId, actor: formData.approvedBy,
-          ...transactionSplitPayload(amount, formData.sourceWalletId, walletSplits, walletList),
-        });
-      } else await runTransaction(db, async (transaction) => {
-        const walletSnap = await transaction.get(walletRef);
-        const [categorySnap, itemSnap] = await Promise.all([
-          transaction.get(scope.doc("account_categories", categoryDefinition.id)),
-          transaction.get(scope.doc("account_items", selectedExpenseType.accountItemId)),
-        ]);
-        if (!categorySnap.exists() || !categorySnap.data().isActive ||
-            !itemSnap.exists() || !itemSnap.data().isActive ||
-            itemSnap.data().categoryId !== categoryDefinition.id ||
-            itemSnap.data().type !== "expense" || categorySnap.data().type !== "expense") {
-          throw new Error("The selected accounting item is no longer available.");
-        }
-        const account = {
-          categoryId: categorySnap.id,
-          accountItemId: itemSnap.id,
-          itemCategory: categorySnap.data().name,
-          expenseType: itemSnap.data().name,
-          expenseCode: itemSnap.data().code,
-        };
-
-        if (!walletSnap.exists()) {
-          throw new Error("Selected wallet does not exist");
-        }
-
-        const walletData = walletSnap.data();
-        const currentBalance =
-          Number(
-            walletData?.currentBalance ??
-              walletData?.value ??
-              walletData?.balance ??
-              0
-          ) || 0;
-
-        const newBalance = currentBalance - amount;
-
-        const expenseData = {
-          date: formData.date,
-          ...account,
-          amount,
-          sourceWalletId: selectedWallet.id,
-          sourceWalletName: selectedWallet.name,
-          approvedBy: formData.approvedBy.trim(),
-          submittedByUid: authUser.uid,
-          timestamp: serverTimestamp(),
-        };
-
-        const ledgerData = {
-          budgetCode: account.expenseCode,
-          amount,
-          entryType: "expense",
-          date: formData.date,
-          monthKey,
-          walletId: selectedWallet.id,
-          walletName: selectedWallet.name,
-          sourceCollection: "expenses",
-          sourceRecordId: expenseRef.id,
-          categoryId: account.categoryId,
-          accountItemId: account.accountItemId,
-          itemCategory: account.itemCategory,
-          expenseType: account.expenseType,
-          approvedBy: formData.approvedBy.trim(),
-          submittedByUid: authUser.uid,
-          timestamp: serverTimestamp(),
-        };
-
-        transaction.set(expenseRef, expenseData);
-        transaction.set(ledgerRef, ledgerData);
-        transaction.update(walletRef, {
-          previousBalance: currentBalance,
-          currentBalance: newBalance,
-          value: newBalance,
-          lastUpdated: serverTimestamp(),
-        });
+      // Route every ordinary cash entry through the validated server transaction.
+      // The record, ledger and wallet cannot be written independently.
+      await httpsCallable(functions, "submitOfficerEntry")({
+        organizationId: workspace.organizationId, date: formData.date,
+        walletId: formData.sourceWalletId, kind: "expense", amount,
+        categoryId: categoryDefinition.id, accountItemId: selectedExpenseType.accountItemId,
+        actor: formData.approvedBy,
+        ...transactionSplitPayload(amount, formData.sourceWalletId, walletSplits, walletList),
       });
 
       setWalletSplits([]);

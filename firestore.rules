@@ -434,48 +434,35 @@ service cloud.firestore {
           && request.resource.data.status == 'active'
           && request.resource.data.createdAt == request.time;
 
-        // Service submissions and corrections use callable functions. Direct
-        // writes would bypass wallet reconciliation and the immutable audit log.
+        // Financial posting and corrections belong to callable functions.
+        // Direct record/ledger writes could bypass wallet reconciliation or
+        // alter the immutable audit trail. Creating an opening wallet is
+        // still allowed; changing or removing an existing balance is not.
         allow create: if canContribute(organizationId)
           && operationalCollection(collectionName)
-          && !(collectionName in ['attendanceRecords', 'service-records', 'serviceRecords', 'obligation_payments'])
-          && (collectionName != 'unified_ledger'
-            || !(request.resource.data.get('sourceCollection', '') in ['service-records', 'serviceRecords']))
+          && !(collectionName in ['attendanceRecords', 'service-records',
+            'serviceRecords', 'obligation_payments', 'incomes', 'expenses',
+            'unified_ledger'])
           && (collectionName != 'outstanding_obligations'
             || (request.resource.data.paidAmount == 0
               && request.resource.data.status == 'unpaid'
               && request.resource.data.amount > 0
               && request.resource.data.outstandingAmount == request.resource.data.amount))
-          && (!(collectionName in ['incomes', 'expenses', 'unified_ledger'])
-            || !request.resource.data.keys().hasAny([
-              'receivableId', 'receivableReceiptId', 'obligationId', 'obligationPaymentId'
-            ]))
           && !request.resource.data.keys().hasAny(protectedFields());
 
         allow update: if canContribute(organizationId)
           && operationalCollection(collectionName)
-          && !(collectionName in ['attendanceRecords', 'service-records', 'serviceRecords', 'obligation_payments', 'outstanding_obligations'])
-          && (collectionName != 'unified_ledger'
-            || (!(resource.data.get('sourceCollection', '') in ['service-records', 'serviceRecords'])
-              && !(request.resource.data.get('sourceCollection', '') in ['service-records', 'serviceRecords'])))
-          && (!(collectionName in ['incomes', 'expenses', 'unified_ledger'])
-            || (!resource.data.keys().hasAny([
-              'receivableId', 'receivableReceiptId', 'obligationId', 'obligationPaymentId'
-            ]) && !request.resource.data.keys().hasAny([
-              'receivableId', 'receivableReceiptId', 'obligationId', 'obligationPaymentId'
-            ])))
+          && !(collectionName in ['attendanceRecords', 'service-records',
+            'serviceRecords', 'obligation_payments', 'outstanding_obligations',
+            'incomes', 'expenses', 'unified_ledger', 'wallets'])
           && !request.resource.data.diff(resource.data)
             .affectedKeys().hasAny(protectedFields());
 
         allow delete: if canContribute(organizationId)
           && operationalCollection(collectionName)
-          && !(collectionName in ['attendanceRecords', 'service-records', 'serviceRecords', 'obligation_payments', 'outstanding_obligations'])
-          && (collectionName != 'unified_ledger'
-            || !(resource.data.get('sourceCollection', '') in ['service-records', 'serviceRecords']))
-          && (!(collectionName in ['incomes', 'expenses', 'unified_ledger'])
-            || !resource.data.keys().hasAny([
-              'receivableId', 'receivableReceiptId', 'obligationId', 'obligationPaymentId'
-            ]));
+          && !(collectionName in ['attendanceRecords', 'service-records',
+            'serviceRecords', 'obligation_payments', 'outstanding_obligations',
+            'incomes', 'expenses', 'unified_ledger', 'wallets']);
       }
     }
 
