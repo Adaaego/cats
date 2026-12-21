@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, History, Pencil, X } from "lucide-react";
+import { CheckCircle2, History, Pencil, Wallet, X } from "lucide-react";
 import { onSnapshot, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../firebase/firebase";
@@ -9,7 +9,7 @@ const money = value => Number(value).toLocaleString("en-GH", { minimumFractionDi
 const signed = value => `${value > 0 ? "+" : value < 0 ? "−" : ""}GH₵ ${money(Math.abs(value))}`;
 const dateLabel = value => {
   const date = value?.toDate ? value.toDate() : value ? new Date(value) : null;
-  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString("en-GB") : "—";
+  return date && !Number.isNaN(date.getTime()) ? `${date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} · ${date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}` : "—";
 };
 const cents = value => {
   if (!String(value).trim() || !/^\d+(\.\d{1,2})?$/.test(String(value))) return null;
@@ -129,18 +129,209 @@ export function ServiceRecordAudit({ record, workspace }) {
   }, [workspace.organizationId, record.id, retry, workspace.authorized, workspace.can("finance.read")]);
   if (!workspace.can("finance.read")) return null;
 
-  return <section className="space-y-4 rounded-xl border border-border bg-card p-5 sm:p-8">
-    <div className="flex items-center gap-2"><History size={18} className="text-primary"/><h3 className="font-semibold">Record history</h3></div>
-    {!record.correctionSupported && <p className="text-sm text-muted-foreground">This older record cannot be corrected here because its original financial links are unavailable.</p>}
-    {error ? <p role="alert" className="text-sm text-red-600">Unable to load history. <button className="underline" onClick={() => setRetry(value => value + 1)}>Retry</button></p> : entries === null ? <p className="text-sm text-muted-foreground">Loading record history…</p> : <>
-      {entries.map(entry => <div key={entry.id} className="rounded-lg border border-border p-4 space-y-3">
-        <div className="flex flex-wrap justify-between items-start gap-2"><div><p className="text-sm font-semibold">Correction {entry.revision} · {entry.editedByName || entry.editedByUid}</p><p className="text-xs text-muted-foreground mt-1">{dateLabel(entry.editedAt)}</p></div><span className="rounded-md bg-secondary px-2 py-1 text-xs font-medium">Wallet: {signed(entry.walletDelta)}</span></div>
-        <p className="text-sm break-words">{entry.reason}</p>
-        <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="text-xs text-muted-foreground"><tr><th className="text-left pb-2">Collection</th><th className="text-right pb-2">Before (GHS)</th><th className="text-right pb-2">After (GHS)</th></tr></thead><tbody>{entry.changes.map(change => <tr key={change.collectionFieldId} className="border-t border-border"><td className="py-2 pr-2 break-words">{change.collectionName}</td><td className="py-2 px-2 text-right tabular-nums">{money(change.oldAmount)}</td><td className="py-2 text-right font-medium tabular-nums">{money(change.newAmount)}</td></tr>)}</tbody><tfoot><tr className="border-t border-border font-semibold"><td className="pt-2">Total</td><td className="pt-2 px-2 text-right tabular-nums">{money(entry.previousTotal)}</td><td className="pt-2 text-right tabular-nums">{money(entry.newTotal)}</td></tr></tfoot></table></div>
-        <p className="text-xs text-muted-foreground">{entry.walletName || "Original wallet"}: GH₵ {money(entry.previousWalletBalance)} → GH₵ {money(entry.newWalletBalance)}</p>
-      </div>)}
-      {!entries.length && <p className="text-sm text-muted-foreground">No corrections recorded.</p>}
-      <div className="border-l-2 border-border pl-3"><p className="text-sm font-medium">Original record submitted</p><p className="mt-1 text-xs text-muted-foreground">{record.recordedBy || record.approvedBy || "Recorder unavailable"} · {dateLabel(record.timestamp)}</p></div>
-    </>}
-  </section>;
+  return (
+    <section aria-labelledby="record-history-title" className="min-w-0 rounded-xl border border-border bg-card p-5 shadow-sm sm:p-8">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-2">
+        <h3 id="record-history-title" className="flex items-center gap-2.5 text-base font-semibold tracking-tight">
+          <History size={19} className="shrink-0 text-primary" aria-hidden="true" />
+          Record history
+        </h3>
+        {!error && entries !== null && (
+          <span className="text-xs font-medium text-muted-foreground">
+            {entries.length} {entries.length === 1 ? "correction" : "corrections"}
+          </span>
+        )}
+      </header>
+
+      {!record.correctionSupported && (
+        <p className="mb-5 rounded-lg border border-border bg-secondary/30 px-4 py-3 text-sm text-muted-foreground">
+          This record cannot be corrected here because its original financial links are unavailable.
+        </p>
+      )}
+
+      {error ? (
+        <p role="alert" className="text-sm text-red-600">
+          Unable to load history.{" "}
+          <button type="button" className="font-medium underline" onClick={() => setRetry(value => value + 1)}>Retry</button>
+        </p>
+      ) : entries === null ? (
+        <p role="status" className="text-sm text-muted-foreground">Loading record history…</p>
+      ) : (
+        // Newest revision first. The original submission is the last point on
+        // the timeline and remains separate from each administrator's correction.
+        <ol aria-label="Service record timeline" className="relative ml-3 space-y-5 border-l border-border/90 pl-6 sm:ml-4 sm:pl-8">
+          {entries.map(entry => (
+            <li key={entry.id} className="relative min-w-0">
+              <span aria-hidden="true" className="absolute -left-[39px] top-4 flex h-7 w-7 items-center justify-center rounded-full border border-primary/20 bg-card text-primary ring-4 ring-card sm:-left-[47px]">
+                <Pencil size={13} />
+              </span>
+              <AuditCorrection entry={entry} />
+            </li>
+          ))}
+
+          <li className="relative min-w-0 py-2">
+            <span aria-hidden="true" className="absolute -left-[39px] top-2 flex h-7 w-7 items-center justify-center rounded-full border border-border bg-card text-muted-foreground ring-4 ring-card sm:-left-[47px]">
+              <CheckCircle2 size={15} />
+            </span>
+            <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-2">
+              <div className="min-w-0">
+                <h4 className="text-sm font-semibold">Original record submitted</h4>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Recorded by{" "}
+                  <span className="font-medium text-foreground break-words">
+                    {record.recordedBy || record.approvedBy || "Recorder unavailable"}
+                  </span>
+                </p>
+              </div>
+              <p className="text-xs text-muted-foreground sm:pt-0.5">{dateLabel(record.timestamp)}</p>
+            </div>
+          </li>
+        </ol>
+      )}
+    </section>
+  );
+}
+
+// Audit display only. Use the historical values saved at the time of correction;
+// the current wallet balance may have changed since then.
+const auditMoney = value => typeof value === "number" && Number.isFinite(value) ? money(value) : "—";
+const auditDifference = (before, after) => typeof before === "number" && Number.isFinite(before) &&
+  typeof after === "number" && Number.isFinite(after) ? (Math.round(after * 100) - Math.round(before * 100)) / 100 : null;
+
+function AuditDelta({ value, currency = false }) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return <span className="text-muted-foreground">—</span>;
+  }
+  const tone = value > 0 ? "text-emerald-700 dark:text-emerald-400" : value < 0 ? "text-red-600 dark:text-red-400" : "text-muted-foreground";
+  const label = currency ? signed(value) : `${value > 0 ? "+" : value < 0 ? "−" : ""}${money(Math.abs(value))}`;
+  return <span className={`font-semibold tabular-nums ${tone}`}>{label}</span>;
+}
+
+function AuditCorrection({ entry }) {
+  const rows = Array.isArray(entry.changes) ? entry.changes : [];
+  const totalChange = auditDifference(entry.previousTotal, entry.newTotal);
+
+  return (
+    <article className="min-w-0 overflow-hidden rounded-xl border border-border bg-card">
+      <header className="flex flex-wrap items-start justify-between gap-x-5 gap-y-2 border-b border-border px-4 py-4 sm:px-5">
+        <div className="min-w-0">
+          <h4 className="text-sm font-semibold tracking-tight">Correction {entry.revision}</h4>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Corrected by{" "}
+            <span className="font-medium text-foreground break-words">
+              {entry.editedByName || entry.editedByUid || "Editor unavailable"}
+            </span>
+          </p>
+        </div>
+        <p className="text-xs text-muted-foreground sm:pt-0.5">{dateLabel(entry.editedAt)}</p>
+      </header>
+
+      <div className="space-y-5 p-4 sm:p-5">
+        <div className="rounded-r-lg border-l-[3px] border-primary/50 bg-secondary/35 px-4 py-3">
+          <h5 className="text-xs font-semibold text-foreground">Reason for correction</h5>
+          <p className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">
+            {entry.reason || "Reason not recorded"}
+          </p>
+        </div>
+
+        <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+          <div className="min-w-0 space-y-2.5">
+            <h5 className="text-sm font-semibold">Collection changes <span className="font-normal text-muted-foreground">(GHS)</span></h5>
+
+            {/* Tables stay compact on wider screens; small screens use labeled
+                rows so the user can read every figure without horizontal scrolling. */}
+            <div className="hidden overflow-x-auto rounded-lg border border-border lg:block">
+              <table className="w-full border-collapse text-sm">
+                <thead className="bg-secondary/50 text-xs font-medium text-muted-foreground">
+                  <tr>
+                    <th scope="col" className="px-3 py-3 text-left font-medium">Collection</th>
+                    <th scope="col" className="px-3 py-3 text-right font-medium whitespace-nowrap">Before</th>
+                    <th scope="col" className="px-3 py-3 text-right font-medium whitespace-nowrap">After</th>
+                    <th scope="col" className="px-3 py-3 text-right font-medium whitespace-nowrap">Change</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map(change => (
+                    <tr key={change.collectionFieldId} className="border-t border-border">
+                      <th scope="row" className="px-3 py-3 text-left font-medium break-words">{change.collectionName}</th>
+                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-muted-foreground">{auditMoney(change.oldAmount)}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-right font-medium tabular-nums">{auditMoney(change.newAmount)}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-right"><AuditDelta value={auditDifference(change.oldAmount, change.newAmount)} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="border-t border-border bg-secondary/30 font-semibold">
+                  <tr>
+                    <th scope="row" className="px-3 py-3 text-left">Total collections</th>
+                    <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{auditMoney(entry.previousTotal)}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{auditMoney(entry.newTotal)}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right"><AuditDelta value={totalChange} /></td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            <dl className="divide-y divide-border overflow-hidden rounded-lg border border-border lg:hidden">
+              {rows.map(change => (
+                <div key={change.collectionFieldId} className="space-y-3 p-3.5">
+                  <dt className="break-words text-sm font-medium">{change.collectionName}</dt>
+                  <dd><AuditAmounts before={change.oldAmount} after={change.newAmount} delta={auditDifference(change.oldAmount, change.newAmount)} /></dd>
+                </div>
+              ))}
+              <div className="space-y-3 bg-secondary/30 p-3.5">
+                <dt className="text-sm font-semibold">Total collections</dt>
+                <dd><AuditAmounts before={entry.previousTotal} after={entry.newTotal} delta={totalChange} /></dd>
+              </div>
+            </dl>
+          </div>
+
+          <div className="min-w-0 space-y-2.5">
+            <h5 className="text-sm font-semibold">Wallet reconciliation</h5>
+            <div className="overflow-hidden rounded-lg border border-border bg-secondary/20">
+              <div className="flex items-start gap-2.5 border-b border-border px-4 py-3">
+                <Wallet size={16} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="break-words text-sm font-medium">{entry.walletName || "Original wallet"}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">Recorded balance at this correction</p>
+                </div>
+              </div>
+              <dl className="space-y-3 px-4 py-3.5 text-sm">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <dt className="text-muted-foreground">Balance before</dt>
+                  <dd className="font-medium tabular-nums">GH₵ {auditMoney(entry.previousWalletBalance)}</dd>
+                </div>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <dt className="text-muted-foreground">Balance after</dt>
+                  <dd className="font-semibold tabular-nums">GH₵ {auditMoney(entry.newWalletBalance)}</dd>
+                </div>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-border pt-3">
+                  <dt className="font-medium">Net adjustment</dt>
+                  <dd><AuditDelta value={entry.walletDelta} currency /></dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function AuditAmounts({ before, after, delta }) {
+  return (
+    <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
+      <div>
+        <span className="block text-xs text-muted-foreground">Before</span>
+        <span className="mt-0.5 block break-words tabular-nums text-muted-foreground">{auditMoney(before)}</span>
+      </div>
+      <div className="text-right">
+        <span className="block text-xs text-muted-foreground">After</span>
+        <span className="mt-0.5 block break-words font-semibold tabular-nums">{auditMoney(after)}</span>
+      </div>
+      <div className="col-span-2 flex flex-wrap items-baseline justify-between gap-2">
+        <span className="text-xs text-muted-foreground">Change</span>
+        <AuditDelta value={delta} />
+      </div>
+    </div>
+  );
 }
