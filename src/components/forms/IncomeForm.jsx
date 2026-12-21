@@ -13,6 +13,10 @@ import {
 import { db } from "../../firebase/firebase";
 import FormField from "./FormField";
 import WalletAllocationField from "./WalletAllocationField";
+import FundSettlementForm from "./FundSettlementForm";
+import { useFundOperation } from "../../Lib/outstandingFundsService";
+import { parseAllocationCents } from "../../Lib/serviceWallets";
+import { money, today } from "../../Lib/obligationService";
 import { transactionSplitPayload } from "../../Lib/serviceWallets";
 import { initializeAccounts, subscribeToAccounts, getAccountOptions, createCategory, createItem } from "../../Lib/accountService";
 
@@ -37,10 +41,13 @@ const normalizeWallet = (id, data) => ({
     Number(data?.currentBalance ?? data?.value ?? data?.balance ?? 0) || 0,
 });
 
-const IncomeForm = ({ onBack }) => {
+const RegularIncomeForm = ({ onBack, onSettle, initialPledge }) => {
   const workspace = useOrganization();
   const { authUser, userProfile, role } = useAuth();
   const officer = role === "data_entry";
+  const runFunds = useFundOperation(workspace);
+  const [pledge, setPledge] = useState(initialPledge);
+  const [pledgeDetails, setPledgeDetails] = useState({ donor: "", description: "", outstandingAmount: "", dueDate: "" });
   const recorderName = userProfile?.displayName || authUser?.displayName || authUser?.email || "";
   // The dashboard remounts forms when the authorized workspace changes.
   // Use that workspace for every reference, including related transaction records.
@@ -97,10 +104,13 @@ const IncomeForm = ({ onBack }) => {
     date: new Date().toISOString().split("T")[0],
     itemCategory: "",
     incomeType: "",
-    amount: "",
+    amount: initialPledge ? "0" : "",
     sourceWalletId: "",
     recordedBy: recorderName,
   });
+  const received = parseAllocationCents(formData.amount);
+  const outstanding = parseAllocationCents(pledgeDetails.outstandingAmount);
+  const noReceipt = pledge && received === 0;
   const [isLoading, setIsLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
@@ -240,15 +250,20 @@ const IncomeForm = ({ onBack }) => {
       setErrorMsg("Please select an income type");
       return false;
     }
-    if (!formData.amount || !Number.isFinite(Number(formData.amount)) || Number(formData.amount) <= 0) {
-      setErrorMsg("Please enter a valid amount");
+    if (received === null || (!pledge && received === 0)) {
+      setErrorMsg("Enter a valid amount with at most two decimal places.");
       return false;
     }
-    if (!formData.sourceWalletId) {
+    if (pledge && (!outstanding || !pledgeDetails.donor.trim() || !pledgeDetails.description.trim() ||
+        formData.date > today() || (pledgeDetails.dueDate && pledgeDetails.dueDate < formData.date))) {
+      setErrorMsg("Enter the donor, description, a positive outstanding amount and valid dates.");
+      return false;
+    }
+    if (!noReceipt && !formData.sourceWalletId) {
       setErrorMsg("Please select a source");
       return false;
     }
-    if (!formData.recordedBy.trim()) {
+    if (!pledge && !formData.recordedBy.trim()) {
       setErrorMsg("Please enter recorder name");
       return false;
     }
@@ -267,7 +282,7 @@ const IncomeForm = ({ onBack }) => {
 
     if (!validateForm()) return;
 
-    if (!selectedWallet) {
+    if (!noReceipt && !selectedWallet) {
       setErrorMsg("Selected wallet was not found");
       return;
     }
@@ -275,92 +290,105 @@ const IncomeForm = ({ onBack }) => {
     setIsLoading(true);
 
     try {
-      const amount = parseFloat(formData.amount);
-      const incomeRef = scope.newDoc("incomes");
-      const ledgerRef = scope.newDoc("unified_ledger");
-      const walletRef = scope.doc("wallets", formData.sourceWalletId);
-      const monthKey = createMonthKey(formData.date);
+      const amount = received / 100;
+      // A pledge and its first actual receipt are recorded in one server
+      // transaction. Never credit a wallet with the promised balance.
+      if (pledge) {
+        await runFunds({ action: "create", date: formData.date, amount,
+          categoryId: categoryDefinition.id, accountItemId: selectedIncomeType.accountItemId,
+          donor: pledgeDetails.donor.trim(), description: pledgeDetails.description.trim(),
+          outstandingAmount: outstanding / 100, dueDate: pledgeDetails.dueDate,
+          ...(!noReceipt ? { walletId: formData.sourceWalletId,
+            ...transactionSplitPayload(amount, formData.sourceWalletId, walletSplits, walletList) } : {}) });
+      } else {
+        const incomeRef = scope.newDoc("incomes");
+        const ledgerRef = scope.newDoc("unified_ledger");
+        const walletRef = scope.doc("wallets", formData.sourceWalletId);
+        const monthKey = createMonthKey(formData.date);
 
-      // Use the validated server transaction for all splits and for officer entries.
-      if (officer || walletSplits.length > 0) {
-        await httpsCallable(functions, "submitOfficerEntry")({
-          organizationId: workspace.organizationId, date: formData.date,
-          walletId: formData.sourceWalletId, kind: "income", amount, categoryId: categoryDefinition.id, accountItemId: selectedIncomeType.accountItemId, actor: formData.recordedBy,
-          ...transactionSplitPayload(amount, formData.sourceWalletId, walletSplits, walletList),
+        // Use the validated server transaction for all splits and for officer entries.
+        if (officer || walletSplits.length > 0) {
+          await httpsCallable(functions, "submitOfficerEntry")({
+            organizationId: workspace.organizationId, date: formData.date,
+            walletId: formData.sourceWalletId, kind: "income", amount, categoryId: categoryDefinition.id, accountItemId: selectedIncomeType.accountItemId, actor: formData.recordedBy,
+            ...transactionSplitPayload(amount, formData.sourceWalletId, walletSplits, walletList),
+          });
+        } else await runTransaction(db, async (transaction) => {
+          const [walletSnap, categorySnap, itemSnap] = await Promise.all([
+            transaction.get(walletRef),
+            transaction.get(scope.doc("account_categories", categoryDefinition.id)),
+            transaction.get(scope.doc("account_items", selectedIncomeType.accountItemId)),
+          ]);
+          if (!categorySnap.exists() || !categorySnap.data().isActive ||
+              !itemSnap.exists() || !itemSnap.data().isActive ||
+              itemSnap.data().categoryId !== categoryDefinition.id ||
+              itemSnap.data().type !== "income" || categorySnap.data().type !== "income") {
+            throw new Error("The selected accounting item is no longer available.");
+          }
+
+          if (!walletSnap.exists()) {
+            throw new Error("Selected wallet does not exist");
+          }
+
+          const walletData = walletSnap.data();
+          const currentBalance =
+            Number(
+              walletData?.currentBalance ??
+                walletData?.value ??
+                walletData?.balance ??
+                0
+            ) || 0;
+
+          const newBalance = currentBalance + amount;
+
+          const incomeData = {
+            date: formData.date,
+            categoryId: categoryDefinition.id,
+            accountItemId: selectedIncomeType.accountItemId,
+            itemCategory: formData.itemCategory,
+            incomeType: selectedIncomeType?.label || "",
+            incomeCode: selectedIncomeType?.value || "",
+            amount,
+            sourceWalletId: selectedWallet.id,
+            sourceWalletName: selectedWallet.name,
+            recordedBy: formData.recordedBy.trim(),
+            submittedByUid: authUser.uid,
+            timestamp: serverTimestamp(),
+          };
+
+          const ledgerData = {
+            budgetCode: selectedIncomeType?.value || "",
+            amount,
+            entryType: "income",
+            date: formData.date,
+            monthKey,
+            walletId: selectedWallet.id,
+            walletName: selectedWallet.name,
+            sourceCollection: "incomes",
+            sourceRecordId: incomeRef.id,
+            categoryId: categoryDefinition.id,
+            accountItemId: selectedIncomeType.accountItemId,
+            itemCategory: formData.itemCategory,
+            incomeType: selectedIncomeType?.label || "",
+            recordedBy: formData.recordedBy.trim(),
+            submittedByUid: authUser.uid,
+            timestamp: serverTimestamp(),
+          };
+
+          transaction.set(incomeRef, incomeData);
+          transaction.set(ledgerRef, ledgerData);
+          transaction.update(walletRef, {
+            previousBalance: currentBalance,
+            currentBalance: newBalance,
+            value: newBalance,
+            lastUpdated: serverTimestamp(),
+          });
         });
-      } else await runTransaction(db, async (transaction) => {
-        const [walletSnap, categorySnap, itemSnap] = await Promise.all([
-          transaction.get(walletRef),
-          transaction.get(scope.doc("account_categories", categoryDefinition.id)),
-          transaction.get(scope.doc("account_items", selectedIncomeType.accountItemId)),
-        ]);
-        if (!categorySnap.exists() || !categorySnap.data().isActive ||
-            !itemSnap.exists() || !itemSnap.data().isActive ||
-            itemSnap.data().categoryId !== categoryDefinition.id ||
-            itemSnap.data().type !== "income" || categorySnap.data().type !== "income") {
-          throw new Error("The selected accounting item is no longer available.");
-        }
 
-        if (!walletSnap.exists()) {
-          throw new Error("Selected wallet does not exist");
-        }
-
-        const walletData = walletSnap.data();
-        const currentBalance =
-          Number(
-            walletData?.currentBalance ??
-              walletData?.value ??
-              walletData?.balance ??
-              0
-          ) || 0;
-
-        const newBalance = currentBalance + amount;
-
-        const incomeData = {
-          date: formData.date,
-          categoryId: categoryDefinition.id,
-          accountItemId: selectedIncomeType.accountItemId,
-          itemCategory: formData.itemCategory,
-          incomeType: selectedIncomeType?.label || "",
-          incomeCode: selectedIncomeType?.value || "",
-          amount,
-          sourceWalletId: selectedWallet.id,
-          sourceWalletName: selectedWallet.name,
-          recordedBy: formData.recordedBy.trim(),
-          submittedByUid: authUser.uid,
-          timestamp: serverTimestamp(),
-        };
-
-        const ledgerData = {
-          budgetCode: selectedIncomeType?.value || "",
-          amount,
-          entryType: "income",
-          date: formData.date,
-          monthKey,
-          walletId: selectedWallet.id,
-          walletName: selectedWallet.name,
-          sourceCollection: "incomes",
-          sourceRecordId: incomeRef.id,
-          categoryId: categoryDefinition.id,
-          accountItemId: selectedIncomeType.accountItemId,
-          itemCategory: formData.itemCategory,
-          incomeType: selectedIncomeType?.label || "",
-          recordedBy: formData.recordedBy.trim(),
-          submittedByUid: authUser.uid,
-          timestamp: serverTimestamp(),
-        };
-
-        transaction.set(incomeRef, incomeData);
-        transaction.set(ledgerRef, ledgerData);
-        transaction.update(walletRef, {
-          previousBalance: currentBalance,
-          currentBalance: newBalance,
-          value: newBalance,
-          lastUpdated: serverTimestamp(),
-        });
-      });
-
-      setSuccessMsg("Income recorded successfully!");
+      }
+      setSuccessMsg(pledge ? "Pledge recorded successfully!" : "Income recorded successfully!");
+      setPledge(false);
+      setPledgeDetails({ donor: "", description: "", outstandingAmount: "", dueDate: "" });
       setWalletSplits([]);
       setFormData({
         date: new Date().toISOString().split("T")[0],
@@ -418,6 +446,10 @@ const IncomeForm = ({ onBack }) => {
           {accountError && <p role="alert" className="mb-4 text-sm text-destructive">{accountError}</p>}
           {loadingAccounts && <p role="status" className="mb-4 text-sm text-muted-foreground">Loading accounting configuration...</p>}
           <form onSubmit={handleSubmit} className="space-y-6">
+            <div className="grid grid-cols-2 gap-2 rounded-xl bg-secondary/60 p-1">
+              <button type="button" disabled={isLoading || !!successMsg} className="rounded-lg bg-card px-3 py-2.5 text-sm font-semibold text-primary shadow-sm">New income</button>
+              <button type="button" disabled={isLoading || !!successMsg} onClick={onSettle} className="rounded-lg px-3 py-2.5 text-sm font-semibold text-muted-foreground hover:text-primary">Receive a pledge</button>
+            </div>
             <div className="flex items-center gap-3"><div className="icon-container bg-success-soft text-success"><TrendingUp size={20} /></div><div><h3 className="section-heading">Income details</h3><p className="text-xs text-muted-foreground">Provide the transaction information.</p></div></div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <FormField
@@ -479,19 +511,43 @@ const IncomeForm = ({ onBack }) => {
               </div>
 
               <FormField
-                label="Amount (GHS)"
+                label="Amount received (GHS)"
                 type="number"
                 name="amount"
                 value={formData.amount}
                 onChange={handleInputChange}
                 placeholder="0.00"
                 step="0.01"
+                min={pledge ? "0" : "0.01"}
                 required
                 disabled={isLoading}
               />
             </div>
 
-            <div className="flex items-center gap-3 border-t border-border pt-6"><div className="icon-container"><Wallet size={20} /></div><div><h3 className="section-heading">Wallet &amp; approval</h3><p className="text-xs text-muted-foreground">Allocate the income and record the approving authority.</p></div></div>
+            <section className="rounded-xl border border-border overflow-hidden">
+              <label className="flex items-start gap-3 p-4 cursor-pointer">
+                <input type="checkbox" className="mt-1 accent-primary" checked={pledge} disabled={isLoading || !!successMsg}
+                  onChange={e => {setPledge(e.target.checked); setErrorMsg("");}} />
+                <span><span className="block text-sm font-semibold">Record outstanding amount</span>
+                  <span className="block mt-1 text-xs text-muted-foreground">Use this when some or all of a promised contribution has not been received. Enter 0 as the amount received if nothing has been paid.</span></span>
+              </label>
+              {pledge && <fieldset disabled={isLoading || !!successMsg} className="min-w-0 border-t border-border p-4 space-y-4 animate-page-enter">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <FormField label="Donor / source" name="donor" value={pledgeDetails.donor} onChange={e => setPledgeDetails(old => ({...old, donor:e.target.value}))} required />
+                  <FormField label="Description" name="description" value={pledgeDetails.description} placeholder="e.g. Harvest pledge" onChange={e => setPledgeDetails(old => ({...old, description:e.target.value}))} required />
+                  <FormField label="Outstanding amount (GHS)" type="number" min="0.01" step="0.01" name="outstandingAmount" value={pledgeDetails.outstandingAmount} onChange={e => setPledgeDetails(old => ({...old, outstandingAmount:e.target.value}))} required />
+                  <FormField label="Expected payment date (optional)" type="date" name="dueDate" value={pledgeDetails.dueDate} onChange={e => setPledgeDetails(old => ({...old, dueDate:e.target.value}))} />
+                </div>
+                <div className="rounded-lg bg-secondary/50 p-3 space-y-2 text-sm tabular-nums">
+                  <div className="flex justify-between gap-2"><span className="text-muted-foreground">Total pledged</span><strong>GHS {money(((received ?? 0) + (outstanding ?? 0))/100)}</strong></div>
+                  <div className="flex justify-between gap-2"><span className="text-muted-foreground">Received now</span><strong>GHS {money((received ?? 0)/100)}</strong></div>
+                  <div className="flex justify-between gap-2 border-t border-border pt-2"><span className="font-medium">Outstanding</span><strong className="text-primary">GHS {money((outstanding ?? 0)/100)}</strong></div>
+                </div>
+              </fieldset>}
+            </section>
+
+            {!noReceipt && <>
+            <div className="flex items-center gap-3 border-t border-border pt-6"><div className="icon-container"><Wallet size={20} /></div><div><h3 className="section-heading">Destination wallets</h3><p className="text-xs text-muted-foreground">Allocate only the amount actually received.</p></div></div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="space-y-2">
                 <label htmlFor="income-sourceWalletId" className="block text-sm font-semibold text-foreground">
@@ -521,7 +577,7 @@ const IncomeForm = ({ onBack }) => {
                 </select>
               </div>
 
-              <FormField
+              {!pledge ? <FormField
                 label="Recorded by"
                 type="text"
                 name="recordedBy"
@@ -530,7 +586,7 @@ const IncomeForm = ({ onBack }) => {
                 placeholder="Enter recorder name"
                 required
                 disabled={isLoading}
-              />
+              /> : <div className="space-y-2"><p className="text-sm font-semibold">Recorded by</p><p className="text-sm py-2">{recorderName}</p></div>}
             </div>
 
             <WalletAllocationField wallets={walletList} primaryId={formData.sourceWalletId}
@@ -538,11 +594,13 @@ const IncomeForm = ({ onBack }) => {
               extras={walletSplits} onChange={setWalletSplits} entryType="income"
               disabled={isLoading || !!successMsg || loadingWallets} />
 
-            <div className="rounded-xl border border-success/15 bg-success-soft p-4" aria-live="polite">
+            </>}
+            {noReceipt && <p className="text-sm text-muted-foreground">No money has been received yet. This pledge will not change any wallet or income total.</p>}
+            {!noReceipt && <div className="rounded-xl border border-success/15 bg-success-soft p-4" aria-live="polite">
               <div className="flex items-center gap-2 text-success"><ArrowDownLeft size={18} /><span className="text-xs font-semibold uppercase tracking-wide">Income amount</span></div>
               <p className="financial-value text-2xl text-success mt-2">+GHS {(Number.isFinite(Number(formData.amount)) ? Number(formData.amount) : 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
               <p className="text-xs text-muted-foreground mt-2">{walletSplits.length ? "This amount will be credited to the selected wallets according to the allocation above." : selectedWallet ? `This amount will be added to ${selectedWallet.name} when saved.` : "Select a destination wallet to allocate this income."}</p>
-            </div>
+            </div>}
             <div className="flex flex-col sm:flex-row gap-3 pt-5 border-t border-border">
               <button
                 type="button"
@@ -554,10 +612,10 @@ const IncomeForm = ({ onBack }) => {
               </button>
               <button
                 type="submit"
-                disabled={isLoading || accountBusy || !!adding || !!successMsg || loadingWallets || walletList.length === 0}
+                disabled={isLoading || accountBusy || !!adding || !!successMsg || (!noReceipt && (loadingWallets || walletList.length === 0))}
                 className="flex-[2] px-4 py-3 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
               >
-                {isLoading ? "Recording..." : "Record Income"}
+                {isLoading ? "Recording..." : pledge ? "Save pledge" : "Record Income"}
               </button>
             </div>
           </form>
@@ -567,4 +625,9 @@ const IncomeForm = ({ onBack }) => {
   );
 };
 
-export default IncomeForm;
+export default function IncomeForm({ onBack, initialPledge = false }) {
+  const [settling, setSettling] = useState(false);
+  return settling
+    ? <FundSettlementForm direction="receive" onBack={() => setSettling(false)} />
+    : <RegularIncomeForm initialPledge={initialPledge} onBack={onBack} onSettle={() => setSettling(true)} />;
+}

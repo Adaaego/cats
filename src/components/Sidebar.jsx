@@ -45,7 +45,7 @@ const navigationGroups = [
       { id: "income-expense", label: "Financial Ledger", Icon: BookOpen },
       { id: "budget-management", label: "Budget Management", Icon: PiggyBank },
       { id: "monthly-reports", label: "Financial Reports", Icon: BarChart3 },
-      { id: "outstanding-obligations", label: "Outstanding Obligations", Icon: ClipboardList },
+      { id: "outstanding-obligations", label: "Outstanding Funds", Icon: ClipboardList },
     ],
   },
   {

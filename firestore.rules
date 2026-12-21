@@ -376,7 +376,7 @@ service cloud.firestore {
               userProfile().role == 'admin'
               && (
                 operationalCollection(collectionName)
-                || collectionName == 'audit_logs'
+                || collectionName in ['audit_logs', 'outstanding_receivables', 'receivable_receipts']
               )
             )
             || (
@@ -404,7 +404,7 @@ service cloud.firestore {
         // queries that could return another officer's financial records.
         allow read: if canReadWorkspace(organizationId)
           && userProfile().role == 'data_entry'
-          && collectionName in ['incomes', 'expenses', 'service-records']
+          && collectionName in ['incomes', 'expenses', 'service-records', 'outstanding_receivables']
           && resource.data.submittedByUid == request.auth.uid;
 
         // Officers may register members but cannot edit
@@ -438,25 +438,44 @@ service cloud.firestore {
         // writes would bypass wallet reconciliation and the immutable audit log.
         allow create: if canContribute(organizationId)
           && operationalCollection(collectionName)
-          && !(collectionName in ['attendanceRecords', 'service-records', 'serviceRecords'])
+          && !(collectionName in ['attendanceRecords', 'service-records', 'serviceRecords', 'obligation_payments'])
           && (collectionName != 'unified_ledger'
             || !(request.resource.data.get('sourceCollection', '') in ['service-records', 'serviceRecords']))
+          && (collectionName != 'outstanding_obligations'
+            || (request.resource.data.paidAmount == 0
+              && request.resource.data.status == 'unpaid'
+              && request.resource.data.amount > 0
+              && request.resource.data.outstandingAmount == request.resource.data.amount))
+          && (!(collectionName in ['incomes', 'expenses', 'unified_ledger'])
+            || !request.resource.data.keys().hasAny([
+              'receivableId', 'receivableReceiptId', 'obligationId', 'obligationPaymentId'
+            ]))
           && !request.resource.data.keys().hasAny(protectedFields());
 
         allow update: if canContribute(organizationId)
           && operationalCollection(collectionName)
-          && !(collectionName in ['attendanceRecords', 'service-records', 'serviceRecords'])
+          && !(collectionName in ['attendanceRecords', 'service-records', 'serviceRecords', 'obligation_payments', 'outstanding_obligations'])
           && (collectionName != 'unified_ledger'
             || (!(resource.data.get('sourceCollection', '') in ['service-records', 'serviceRecords'])
               && !(request.resource.data.get('sourceCollection', '') in ['service-records', 'serviceRecords'])))
+          && (!(collectionName in ['incomes', 'expenses', 'unified_ledger'])
+            || (!resource.data.keys().hasAny([
+              'receivableId', 'receivableReceiptId', 'obligationId', 'obligationPaymentId'
+            ]) && !request.resource.data.keys().hasAny([
+              'receivableId', 'receivableReceiptId', 'obligationId', 'obligationPaymentId'
+            ])))
           && !request.resource.data.diff(resource.data)
             .affectedKeys().hasAny(protectedFields());
 
         allow delete: if canContribute(organizationId)
           && operationalCollection(collectionName)
-          && !(collectionName in ['attendanceRecords', 'service-records', 'serviceRecords'])
+          && !(collectionName in ['attendanceRecords', 'service-records', 'serviceRecords', 'obligation_payments', 'outstanding_obligations'])
           && (collectionName != 'unified_ledger'
-            || !(resource.data.get('sourceCollection', '') in ['service-records', 'serviceRecords']));
+            || !(resource.data.get('sourceCollection', '') in ['service-records', 'serviceRecords']))
+          && (!(collectionName in ['incomes', 'expenses', 'unified_ledger'])
+            || !resource.data.keys().hasAny([
+              'receivableId', 'receivableReceiptId', 'obligationId', 'obligationPaymentId'
+            ]));
       }
     }
 

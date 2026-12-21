@@ -85,3 +85,7 @@ exports.submitOfficerEntry = require("./submitOfficerEntry").submitOfficerEntry;
 // Financial corrections must pass through the atomic server-side workflow.
 exports.correctServiceRecord =
   require("./correctServiceRecord").correctServiceRecord;
+
+// Record pledges and settle outstanding funds atomically.
+exports.manageOutstandingFunds =
+  require("./manageOutstandingFunds").manageOutstandingFunds;

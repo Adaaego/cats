@@ -1,3 +1,4 @@
+import { receivablesAtDate } from "../Lib/outstandingFundsService";
 import { exportTitle, printWithTitle } from "../Lib/exportNaming";
 import { createWorkspaceScope } from "../Lib/firestoreScope";
 import { useOrganization } from "../firebase/organizationContext";
@@ -56,10 +57,11 @@ const MonthlyReportsTab = () => {
   const [loadingExpenses,setLoadingExpenses] = useState(true);
   const [positionData,setPositionData] = useState({});
   const [positionError,setPositionError] = useState(false);
+  const [receivableError,setReceivableError] = useState(false);
   useEffect(() => {
-    const stops = ["wallets", "unified_ledger", "outstanding_obligations", "obligation_payments"].map(name => onSnapshot(scope.collection(name), snap => {
+    const stops = ["wallets", "unified_ledger", "outstanding_obligations", "obligation_payments", "outstanding_receivables", "receivable_receipts"].map(name => onSnapshot(scope.collection(name), snap => {
       setPositionData(old => ({...old, [name]: snap.docs.map(d => ({...d.data(), id:d.id}))}));
-    }, error => { console.error("Unable to load financial position", error); setPositionError(true); }));
+    }, error => { console.error("Unable to load financial position", error); if (["outstanding_receivables", "receivable_receipts"].includes(name)) setReceivableError(true); else setPositionError(true); }));
     return () => disposeSubscriptions(...stops);
   }, []);
   const [loadError,setLoadError] = useState(false);
@@ -174,6 +176,10 @@ const MonthlyReportsTab = () => {
   const obligationsKnown = positionReady && start<=end && obligations.every(o=>parseDate(o.incurredDate)&&validNumber(o.amount)&&validNumber(o.paidAmount??0)&&Math.abs(payments.filter(p=>p.obligationId===o.id).reduce((n,p)=>n+Number(p.amount),0)-Number(o.paidAmount??0))<0.01) && payments.every(p=>parseDate(p.date)&&validNumber(p.amount)&&obligations.some(o=>o.id===p.obligationId));
   const bills = obligations.filter(o=>parseDate(o.incurredDate)&&parseDate(o.incurredDate)<=end).map(o=>({id:o.id,name:o.description||o.payee||"Obligation",balance:Math.max(0,Number(o.amount)-payments.filter(p=>p.obligationId===o.id&&parseDate(p.date)<=end).reduce((n,p)=>n+Number(p.amount),0))})).filter(o=>o.balance>0.005);
   const owed = obligationsKnown ? bills.reduce((n,o)=>n+o.balance,0) : null;
+  const cutoff = `${end.getFullYear()}-${String(end.getMonth()+1).padStart(2,"0")}-${String(end.getDate()).padStart(2,"0")}`;
+  const receivablesReady = !receivableError && Array.isArray(positionData.outstanding_receivables) && Array.isArray(positionData.receivable_receipts);
+  const receivables = receivablesReady && start <= end ? receivablesAtDate(positionData.outstanding_receivables, positionData.receivable_receipts, cutoff) : null;
+  const expected = receivables === null ? null : receivables.reduce((sum,row)=>sum+row.balance,0);
   const showMoney = v => v===null ? "Unavailable" : money(v);
   // Annual reports group by calendar month; monthly reports retain their weekly breakdown.
   const weeks = annual ? MONTHS.map((label,i)=>({label,start:new Date(selectedYear,i,1),end:new Date(selectedYear,i+1,0)})) : getWeeks(selectedYear,selectedMonth);
@@ -212,7 +218,7 @@ const MonthlyReportsTab = () => {
         .accounts-print h3 { break-after:avoid; }
       }
     `}</style>
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow text-primary mb-2">Parish finances</p><h2 className="page-heading">Financial Reports</h2><p className="page-description mt-2">Prepare monthly or annual accounts and comparative statements.</p></div><button type="button" disabled={invalidCount>0 || !positionReady || start>end} onClick={handlePrint} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"><Printer size={16}/>Print report</button></div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow text-primary mb-2">Parish finances</p><h2 className="page-heading">Financial Reports</h2><p className="page-description mt-2">Prepare monthly or annual accounts and comparative statements.</p></div><button type="button" disabled={invalidCount>0 || !positionReady || !receivablesReady || start>end} onClick={handlePrint} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"><Printer size={16}/>Print report</button></div>
     <p className="text-xs text-muted-foreground print:hidden">In the print dialog, turn off headers and footers if your browser displays the page URL.</p>
     <div className="surface-card p-4 flex flex-wrap gap-4 items-end">
       <label className="flex flex-col gap-1 text-sm font-medium">Report<select className="rounded-lg border border-input bg-card p-2" value={reportView} onChange={e=>setReportView(e.target.value)}>{Object.entries(titles).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
@@ -262,6 +268,15 @@ const MonthlyReportsTab = () => {
         {difference!==null && Math.abs(difference)>0.01 && <p role="alert" className="text-sm text-destructive">Recorded income and expenditure do not reconcile with wallet movements. Review the difference before signing.</p>}
       </section>
       <section className="space-y-2"><h3 className="section-heading">Final cash analysis</h3><table className={tableClass}><tbody>{cashRows.map(w=><tr key={w.id}><td className={cell}>{w.name}</td><td className={numberCell}>{showMoney(positionReady?w.balance:null)}</td></tr>)}<tr className="font-bold bg-secondary"><td className={cell}>Total cash and bank balances</td><td className={numberCell}>{showMoney(closing)}</td></tr></tbody></table></section>
+      <section className="space-y-2">
+        <h3 className="section-heading">Outstanding contributions</h3>
+        <table className={tableClass}><tbody>
+          {receivables?.map(row => <tr key={row.id}><td className={cell}>{row.name} · {row.donor}</td><td className={numberCell}>{money(row.balance)}</td></tr>)}
+          <tr className="bg-secondary font-semibold"><td className={cell}>Total funds to receive</td><td className={numberCell}>{showMoney(expected)}</td></tr>
+        </tbody></table>
+        <p className="text-xs text-muted-foreground">Expected receipts are excluded from cash, income and available funds until received.</p>
+        {receivables === null && <p className="text-sm text-muted-foreground">Outstanding contribution history unavailable until receipt data is complete.</p>}
+      </section>
       <section className="space-y-2"><h3 className="section-heading">Outstanding obligations</h3><table className={tableClass}><tbody>{obligationsKnown && bills.map(o=><tr key={o.id}><td className={cell}>{o.name}</td><td className={`${numberCell} text-destructive`}>{money(o.balance)}</td></tr>)}<tr className="font-bold"><td className={cell}>Total outstanding obligations</td><td className={`${numberCell} text-destructive`}>{showMoney(owed)}</td></tr><tr className="font-bold bg-secondary"><td className={cell}>Net available funds</td><td className={numberCell}>{showMoney(closing===null||owed===null?null:closing-owed)}</td></tr></tbody></table>{!obligationsKnown && <p className="text-sm text-muted-foreground">Historical obligations unavailable until payment history is complete.</p>}</section>
       <div className="report-signoff grid grid-cols-2 gap-8 pt-10 text-xs text-muted-foreground"><div className="border-t border-border pt-2">Prepared by / Date</div><div className="border-t border-border pt-2">Reviewed by / Date</div></div>
     </article>

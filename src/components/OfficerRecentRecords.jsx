@@ -3,15 +3,15 @@ import { onSnapshot, query, where } from "firebase/firestore";
 import { createWorkspaceScope } from "../Lib/firestoreScope";
 import { serviceWalletName } from "../Lib/serviceWallets";
 
-const collections = ["incomes", "expenses", "service-records"];
-const labels = { income: "Income", expense: "Expense", sunday: "Sunday Service", midweek: "Midweek Service", special: "Special Service / Event" };
+const collections = ["incomes", "expenses", "service-records", "outstanding_receivables"];
+const labels = { pledge: "Pledge recorded", income: "Income", expense: "Expense", sunday: "Sunday Service", midweek: "Midweek Service", special: "Special Service / Event" };
 const money = new Intl.NumberFormat("en-GH", { style: "currency", currency: "GHS" });
 
 // Service records store individual collections of money rather than a single
 // amount in every case. Use the same offering fields saved by the callable.
 function normalizeRecord(collection, snapshot) {
   const data = snapshot.data();
-  const kind = collection === "incomes" ? "income" : collection === "expenses" ? "expense" : data.serviceType || ({ "sunday-service": "sunday", "mid-week-service": "midweek", "special-service": "special" }[data.type]);
+  const kind = collection === "outstanding_receivables" ? "pledge" : collection === "incomes" ? "income" : collection === "expenses" ? "expense" : data.serviceType || ({ "sunday-service": "sunday", "mid-week-service": "midweek", "special-service": "special" }[data.type]);
   const amount = kind === "sunday" ? data.totalAmount ?? [data.offering, data.childrenOffering, data.contributions, data.tithe].reduce((sum, value) => sum + Number(value || 0), 0) : collection === "service-records" ? (data.totalAmount ?? data.offering) : data.amount;
   return { ...data, key: `${collection}/${snapshot.id}`, kind, amount, submittedAt: data.timestamp?.toMillis?.() ?? data.createdAt?.toMillis?.() ?? 0 };
 }
@@ -55,7 +55,7 @@ export default function OfficerRecentRecords({ workspace, uid }) {
   const failed = collections.some((name) => sources[name]?.error);
   const records = collections.flatMap((name) => sources[name]?.records || []).sort((a, b) => b.submittedAt - a.submittedAt || String(b.date || "").localeCompare(String(a.date || "")) || a.key.localeCompare(b.key));
   const term = search.trim().toLowerCase();
-  const filtered = records.filter((record) => (filter === "all" || record.kind === filter) && [labels[record.kind], record.incomeType, record.expenseType, record.eventName, record.recordedBy, record.approvedBy, serviceWalletName(record), record.date, record.itemCategory].some((value) => String(value || "").toLowerCase().includes(term)));
+  const filtered = records.filter((record) => (filter === "all" || record.kind === filter) && [labels[record.kind], record.incomeType, record.expenseType, record.eventName, record.donor, record.description, record.recordedBy, record.approvedBy, serviceWalletName(record), record.date, record.itemCategory].some((value) => String(value || "").toLowerCase().includes(term)));
 
   return (
     <section className="surface-card min-w-0 space-y-4 p-4 sm:p-5">
@@ -86,14 +86,14 @@ export default function OfficerRecentRecords({ workspace, uid }) {
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
                 <p className="break-words font-semibold">{labels[record.kind] || "Service record"}</p>
-                <p className="break-words text-sm text-muted-foreground">{record.incomeType || record.expenseType || record.eventName || (record.serviceNumber ? `Service ${record.serviceNumber}` : "")}</p>
+                <p className="break-words text-sm text-muted-foreground">{record.description || record.incomeType || record.expenseType || record.eventName || (record.serviceNumber ? `Service ${record.serviceNumber}` : "")}</p>
               </div>
-              <p className={`font-semibold tabular-nums ${record.kind === "expense" ? "text-destructive" : "text-primary"}`}>{record.amount != null && Number.isFinite(Number(record.amount)) ? money.format(Number(record.amount)) : "—"}</p>
+              <p className={`font-semibold tabular-nums ${record.kind === "expense" ? "text-destructive" : "text-primary"}`}>{record.kind === "pledge" ? "Pledged: " : ""}{record.amount != null && Number.isFinite(Number(record.amount)) ? money.format(Number(record.amount)) : "—"}</p>
             </div>
             <div className="grid gap-1 text-sm text-muted-foreground sm:grid-cols-2">
               <p>Record date: {formatDate(record.date)}</p>
               <p className="break-words">{record.kind === "expense" ? "Approved by" : "Recorded by"}: {record.kind === "expense" ? record.approvedBy || "—" : record.recordedBy || "—"}</p>
-              <p className="break-words">{record.walletAllocationVersion === 1 ? "Wallets" : "Wallet"}: {serviceWalletName(record) || "—"}</p>
+              {record.kind === "pledge" ? <><p className="break-words">Donor: {record.donor || "—"}</p><p>Outstanding: {money.format(Number(record.outstandingAmount || 0))} · not cash income</p></> : <p className="break-words">{record.walletAllocationVersion === 1 ? "Wallets" : "Wallet"}: {serviceWalletName(record) || "—"}</p>}
               <p>Submitted: {record.submittedAt ? new Date(record.submittedAt).toLocaleString("en-GB") : "—"}</p>
             </div>
           </article>

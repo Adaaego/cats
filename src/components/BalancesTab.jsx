@@ -1,3 +1,4 @@
+import { subscribeToReceivables, remainingFunds } from "../Lib/outstandingFundsService";
 import { createWorkspaceScope } from "../Lib/firestoreScope";
 import { useOrganization } from "../firebase/organizationContext";
 import { disposeSubscriptions } from "../Lib/disposeSubscriptions";
@@ -410,6 +411,12 @@ const BalancesTab = () => {
   const [walletList, setWalletList] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [obligations, setObligations] = useState([]);
+  const [receivables, setReceivables] = useState([]);
+  const [receivablesReady, setReceivablesReady] = useState(false);
+  const [receivablesError, setReceivablesError] = useState("");
+  useEffect(() => subscribeToReceivables(workspace, rows => {
+    setReceivables(rows); setReceivablesReady(true); setReceivablesError("");
+  }, err => { console.error("Unable to load pledges", err); setReceivablesError("Unable to load funds to receive."); setReceivablesReady(false); }), [workspace.organizationId]);
   const [loadingObligations, setLoadingObligations] = useState(true);
   const [obligationError, setObligationError] = useState("");
   const [walletError, setWalletError] = useState("");
@@ -582,6 +589,7 @@ const BalancesTab = () => {
     [obligations]
   );
 
+  const expectedFunds = receivables.reduce((sum, row) => sum + Math.round(remainingFunds(row) * 100), 0) / 100;
   const uncommittedFunds =
     Math.round((totalWalletsBalance - totalOutstanding) * 100) / 100;
   const summaryReady = !loadingWallets && !loadingObligations && !walletError && !obligationError;
@@ -629,15 +637,23 @@ const BalancesTab = () => {
 
       {/* Parish-wide commitments are not allocated to individual wallets. */}
       <section className="space-y-4" aria-label="Financial commitments">
-        {(walletError || obligationError) && (
+        {(walletError || obligationError || receivablesError) && (
           <p role="alert" className="text-sm text-destructive">
-            {[walletError, obligationError].filter(Boolean).join(" ")}
+            {[walletError, obligationError, receivablesError].filter(Boolean).join(" ")}
           </p>
         )}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
           <div className="surface-card p-5 sm:p-6">
             <div className="flex items-center justify-between gap-3">
-              <p className="text-sm text-muted-foreground">Outstanding obligations</p>
+              <p className="text-sm text-muted-foreground">Funds to receive</p>
+              <ClipboardList size={20} className="text-primary" />
+            </div>
+            <p className="financial-value break-words text-2xl text-primary mt-3">{receivablesReady ? formatCurrency(expectedFunds) : "—"}</p>
+            <p className="text-xs text-muted-foreground mt-2">Expected contributions, not included in wallet balances.</p>
+          </div>
+          <div className="surface-card p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">Funds to pay</p>
               <ClipboardList size={20} className="text-warning" />
             </div>
             <p className="financial-value break-words text-2xl text-warning mt-3">
