@@ -93,3 +93,7 @@ exports.manageOutstandingFunds =
 // Correct ordinary income and expense postings with an immutable audit.
 exports.correctFinancialTransaction =
 require("./correctFinancialTransaction").correctFinancialTransaction;
+
+exports.manageWalletTransfer =
+  require("./manageWalletTransfer").manageWalletTransfer;
+

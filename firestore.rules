@@ -376,7 +376,10 @@ service cloud.firestore {
               userProfile().role == 'admin'
               && (
                 operationalCollection(collectionName)
-                || collectionName in ['audit_logs', 'outstanding_receivables', 'receivable_receipts']
+                // Transfers are readable here, but excluded from the generic
+                // operational write allowlist. Only the callable may post them.
+                || collectionName in ['audit_logs', 'outstanding_receivables',
+                  'receivable_receipts', 'wallet_transfers']
               )
             )
             || (

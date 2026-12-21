@@ -32,6 +32,7 @@ function readOnlyReason(record) {
   if (["receivableId", "receivableReceiptId"].some(owns)) return "This receipt is linked to a pledge. Correct it in Outstanding Funds → Funds to receive → View receipts & corrections.";
   if (["obligationId", "obligationPaymentId"].some(owns)) return "This payment is linked to an obligation. Correct it in Outstanding Funds → Funds to pay → View payments & corrections.";
   if (["serviceRecordId", "serviceId", "attendanceSessionId", "collectionFieldId"].some(owns)) return "This transaction is linked to a service. Use the Service Records page to correct collections.";
+  if (owns("transferId")) return "This expense is a transfer charge. Correct it in Wallets & Balances → Transfer history → View details.";
   if (["pendingFundId", "pendingTransactionId", "settlementId", "reconciliationId", "transferId"].some(owns)) return "This transaction is linked to another financial workflow.";
   if (!record.sourceWalletId || !record.categoryId || !record.accountItemId ||
       !record.submittedByUid || !record.timestamp || !record.date) {
@@ -279,7 +280,7 @@ export default function FinancialTransactionDetail({ record, kind, workspace, on
       </dl>
       <section className="space-y-2"><h3 className="text-sm font-semibold">{kind === "income" ? "Destination wallets" : "Source wallets"}</h3><WalletTable rows={allocations(record)} /></section>
       {editing && canEdit && <CorrectionForm record={record} kind={kind} workspace={workspace} onBusy={setBusy} onCancel={() => setEditing(false)} onSaved={revision => { setEditing(false); setSavedRevision(revision); }} />}
-      {!["receivableId", "receivableReceiptId", "obligationId", "obligationPaymentId"].some(key => Object.prototype.hasOwnProperty.call(record, key)) && <AuditHistory record={record} workspace={workspace} kind={kind} />}
+      {!["receivableId", "receivableReceiptId", "obligationId", "obligationPaymentId", "transferId"].some(key => Object.prototype.hasOwnProperty.call(record, key)) && <AuditHistory record={record} workspace={workspace} kind={kind} />}
     </div>
   </dialog>;
 }

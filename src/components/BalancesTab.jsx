@@ -1,3 +1,5 @@
+import WalletTransfers, { WalletTransferForm } from "./WalletTransfers";
+import { recentWalletActivity } from "../Lib/walletTransfers";
 import { subscribeToReceivables, remainingFunds } from "../Lib/outstandingFundsService";
 import { createWorkspaceScope } from "../Lib/firestoreScope";
 import { useOrganization } from "../firebase/organizationContext";
@@ -21,6 +23,7 @@ import {
   Plus,
   Wallet,
   ClipboardList,
+  ArrowRightLeft,
 } from "lucide-react";
 
 /*
@@ -126,6 +129,7 @@ const normalizeTransaction = (id, data) => {
       data?.timestamp ||
       data?.createdAt ||
       null,
+    timestamp: data?.timestamp || data?.createdAt || null,
     description:
       data?.collectionName ||
       data?.description ||
@@ -410,6 +414,12 @@ const BalancesTab = () => {
   const scope = createWorkspaceScope(workspace);
   const [walletList, setWalletList] = useState([]);
   const [transactions, setTransactions] = useState([]);
+  const [transfers, setTransfers] = useState([]);
+  const [loadingTransfers, setLoadingTransfers] = useState(true);
+  const [transferError, setTransferError] = useState("");
+  const [ledgerError, setLedgerError] = useState("");
+  const [showTransfer, setShowTransfer] = useState(false);
+  const [transferNotice, setTransferNotice] = useState("");
   const [obligations, setObligations] = useState([]);
   const [receivables, setReceivables] = useState([]);
   const [receivablesReady, setReceivablesReady] = useState(false);
@@ -479,35 +489,33 @@ const BalancesTab = () => {
               docSnap.id,
               docSnap.data()
             )
-          )
-          .sort((a, b) => {
-            const aDate =
-              typeof a.date?.toDate === "function"
-                ? a.date.toDate().getTime()
-                : new Date(
-                    a.date || 0
-                  ).getTime();
+          );
 
-            const bDate =
-              typeof b.date?.toDate === "function"
-                ? b.date.toDate().getTime()
-                : new Date(
-                    b.date || 0
-                  ).getTime();
-
-            return bDate - aDate;
-          });
-
+        setLedgerError("");
         setTransactions(ledgerData);
         setLoadingTransactions(false);
       },
       (error) => {
+        setLedgerError("Unable to load recent transactions.");
         console.error(
           "Error loading transactions:",
           error
         );
 
         setLoadingTransactions(false);
+      }
+    );
+
+    const unsubscribeTransfers = onSnapshot(scope.collection("wallet_transfers"),
+      snapshot => {
+        setTransfers(snapshot.docs.map(doc => ({...doc.data(), id: doc.id})));
+        setTransferError("");
+        setLoadingTransfers(false);
+      },
+      error => {
+        console.error("Unable to load transfer history", error);
+        setTransferError("Unable to load transfers. Check your connection and permissions.");
+        setLoadingTransfers(false);
       }
     );
 
@@ -526,7 +534,7 @@ const BalancesTab = () => {
 
     return () => {
       // Attempt every cleanup even if one Firestore listener fails to detach.
-      disposeSubscriptions(unsubscribeObligations, unsubscribeWallets, unsubscribeLedger);
+      disposeSubscriptions(unsubscribeObligations, unsubscribeWallets, unsubscribeLedger, unsubscribeTransfers);
     };
   }, []);
 
@@ -553,20 +561,11 @@ const BalancesTab = () => {
     };
   };
 
-  /*
-   * When no wallet is selected the table shows all transactions.
-   * Otherwise it shows only transactions assigned to the selected wallet.
-   */
-  const filteredTransactions = useMemo(() => {
-    if (!selectedWallet) {
-      return transactions;
-    }
-
-    return transactions.filter(
-      (transaction) =>
-        transaction.walletId === selectedWallet
-    );
-  }, [transactions, selectedWallet]);
+  // Limit only the displayed activity, not the underlying financial history.
+  const filteredTransactions = useMemo(
+    () => recentWalletActivity(transactions, transfers, selectedWallet),
+    [transactions, transfers, selectedWallet]
+  );
 
   /*
    * The total balance is derived from the wallet list rather than
@@ -707,8 +706,15 @@ const BalancesTab = () => {
             </p>
           </div>
 
+          <div className="flex flex-wrap items-center gap-2">
+            {workspace.can("finance.create") && <button
+              type="button"
+              disabled={loadingWallets || loadingTransfers || !!walletError || !!transferError || walletList.length < 2 || showCreateWallet || showTransfer}
+              onClick={() => { setTransferNotice(""); setShowTransfer(true); }}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-primary/30 bg-card px-4 py-2.5 text-sm font-medium text-primary transition hover:bg-secondary disabled:opacity-40"
+            ><ArrowRightLeft size={16}/> Transfer funds</button>}
           <button
-            disabled={!workspace.can("finance.create")}
+            disabled={!workspace.can("finance.create") || showTransfer}
             onClick={() =>
               setShowCreateWallet(
                 (previous) => !previous
@@ -749,6 +755,7 @@ const BalancesTab = () => {
               </>
             )}
           </button>
+          </div>
         </div>
 
         <div className="mb-5">
@@ -762,6 +769,14 @@ const BalancesTab = () => {
             }
           />
         </div>
+
+        {transferNotice && <div role="status" className="mb-4 rounded-lg border border-primary/20 bg-secondary/50 p-3 text-sm text-primary">{transferNotice}</div>}
+        {showTransfer && workspace.can("finance.create") && <div className="mb-5"><WalletTransferForm
+          workspace={workspace}
+          wallets={walletList}
+          onCancel={() => setShowTransfer(false)}
+          onSaved={message => { setShowTransfer(false); setTransferNotice(message); }}
+        /></div>}
 
         {loadingWallets ? (
           <div className="bg-card border border-border rounded-2xl py-12 text-center text-[15px] text-muted-foreground">
@@ -882,7 +897,7 @@ const BalancesTab = () => {
             </h2>
 
             <p className="text-[14px] text-muted-foreground mt-1">
-              Review recent income and expense activity across church wallets.
+              Showing the last 10 transactions. See Financial Ledger for full income and expense history.
             </p>
           </div>
 
@@ -961,7 +976,7 @@ const BalancesTab = () => {
               </thead>
 
               <tbody>
-                {loadingTransactions ? (
+                {loadingTransactions || loadingTransfers ? (
                   <tr>
                     <td
                       colSpan={6}
@@ -970,6 +985,8 @@ const BalancesTab = () => {
                       Loading transactions...
                     </td>
                   </tr>
+                ) : ledgerError || transferError ? (
+                  <tr><td colSpan={6} role="alert" className="px-6 py-8 text-center text-sm text-destructive">{ledgerError || transferError}</td></tr>
                 ) : filteredTransactions.length ===
                   0 ? (
                   <tr>
@@ -1009,13 +1026,13 @@ const BalancesTab = () => {
                               transaction.type ===
                               "income"
                                 ? "bg-success-soft text-success"
-                                : "bg-destructive-soft text-destructive"
+                                : transaction.type === "transfer" ? "bg-secondary text-primary" : "bg-destructive-soft text-destructive"
                             }`}
                           >
                             {transaction.type ===
                             "income"
                               ? "Income"
-                              : "Expense"}
+                              : transaction.type === "transfer" ? "Transfer" : "Expense"}
                           </span>
                         </td>
 
@@ -1025,13 +1042,13 @@ const BalancesTab = () => {
                               transaction.type ===
                               "income"
                                 ? "text-success"
-                                : "text-destructive"
+                                : transaction.type === "transfer" ? "text-foreground" : "text-destructive"
                             }`}
                           >
                             {transaction.type ===
                             "income"
                               ? "+"
-                              : "-"}
+                              : transaction.type === "transfer" ? transaction.direction : "-"}
                             {formatCurrency(
                               transaction.amount
                             )}
@@ -1055,6 +1072,8 @@ const BalancesTab = () => {
           </div>
         </div>
       </section>
+      <WalletTransfers workspace={workspace} wallets={walletList} transfers={transfers}
+        loading={loadingTransfers} error={transferError}/>
     </div>
   );
 };

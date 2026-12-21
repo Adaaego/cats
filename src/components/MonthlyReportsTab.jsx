@@ -1,3 +1,4 @@
+import { transferMovement } from "../Lib/walletTransfers";
 import { receivablesAtDate, obligationsAtDate } from "../Lib/outstandingFundsService";
 import { exportTitle, printWithTitle } from "../Lib/exportNaming";
 import { createWorkspaceScope } from "../Lib/firestoreScope";
@@ -59,7 +60,7 @@ const MonthlyReportsTab = () => {
   const [positionError,setPositionError] = useState(false);
   const [receivableError,setReceivableError] = useState(false);
   useEffect(() => {
-    const stops = ["wallets", "unified_ledger", "outstanding_obligations", "obligation_payments", "outstanding_receivables", "receivable_receipts"].map(name => onSnapshot(scope.collection(name), snap => {
+    const stops = ["wallets", "unified_ledger", "wallet_transfers", "outstanding_obligations", "obligation_payments", "outstanding_receivables", "receivable_receipts"].map(name => onSnapshot(scope.collection(name), snap => {
       setPositionData(old => ({...old, [name]: snap.docs.map(d => ({...d.data(), id:d.id}))}));
     }, error => { console.error("Unable to load financial position", error); if (["outstanding_receivables", "receivable_receipts"].includes(name)) setReceivableError(true); else setPositionError(true); }));
     return () => disposeSubscriptions(...stops);
@@ -148,27 +149,33 @@ const MonthlyReportsTab = () => {
   const expense = total(current,"expense");
   const movement = income-expense;
   // Reconstruct balances from opening deposits and dated ledger movements, not today's balance.
-  const positionReady = !positionError && ["wallets", "unified_ledger", "outstanding_obligations", "obligation_payments"].every(k => Array.isArray(positionData[k]));
+  const positionReady = !positionError && ["wallets", "unified_ledger", "wallet_transfers", "outstanding_obligations", "obligation_payments"].every(k => Array.isArray(positionData[k]));
   const wallets = positionData.wallets || [];
   const ledger = positionData.unified_ledger || [];
+  const transfers = positionData.wallet_transfers || [];
   const obligations = positionData.outstanding_obligations || [];
   const payments = positionData.obligation_payments || [];
   const validNumber = v => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
   const validLedger = ledger.every(l => parseDate(l.date) && validNumber(l.amount) && Number(l.amount)>=0 && ["income","expense"].includes(l.entryType) && wallets.some(w=>w.id===l.walletId));
+  // Both sides of a transfer are reconstructed at its original date. Fees
+  // are already in the expense ledger, so they must not be deducted twice.
+  const validTransfers = transfers.every(t => parseDate(t.date) && validNumber(t.amount) &&
+    Number(t.amount) >= 0 && t.fromWalletId !== t.toWalletId &&
+    wallets.some(w => w.id === t.fromWalletId) && wallets.some(w => w.id === t.toWalletId));
   const walletBalance = (w, cutoff) => {
     const created = parseDate(w.createdAt);
-    if (!created || !validNumber(w.openingBalance) || !validLedger) return null;
+    if (!created || !validNumber(w.openingBalance) || !validLedger || !validTransfers) return null;
     const entries = ledger.filter(l=>l.walletId===w.id);
     const sum = list => list.reduce((n,l)=>n+(l.entryType==="income"?1:-1)*Number(l.amount),0);
-    const reconstructed = Number(w.openingBalance)+sum(entries);
+    const reconstructed = Number(w.openingBalance)+sum(entries)+transferMovement(transfers,w.id);
     const stored = w.currentBalance ?? w.value ?? w.balance;
     if (!validNumber(stored) || Math.abs(reconstructed-Number(stored))>0.01) return null;
-    return (created<=cutoff?Number(w.openingBalance):0)+sum(entries.filter(l=>parseDate(l.date)<=cutoff));
+    return (created<=cutoff?Number(w.openingBalance):0)+sum(entries.filter(l=>parseDate(l.date)<=cutoff)) + transferMovement(transfers,w.id,t=>parseDate(t.date)<=cutoff);
   };
   const openingDate = new Date(start.getFullYear(),start.getMonth(),start.getDate()-1);
   const cashRows = wallets.filter(w=>!parseDate(w.createdAt)||parseDate(w.createdAt)<=end||ledger.some(l=>l.walletId===w.id&&parseDate(l.date)<=end)).map(w=>({id:w.id,name:w.name,balance:walletBalance(w,end)}));
   const openingValues = wallets.map(w=>walletBalance(w,openingDate));
-  const cashKnown = positionReady && validLedger && cashRows.every(w=>w.balance!==null) && openingValues.every(v=>v!==null) && start<=end;
+  const cashKnown = positionReady && validLedger && validTransfers && cashRows.every(w=>w.balance!==null) && openingValues.every(v=>v!==null) && start<=end;
   const opening = cashKnown ? openingValues.reduce((a,b)=>a+b,0) : null;
   const closing = cashKnown ? cashRows.reduce((a,b)=>a+b.balance,0) : null;
   const openingDeposits = cashKnown ? wallets.filter(w=>parseDate(w.createdAt)>=start&&parseDate(w.createdAt)<=end).reduce((n,w)=>n+Number(w.openingBalance),0) : null;

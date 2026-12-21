@@ -5,6 +5,7 @@ import { db } from "../firebase/firebase.js";
 // collection or accidentally fall back to the old single-parish database.
 export const WORKSPACE_COLLECTIONS = Object.freeze([
   "wallets",
+  "wallet_transfers",
   "incomes",
   "expenses",
   "unified_ledger",
