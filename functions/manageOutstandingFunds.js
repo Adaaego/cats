@@ -77,7 +77,7 @@ async function authorize(tx, db, request, organizationId) {
       !["parish", "church", "branch"].includes(o.type)) {
     denied();
   }
-  return {org, uid, actor: text(profile.displayName || request.auth.token.name ||
+  return {org, uid, role: profile.role, actor: text(profile.displayName || request.auth.token.name ||
     request.auth.token.email || uid)};
 }
 
@@ -181,15 +181,284 @@ function postCash(tx, org, options) {
   return {recordId: record.id, ledgerIds, allocations};
 }
 
+// Settlements and amendments share the revision so an administrator cannot
+// overwrite a newer receipt recorded by an officer while the editor was open.
+const revision = (row) => {
+  const n = row.fundRevision ?? 0;
+  if (!Number.isSafeInteger(n) || n < 0) {
+    fail("Invalid commitment revision.");
+  }
+  return n;
+};
+const fundStatus = (remaining, settled, waived) => remaining === 0 ?
+  (waived > 0 ? "waived" : "paid") : settled > 0 ? "partial" : "unpaid";
+const conflict = (message) => {
+  throw new HttpsError("failed-precondition", message);
+};
+const same = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+const summary = (amount, settled, waived) => ({
+  amount: amount / 100, settled: settled / 100, waived: waived / 100,
+  remaining: (amount - settled - waived) / 100,
+  status: fundStatus(amount - settled - waived, settled, waived),
+});
+
+// Validate the complete history, including past waivers, before changing any
+// money. A correction restates the original date; a waiver takes effect today.
+function validateHistory(entries, events, start, expected, settled, waived) {
+  if (!Array.isArray(events)) {
+    conflict("Waiver history is invalid.");
+  }
+  let cash = 0;
+  let released = 0;
+  const dated = new Map();
+  const add = (date, cashDelta, waiverDelta) => {
+    if (validDate(date) < start) {
+      conflict("A settlement predates the commitment.");
+    }
+    const part = dated.get(date) || [0, 0];
+    dated.set(date, [part[0] + cashDelta, part[1] + waiverDelta]);
+  };
+  for (const entry of entries) {
+    add(entry.date, cents(entry.amount), 0);
+  }
+  let last = start;
+  for (const event of events) {
+    if (!event || typeof event.amount !== "number" || !event.amount || event.date < last) {
+      conflict("Waiver history is invalid.");
+    }
+    const delta = Math.sign(event.amount) * cents(Math.abs(event.amount));
+    released += delta;
+    if (released < 0) {
+      conflict("Waiver history is invalid.");
+    }
+    last = event.date;
+    add(event.date, 0, delta);
+  }
+  released = 0;
+  for (const date of [...dated.keys()].sort()) {
+    const [a, b] = dated.get(date);
+    cash += a;
+    released += b;
+    if (released < 0 || cash + released > expected) {
+      conflict("The corrected total conflicts with previously recorded settlements or waivers. Review the history first.");
+    }
+  }
+  if (cash !== settled || released !== waived) {
+    conflict("The commitment and its settlement history do not agree. No changes were saved.");
+  }
+}
+
+// Only the original destination/source wallets can be corrected here. A
+// real transfer between different wallets is a separate financial operation.
+async function prepareSettlementCorrection(tx, org, entry, entryId, caseId, pay, p) {
+  const kind = pay ? "expense" : "income";
+  const sourceCollection = kind + "s";
+  const linkField = pay ? "obligationId" : "receivableId";
+  const receiptField = pay ? "obligationPaymentId" : "receivableReceiptId";
+  const recordId = id(entry[kind + "Id"]);
+  const recordRef = org.collection(sourceCollection).doc(recordId);
+  const [sourceSnap, ledgerSnap] = await Promise.all([
+    tx.get(recordRef),
+    tx.get(org.collection("unified_ledger").where("sourceRecordId", "==", recordId)),
+  ]);
+  const source = sourceSnap.data();
+  const oldTotal = cents(entry.amount);
+  const ledgerDocs = ledgerSnap.docs.filter((d) => d.data().sourceCollection === sourceCollection);
+  const links = entry.ledgerIds || (entry.ledgerId ? [entry.ledgerId] : []);
+  if (!source || source[linkField] !== caseId || source[receiptField] !== entryId ||
+      entry[receiptField] !== entryId || cents(source.amount) !== oldTotal ||
+      source.date !== entry.date || source.submittedByUid !== entry.submittedByUid ||
+      !Array.isArray(links) || !links.length || new Set(links).size !== links.length ||
+      links.length !== ledgerDocs.length || ledgerDocs.some((d) => !links.includes(d.id))) {
+    conflict("Original receipt/payment ledger links are missing or inconsistent. No changes were saved.");
+  }
+  const old = entry.walletAllocations || [{walletId: entry.walletId, walletName: entry.walletName, amount: entry.amount}];
+  const sourceParts = source.walletAllocations || [{walletId: source.sourceWalletId, walletName: source.sourceWalletName, amount: source.amount}];
+  if (!Array.isArray(old) || old.length < 1 || old.length > 5 ||
+      old[0].walletId !== source.sourceWalletId || entry.walletId !== source.sourceWalletId ||
+      !same(old, sourceParts) || new Set(old.map((w) => w.walletId)).size !== old.length ||
+      old.reduce((n, w) => n + cents(w.amount), 0) !== oldTotal) {
+    conflict("Original wallet allocations are inconsistent.");
+  }
+  const account = snapshotAccount(source, kind);
+  const rows = new Map();
+  for (const doc of ledgerDocs) {
+    const r = doc.data();
+    const part = old.find((w) => w.walletId === r.walletId);
+    if (!part || rows.has(r.walletId) || r[linkField] !== caseId ||
+        r[receiptField] !== entryId || r.entryType !== kind ||
+        r.date !== entry.date || r.monthKey !== entry.date.slice(0, 7) ||
+        r.submittedByUid !== source.submittedByUid ||
+        r.budgetCode !== account[kind + "Code"] ||
+        !same(snapshotAccount(r, kind), account) ||
+        cents(r.amount) !== cents(part.amount) || r.walletName !== part.walletName) {
+      conflict("Original ledger allocations are inconsistent.");
+    }
+    rows.set(r.walletId, doc);
+  }
+  if (old.some((w) => w.amount > 0 && !rows.has(w.walletId))) {
+    conflict("An original ledger posting is missing.");
+  }
+  const requested = p.walletAllocations;
+  if (!Array.isArray(requested) || requested.length !== old.length ||
+      new Set(requested.map((w) => w?.walletId)).size !== old.length) fail("Enter an amount for each original wallet.");
+  const next = old.map((w) => {
+    const part = requested.find((item) => item?.walletId === w.walletId);
+    if (!part) {
+      fail("Use the original wallets.");
+    }
+    return {walletId: id(w.walletId), walletName: text(w.walletName), amount: cents(part.amount) / 100};
+  });
+  const total = next.reduce((n, w) => n + cents(w.amount), 0);
+  if (total !== cents(p.amount) || total > 10000000000) {
+    fail("Wallet amounts must equal the corrected receipt or payment.");
+  }
+  if (same(old, next)) {
+    fail("No change to save.");
+  }
+  const walletSnaps = await Promise.all(old.map((w) => tx.get(org.collection("wallets").doc(w.walletId))));
+  const changes = next.map((w, i) => {
+    const snap = walletSnaps[i];
+    if (!snap.exists) {
+      conflict("An original wallet is missing.");
+    }
+    const balance = Number(snap.data().currentBalance ?? snap.data().value);
+    const previous = Math.round(balance * 100);
+    const delta = (cents(w.amount) - cents(old[i].amount)) * (pay ? -1 : 1);
+    if (!Number.isSafeInteger(previous) || Math.abs(balance * 100 - previous) > 0.00001 ||
+        !Number.isSafeInteger(previous + delta)) conflict("Invalid wallet balance.");
+    return {...w, ref: snap.ref, before: previous / 100, after: (previous + delta) / 100, delta: delta / 100};
+  });
+  return {old, next, total, oldTotal, changes, rows, recordRef, source, links, kind, sourceCollection, recordId};
+}
+
+function applySettlementCorrection(tx, org, entryRef, correction, auditId) {
+  const {old, next, total, changes, rows, recordRef, source, links, kind, sourceCollection, recordId} = correction;
+  const ledgerIds = [...links];
+  const metadata = {lastFundCorrectionId: auditId, updatedAt: stamp()};
+  for (const part of changes) {
+    const doc = rows.get(part.walletId);
+    if (doc) {
+      tx.update(doc.ref, {amount: part.amount, ...metadata});
+    } else if (part.amount > 0) {
+      // A previously zero primary allocation had no ledger row. Reuse its
+      // recorded account/author/date, never today's configuration or editor.
+      const newRef = org.collection("unified_ledger").doc();
+      const template = rows.values().next().value.data();
+      tx.create(newRef, {...template, entryType: kind, sourceCollection,
+        sourceRecordId: recordId, walletId: part.walletId, walletName: part.walletName,
+        amount: part.amount, ...metadata});
+      ledgerIds.push(newRef.id);
+    }
+    if (part.delta) {
+      tx.update(part.ref, {previousBalance: part.before,
+        currentBalance: part.after, value: part.after, lastUpdated: stamp()});
+    }
+  }
+  tx.update(recordRef, {amount: total / 100, ...metadata,
+    ...(old.length > 1 || source.walletAllocationVersion === 1 ?
+      {walletAllocationVersion: 1, walletAllocations: next} : {})});
+  tx.update(entryRef, {amount: total / 100, walletAllocations: next, ledgerIds,
+    walletName: next.filter((w) => w.amount > 0).map((w) => w.walletName).join(", ") ||
+      next.map((w) => w.walletName).join(", "), ...metadata});
+}
+
+async function amendFund(tx, org, p, pay, actor, uid) {
+  const caseId = id(p.caseId);
+  const caseRef = org.collection(pay ? "outstanding_obligations" : "outstanding_receivables").doc(caseId);
+  const receiptCollection = pay ? "obligation_payments" : "receivable_receipts";
+  const paidKey = pay ? "paidAmount" : "receivedAmount";
+  const [caseSnap, entrySnap] = await Promise.all([
+    tx.get(caseRef),
+    tx.get(org.collection(receiptCollection).where(pay ? "obligationId" : "receivableId", "==", caseId)),
+  ]);
+  const row = caseSnap.data();
+  if (!row) {
+    fail("Commitment not found.");
+  }
+  if (p.expectedRevision !== revision(row)) {
+    conflict("This record has changed. Close and reopen the editor.");
+  }
+  if (typeof p.reason !== "string" || p.reason.trim().length < 3 || p.reason.trim().length > 500) {
+    fail("Enter a reason (3–500 characters).");
+  }
+  let expected = cents(row.amount);
+  let settled = cents(row[paidKey] ?? 0);
+  let waived = cents(row.waivedAmount ?? 0);
+  const entries = entrySnap.docs.map((d) => ({...d.data(), id: d.id}));
+  const events = row.waiverEvents ?? [];
+  const start = validDate(pay ? row.incurredDate : row.date);
+  validateHistory(entries, events, start, expected, settled, waived);
+  const before = summary(expected, settled, waived);
+  const auditRef = org.collection("audit_logs").doc();
+  const nextEvents = [...events];
+  let correction;
+  let entryRef;
+  let entry;
+  if (p.action === "amend_commitment") {
+    expected = cents(p.amount);
+    if (!expected || expected === cents(row.amount)) {
+      fail("Enter a different positive commitment amount.");
+    }
+  } else if (p.action === "waive_remaining" || p.action === "restore_waiver") {
+    const delta = p.action === "waive_remaining" ? expected - settled - waived : -waived;
+    if (!delta) {
+      fail("There is no balance to release or reinstate.");
+    }
+    waived += delta;
+    nextEvents.push({amount: delta / 100, date: today(), auditId: auditRef.id});
+  } else {
+    entry = entries.find((item) => item.id === id(p.settlementId));
+    if (!entry) {
+      fail("Receipt or payment not found for this commitment.");
+    }
+    entryRef = org.collection(receiptCollection).doc(entry.id);
+    correction = await prepareSettlementCorrection(tx, org, entry, entry.id, caseId, pay, p);
+    settled += correction.total - correction.oldTotal;
+    entry.amount = correction.total / 100;
+  }
+  if (expected < settled + waived || settled < 0 || waived < 0) {
+    fail("The total cannot be less than amounts already settled and waived.");
+  }
+  validateHistory(entries, nextEvents, start, expected, settled, waived);
+  const after = summary(expected, settled, waived);
+  const nextRevision = revision(row) + 1;
+  // All reads and validation precede writes. No partial cash correction is
+  // possible, and neither the original recorder nor their timestamp changes.
+  if (correction) {
+    applySettlementCorrection(tx, org, entryRef, correction, auditRef.id);
+  }
+  tx.update(caseRef, {amount: after.amount, [paidKey]: after.settled,
+    waivedAmount: after.waived, waiverEvents: nextEvents, outstandingAmount: after.remaining,
+    status: after.status, fundRevision: nextRevision, updatedAt: stamp()});
+  tx.create(auditRef, {action: "outstanding-fund-correction", actionType: p.action,
+    caseId, direction: p.direction, revision: nextRevision, reason: p.reason.trim(),
+    editedAt: stamp(), editedBy: actor, editedByUid: uid, before, after,
+    ...(correction ? {settlementId: entry.id, settlementDate: entry.date,
+      transactionId: correction.recordId, sourceCollection: correction.sourceCollection,
+      settlementBefore: correction.oldTotal / 100, settlementAfter: correction.total / 100,
+      wallets: correction.changes.map(({walletId, walletName, delta, before, after}, i) =>
+        ({walletId, walletName, delta, before, after, amountBefore: correction.old[i].amount, amountAfter: correction.next[i].amount}))} : {})});
+  return {caseId, revision: nextRevision, auditId: auditRef.id};
+}
+
 exports.manageOutstandingFunds = onCall(async (request) => {
   const p = request.data || {};
-  if (!["list", "create", "receive", "pay"].includes(p.action)) {
+  const amendments = ["amend_commitment", "correct_settlement", "waive_remaining", "restore_waiver"];
+  const amendment = amendments.includes(p.action);
+  if (!["list", "create", "receive", "pay", ...amendments].includes(p.action)) {
     fail("Unknown outstanding funds action.");
   }
   const db = getFirestore();
   return db.runTransaction(async (tx) => {
-    const {org, uid, actor} = await authorize(tx, db, request, p.organizationId);
-    const pay = p.action === "pay" || (p.action === "list" && p.direction === "pay");
+    const {org, uid, actor, role} = await authorize(tx, db, request, p.organizationId);
+    if (amendment && role !== "admin") {
+      denied();
+    }
+    if ((amendment || p.action === "list") && !["receive", "pay"].includes(p.direction)) {
+      fail("Invalid settlement type.");
+    }
+    const pay = p.action === "pay" || ((amendment || p.action === "list") && p.direction === "pay");
     const collection = pay ? "outstanding_obligations" : "outstanding_receivables";
     const paidKey = pay ? "paidAmount" : "receivedAmount";
     if (p.action === "list") {
@@ -201,16 +470,11 @@ exports.manageOutstandingFunds = onCall(async (request) => {
         const row = doc.data();
         return {id: doc.id, description: row.description || "Unspecified",
           person: (pay ? row.payee : row.donor) || "—", amount: row.amount,
-          settled: row[paidKey] || 0, date: (pay ? row.incurredDate : row.date) || "",
+          settled: row[paidKey] || 0, ...(row.waivedAmount ? {waivedAmount: row.waivedAmount} : {}), date: (pay ? row.incurredDate : row.date) || "",
           dueDate: row.dueDate || "", account: (pay ? row.expenseType : row.incomeType) || "—"};
-      }).filter((row) => row.amount > row.settled)};
+      }).filter((row) => row.amount > row.settled + (row.waivedAmount || 0))};
     }
 
-    const date = validDate(p.date);
-    if (date > today()) {
-      fail("Use a date that is today or earlier.");
-    }
-    const amount = cents(p.amount);
     const operation = org.collection("fund_operations").doc(id(p.operationId));
     const fingerprint = createHash("sha256").update(JSON.stringify(canonical(p))).digest("hex");
     const existing = (await tx.get(operation)).data();
@@ -221,6 +485,17 @@ exports.manageOutstandingFunds = onCall(async (request) => {
       return existing.result;
     }
 
+    if (amendment) {
+      const result = await amendFund(tx, org, p, pay, actor, uid);
+      tx.create(operation, {uid, fingerprint, result, createdAt: stamp()});
+      return result;
+    }
+
+    const date = validDate(p.date);
+    if (date > today()) {
+      fail("Use a date that is today or earlier.");
+    }
+    const amount = cents(p.amount);
     const create = p.action === "create";
     const kind = pay ? "expense" : "income";
     let caseRef;
@@ -228,6 +503,7 @@ exports.manageOutstandingFunds = onCall(async (request) => {
     let account;
     let expected;
     let settled;
+    let waived = 0;
     let approvedBy;
     let paidBy;
     if (pay) {
@@ -276,17 +552,21 @@ exports.manageOutstandingFunds = onCall(async (request) => {
       account = snapshotAccount(row, kind);
       expected = cents(row.amount);
       settled = cents(row[paidKey] ?? 0);
+      waived = cents(row.waivedAmount ?? 0);
+      if (row.waiverEvents?.length && date < row.waiverEvents.at(-1).date) {
+        fail("Settlement date cannot precede the last waiver or reinstatement. Ask an administrator to reconcile the history.");
+      }
       if (date < validDate(pay ? row.incurredDate : row.date)) {
         fail("Settlement cannot precede the original commitment.");
       }
-      if (settled + amount > expected || !["unpaid", "partial"].includes(row.status)) {
+      if (settled + amount + waived > expected || !["unpaid", "partial"].includes(row.status)) {
         fail("Settlement exceeds the latest outstanding balance. Refresh and retry.");
       }
     }
 
     const wallets = await readWallets(tx, org, p, amount, pay);
-    const remaining = expected - settled - amount;
-    const status = remaining === 0 ? "paid" : settled + amount > 0 ? "partial" : "unpaid";
+    const remaining = expected - settled - amount - waived;
+    const status = fundStatus(remaining, settled + amount, waived);
     const result = {caseId: caseRef.id, recordId: null};
     // All reads are finished. Case, receipt, underlying income/expense,
     // ledger postings and wallet updates either commit together or not at all.
@@ -306,7 +586,7 @@ exports.manageOutstandingFunds = onCall(async (request) => {
         ...(pay ? {paidBy, recordedBy: actor, approvedBy} : {receivedBy: actor, initialReceipt: create})});
     }
     const update = {[paidKey]: (settled + amount) / 100,
-      outstandingAmount: remaining / 100, status, updatedAt: stamp()};
+      outstandingAmount: remaining / 100, status, fundRevision: create ? 0 : revision(row) + 1, updatedAt: stamp()};
     if (create) {
       tx.create(caseRef, {...row, ...update});
     } else {

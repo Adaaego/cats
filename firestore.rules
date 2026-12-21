@@ -447,7 +447,11 @@ service cloud.firestore {
             || (request.resource.data.paidAmount == 0
               && request.resource.data.status == 'unpaid'
               && request.resource.data.amount > 0
-              && request.resource.data.outstandingAmount == request.resource.data.amount))
+              && request.resource.data.outstandingAmount == request.resource.data.amount
+              && !request.resource.data.keys().hasAny([
+                'waivedAmount', 'waiverEvents', 'fundRevision',
+                'lastFundCorrectionId'
+              ])))
           && !request.resource.data.keys().hasAny(protectedFields());
 
         allow update: if canContribute(organizationId)

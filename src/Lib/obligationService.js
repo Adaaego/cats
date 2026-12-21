@@ -7,8 +7,8 @@ import { onSnapshot, runTransaction, serverTimestamp } from "firebase/firestore"
 
 export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
 export const money = value => Number(value || 0).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-export const outstanding = row => Math.max(0, Math.round((Number(row.amount)-Number(row.paidAmount || 0))*100)/100);
-export const obligationStatus = row => outstanding(row) === 0 ? 'paid' : Number(row.paidAmount || 0) > 0 ? 'partial' : 'unpaid';
+export const outstanding = row => Math.max(0, Math.round((Number(row.amount)-Number(row.paidAmount || 0)-Number(row.waivedAmount || 0))*100)/100);
+export const obligationStatus = row => outstanding(row) === 0 ? (row.waivedAmount > 0 ? 'waived' : 'paid') : Number(row.paidAmount || 0) > 0 ? 'partial' : 'unpaid';
 export const isOverdue = row => outstanding(row)>0 && row.dueDate < today();
 export const subscribeToObligations = (workspace, next, error) => onSnapshot(createWorkspaceScope(workspace).collection("outstanding_obligations"), snap => next(snap.docs.map(d => ({...d.data(), id:d.id}))), error);
 export const subscribeToObligationPayments = (workspace, next, error) => onSnapshot(createWorkspaceScope(workspace).collection("obligation_payments"), snap => next(snap.docs.map(d => ({...d.data(), id:d.id}))), error);

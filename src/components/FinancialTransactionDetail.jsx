@@ -29,8 +29,8 @@ const serviceCodes = ["sunday-service", "children-service", "tithes", "monthly-o
 // independently rejects these links, even when an API call bypasses this UI.
 function readOnlyReason(record) {
   const owns = key => Object.prototype.hasOwnProperty.call(record, key);
-  if (["receivableId", "receivableReceiptId"].some(owns)) return "This receipt is linked to a pledge. Changes must also reconcile its outstanding balance.";
-  if (["obligationId", "obligationPaymentId"].some(owns)) return "This payment is linked to an obligation. Changes must also reconcile its outstanding balance.";
+  if (["receivableId", "receivableReceiptId"].some(owns)) return "This receipt is linked to a pledge. Correct it in Outstanding Funds → Funds to receive → View receipts & corrections.";
+  if (["obligationId", "obligationPaymentId"].some(owns)) return "This payment is linked to an obligation. Correct it in Outstanding Funds → Funds to pay → View payments & corrections.";
   if (["serviceRecordId", "serviceId", "attendanceSessionId", "collectionFieldId"].some(owns)) return "This transaction is linked to a service. Use the Service Records page to correct collections.";
   if (["pendingFundId", "pendingTransactionId", "settlementId", "reconciliationId", "transferId"].some(owns)) return "This transaction is linked to another financial workflow.";
   if (!record.sourceWalletId || !record.categoryId || !record.accountItemId ||
@@ -279,7 +279,7 @@ export default function FinancialTransactionDetail({ record, kind, workspace, on
       </dl>
       <section className="space-y-2"><h3 className="text-sm font-semibold">{kind === "income" ? "Destination wallets" : "Source wallets"}</h3><WalletTable rows={allocations(record)} /></section>
       {editing && canEdit && <CorrectionForm record={record} kind={kind} workspace={workspace} onBusy={setBusy} onCancel={() => setEditing(false)} onSaved={revision => { setEditing(false); setSavedRevision(revision); }} />}
-      <AuditHistory record={record} workspace={workspace} kind={kind} />
+      {!["receivableId", "receivableReceiptId", "obligationId", "obligationPaymentId"].some(key => Object.prototype.hasOwnProperty.call(record, key)) && <AuditHistory record={record} workspace={workspace} kind={kind} />}
     </div>
   </dialog>;
 }

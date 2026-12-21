@@ -1,4 +1,4 @@
-import { receivablesAtDate } from "../Lib/outstandingFundsService";
+import { receivablesAtDate, obligationsAtDate } from "../Lib/outstandingFundsService";
 import { exportTitle, printWithTitle } from "../Lib/exportNaming";
 import { createWorkspaceScope } from "../Lib/firestoreScope";
 import { useOrganization } from "../firebase/organizationContext";
@@ -173,10 +173,10 @@ const MonthlyReportsTab = () => {
   const closing = cashKnown ? cashRows.reduce((a,b)=>a+b.balance,0) : null;
   const openingDeposits = cashKnown ? wallets.filter(w=>parseDate(w.createdAt)>=start&&parseDate(w.createdAt)<=end).reduce((n,w)=>n+Number(w.openingBalance),0) : null;
   const difference = cashKnown ? closing-opening-movement-openingDeposits : null;
-  const obligationsKnown = positionReady && start<=end && obligations.every(o=>parseDate(o.incurredDate)&&validNumber(o.amount)&&validNumber(o.paidAmount??0)&&Math.abs(payments.filter(p=>p.obligationId===o.id).reduce((n,p)=>n+Number(p.amount),0)-Number(o.paidAmount??0))<0.01) && payments.every(p=>parseDate(p.date)&&validNumber(p.amount)&&obligations.some(o=>o.id===p.obligationId));
-  const bills = obligations.filter(o=>parseDate(o.incurredDate)&&parseDate(o.incurredDate)<=end).map(o=>({id:o.id,name:o.description||o.payee||"Obligation",balance:Math.max(0,Number(o.amount)-payments.filter(p=>p.obligationId===o.id&&parseDate(p.date)<=end).reduce((n,p)=>n+Number(p.amount),0))})).filter(o=>o.balance>0.005);
-  const owed = obligationsKnown ? bills.reduce((n,o)=>n+o.balance,0) : null;
   const cutoff = `${end.getFullYear()}-${String(end.getMonth()+1).padStart(2,"0")}-${String(end.getDate()).padStart(2,"0")}`;
+  const bills = positionReady && start <= end ? obligationsAtDate(obligations, payments, cutoff) : null;
+  const obligationsKnown = bills !== null;
+  const owed = obligationsKnown ? bills.reduce((n,o)=>n+o.balance,0) : null;
   const receivablesReady = !receivableError && Array.isArray(positionData.outstanding_receivables) && Array.isArray(positionData.receivable_receipts);
   const receivables = receivablesReady && start <= end ? receivablesAtDate(positionData.outstanding_receivables, positionData.receivable_receipts, cutoff) : null;
   const expected = receivables === null ? null : receivables.reduce((sum,row)=>sum+row.balance,0);
