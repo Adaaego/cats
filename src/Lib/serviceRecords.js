@@ -57,6 +57,12 @@ import {
       recordedBy: data.recordedBy || "",
       timestamp: data.timestamp || data.submittedAt || null,
       submittedAt: data.submittedAt || null,
+      // A correction revision prevents a stale editor from replacing newer figures.
+      correctionRevision: data.correctionRevision ?? 0,
+      lastCorrectedAt: data.lastCorrectedAt || null,
+      correctionSupported: Array.isArray(data.collections) && data.collections.length > 0 &&
+        data.collections.every(field => field?.collectionFieldId && field?.accountItemId) &&
+        Boolean(data.sourceWalletId && data.submittedByUid && data.timestamp),
     };
   };
  

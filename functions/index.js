@@ -81,3 +81,7 @@ exports.resolveWorkspaceLogo = onCall(async (request) => {
 });
 
 exports.submitOfficerEntry = require("./submitOfficerEntry").submitOfficerEntry;
+
+// Financial corrections must pass through the atomic server-side workflow.
+exports.correctServiceRecord =
+  require("./correctServiceRecord").correctServiceRecord;
