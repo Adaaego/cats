@@ -4,11 +4,13 @@ const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 
 // Never accept a balance, ledger line, or submitter identity from the client.
 const fail = (message) => {
- throw new HttpsError("invalid-argument", message);
+  throw new HttpsError("invalid-argument", message);
 };
 const id = (v) => {
   if (typeof v !== "string" || !v || v.length > 200 ||
-      v.includes("/") || [".", ".."].includes(v)) fail("Invalid reference.");
+      v.includes("/") || [".", ".."].includes(v)) {
+    fail("Invalid reference.");
+  }
   return v;
 };
 const text = (v) => {
@@ -36,7 +38,9 @@ const denied = () => {
 };
 
 exports.submitOfficerEntry = onCall(async (request) => {
-  if (!request.auth || request.auth.token.email_verified !== true) denied();
+  if (!request.auth || request.auth.token.email_verified !== true) {
+    denied();
+  }
   const uid = request.auth.uid;
   const p = request.data || {};
   const kind = p.kind;
@@ -58,12 +62,25 @@ exports.submitOfficerEntry = onCall(async (request) => {
   }
   const actor = text(p.actor);
   const walletId = id(p.walletId);
+  // The primary wallet remains the default. Split requests explicitly list
+  // additional destinations and every collection's distribution in pesewas.
+  const extraIds = p.splitWalletIds === undefined ? [] : p.splitWalletIds;
+  if (!Array.isArray(extraIds) || extraIds.length > 4 || (regular && extraIds.length)) {
+    fail("Select up to five wallets for a service.");
+  }
+  const walletIds = [walletId, ...extraIds.map(id)];
+  if (new Set(walletIds).size !== walletIds.length) {
+    fail("Each destination wallet must be different.");
+  }
+  const split = walletIds.length > 1;
   const db = getFirestore();
   return db.runTransaction(async (tx) => {
     const profile = (await tx.get(db.collection("users").doc(uid))).data();
     if (!profile || profile.access !== true || profile.status !== "active" ||
         (!["data_entry", "admin"].includes(profile.role) || (regular && profile.role !== "data_entry")) || profile.accessLevel !== "contributor" ||
-        profile.accessScope !== "own" || profile.organizationId !== p.organizationId) denied();
+        profile.accessScope !== "own" || profile.organizationId !== p.organizationId) {
+      denied();
+    }
     const org = db.collection("organizations").doc(id(profile.organizationId));
     const [membership, tenant, organization, wallet] = await Promise.all([
       tx.get(db.collection("memberships").doc(id(profile.membershipId))),
@@ -77,12 +94,41 @@ exports.submitOfficerEntry = onCall(async (request) => {
             .some((key) => m[key] !== profile[key]) ||
         tenant.data()?.status !== "active" || !o || o.status !== "active" ||
         o.tenantId !== profile.tenantId ||
-        !["parish", "church", "branch"].includes(o.type)) denied();
-    if (!wallet.exists) fail("Wallet no longer exists.");
+        !["parish", "church", "branch"].includes(o.type)) {
+      denied();
+    }
+    if (!wallet.exists) {
+      fail("Wallet no longer exists.");
+    }
     const w = wallet.data();
     const balance = Number(w.currentBalance ?? w.value ?? w.balance ?? 0);
-    if (!Number.isFinite(balance)) fail("Invalid wallet balance.");
+    if (!Number.isFinite(balance)) {
+      fail("Invalid wallet balance.");
+    }
     const walletName = text(w.name);
+    // Resolve all destinations within the authenticated parish, not from
+    // client-supplied wallet names or balances.
+    const extraWallets = await Promise.all(extraIds.map((key) =>
+      tx.get(org.collection("wallets").doc(key))));
+    const destinations = new Map([[walletId, {ref: wallet.ref, name: walletName, balance}]]);
+    for (let index = 0; index < extraWallets.length; index++) {
+      const snap = extraWallets[index];
+      if (!snap.exists) {
+        fail("A destination wallet no longer exists.");
+      }
+      const extra = snap.data();
+      const previous = Number(extra.currentBalance ?? extra.value ?? extra.balance ?? 0);
+      if (!Number.isFinite(previous)) {
+        fail("Invalid wallet balance.");
+      }
+      destinations.set(extraIds[index], {ref: snap.ref, name: text(extra.name), balance: previous});
+    }
+    const walletTotals = new Map(walletIds.map((key) => [key, 0]));
+    if (split && Array.from(destinations.values()).some((dest) =>
+      !Number.isSafeInteger(Math.round(dest.balance * 100)) ||
+      Math.abs(dest.balance * 100 - Math.round(dest.balance * 100)) > 0.00001)) {
+      fail("A destination wallet has an invalid balance.");
+    }
     const collection = regular ? `${kind}s` : "service-records";
     const record = org.collection(collection).doc();
     const common = {date, sourceWalletId: walletId, sourceWalletName: walletName,
@@ -96,7 +142,9 @@ exports.submitOfficerEntry = onCall(async (request) => {
     const lines = [];
     if (regular) {
       total = cents(p.amount);
-      if (!total) fail("Enter a positive amount.");
+      if (!total) {
+        fail("Enter a positive amount.");
+      }
       const categoryId = id(p.categoryId);
       const accountItemId = id(p.accountItemId);
       const [category, item] = await Promise.all([
@@ -106,9 +154,13 @@ exports.submitOfficerEntry = onCall(async (request) => {
       const c = category.data();
       const i = item.data();
       if (!c?.isActive || !i?.isActive || c.type !== kind || i.type !== kind ||
-          i.categoryId !== categoryId) fail("Accounting item unavailable.");
+          i.categoryId !== categoryId) {
+        fail("Accounting item unavailable.");
+      }
       if (kind === "income" && ["sunday-service", "children-service", "tithes",
-        "monthly-offering"].includes(i.code)) fail("Use the service form.");
+        "monthly-offering"].includes(i.code)) {
+        fail("Use the service form.");
+      }
       const account = {categoryId, accountItemId, itemCategory: text(c.name),
         [`${kind}Type`]: text(i.name)};
       const attribution = {[kind === "expense" ? "approvedBy" : "recordedBy"]: actor};
@@ -117,11 +169,15 @@ exports.submitOfficerEntry = onCall(async (request) => {
       lines.push({...account, ...attribution, budgetCode: i.code, amount: total / 100});
     } else {
       const number = p.serviceNumber;
-      if (!["1", "2", "3", "4", "5"].includes(number)) fail("Invalid service number.");
+      if (!["1", "2", "3", "4", "5"].includes(number)) {
+        fail("Invalid service number.");
+      }
       const attendanceSessionId = `session_${date}_${kind}_${number}`;
       const ref = org.collection("attendanceRecords").doc(attendanceSessionId);
       const session = (await tx.get(ref)).data();
-      if (Boolean(session) !== p.linked) fail("Attendance changed. Review and retry.");
+      if (Boolean(session) !== p.linked) {
+        fail("Attendance changed. Review and retry.");
+      }
       let adults = null;
       let children = null;
       if (session) {
@@ -138,7 +194,9 @@ exports.submitOfficerEntry = onCall(async (request) => {
         totalAttendance: adults === null ? null : adults + children,
         type: kind === "sunday" ? "sunday-service" : kind === "special" ?
           "special-service" : "mid-week-service"};
-      if (kind !== "sunday") Object.assign(data, {eventName, serviceDay});
+      if (kind !== "sunday") {
+        Object.assign(data, {eventName, serviceDay});
+      }
       // Read the saved revision and account metadata inside the transaction.
       // A stale form must fail rather than silently post to a different account.
       const formId = kind === "sunday" ? "sundayOfferingForm" : "midweekOfferingForm";
@@ -150,11 +208,18 @@ exports.submitOfficerEntry = onCall(async (request) => {
         ["sunday-tithe", "Tithe", "tithes", "tithe"],
       ] : [["midweek-offering", "Offering", "mid-week-service", "offering"]];
       const revision = config?.revision ?? 0;
-      if (config && (!Array.isArray(config.fields) || config.schemaVersion !== 1)) fail("Invalid collection configuration.");
+      if (config && (!Array.isArray(config.fields) || config.schemaVersion !== 1)) {
+        fail("Invalid collection configuration.");
+      }
       const fields = config ? config.fields.filter((f) => f.isActive) : defaults.map(([fieldId, name, code, semanticKey]) => ({id: fieldId, name, accountItemId: `income-${code}`, semanticKey}));
-      if (p.configurationRevision !== revision || !Array.isArray(p.collections) || p.collections.length !== fields.length || !fields.length || fields.length > 40 || fields.filter((f) => f.semanticKey === "offering").length !== 1 || new Set(fields.map((f) => f.id)).size !== fields.length) fail("Collection configuration changed. Reopen the form and retry.");
+      if (p.configurationRevision !== revision || !Array.isArray(p.collections) || p.collections.length !== fields.length || !fields.length || fields.length > 40 || fields.filter((f) => f.semanticKey === "offering").length !== 1 || new Set(fields.map((f) => f.id)).size !== fields.length) {
+        fail("Collection configuration changed. Reopen the form and retry.");
+      }
       const values = new Map(p.collections.map((f) => [id(f.fieldId), cents(f.amount)]));
-      if (values.size !== fields.length || fields.some((f) => !values.has(f.id))) fail("Invalid collection fields.");
+      if (values.size !== fields.length || fields.some((f) => !values.has(f.id))) {
+        fail("Invalid collection fields.");
+      }
+      const entries = new Map(p.collections.map((entry) => [entry.fieldId, entry]));
       total = 0;
       data.collections = [];
       data.configurationRevision = revision;
@@ -168,35 +233,113 @@ exports.submitOfficerEntry = onCall(async (request) => {
         let account;
         if (item) {
           const category = (await tx.get(org.collection("account_categories").doc(id(item.categoryId)))).data();
-          if (!item.isActive || item.type !== "income" || !category?.isActive || category.type !== "income") fail(`Income account unavailable for ${field.name}.`);
+          if (!item.isActive || item.type !== "income" || !category?.isActive || category.type !== "income") {
+            fail(`Income account unavailable for ${field.name}.`);
+          }
           account = {accountItemId, categoryId: item.categoryId, accountName: text(item.name), itemCategory: text(category.name), budgetCode: text(item.code)};
         } else if (legacy && (!config || (kind !== "sunday" && legacy[2] === "mid-week-service"))) {
           // Unconfigured parishes retain their original budget codes, including
           // the historical midweek code which was not seeded in the COA.
           account = {accountItemId, categoryId: null, accountName: legacy[1], itemCategory: "Service income", budgetCode: legacy[2]};
-        } else fail(`Link ${field.name} to an active income account.`);
+        } else {
+          fail(`Link ${field.name} to an active income account.`);
+        }
         const collection = {...account, collectionFieldId: field.id, collectionName: text(field.name), semanticKey: field.semanticKey ?? null, amount: amount / 100};
-        data.collections.push(collection);
+        if (split) {
+          const submitted = entries.get(field.id).walletAllocations;
+          if (!Array.isArray(submitted) || submitted.length !== walletIds.length) {
+            fail(`Allocate the full amount for ${field.name} across the selected wallets.`);
+          }
+          const amounts = new Map();
+          for (const allocation of submitted) {
+            if (!allocation || !destinations.has(allocation.walletId) || amounts.has(allocation.walletId)) {
+              fail("Invalid or duplicate wallet allocation.");
+            }
+            amounts.set(allocation.walletId, cents(allocation.amount));
+          }
+          if (Array.from(amounts.values()).reduce((sum, value) => sum + value, 0) !== amount) {
+            fail(`Wallet allocations must equal the recorded amount for ${field.name}.`);
+          }
+          const allocations = walletIds.map((key) => {
+            const part = amounts.get(key);
+            walletTotals.set(key, walletTotals.get(key) + part);
+            return {walletId: key, walletName: destinations.get(key).name, amount: part / 100};
+          });
+          data.collections.push({...collection, walletAllocations: allocations});
+          // A posting represents money in exactly one wallet. Account totals
+          // still sum to the collection total, rather than doubling the income.
+          for (const allocation of allocations) {
+            if (allocation.amount > 0) {
+              lines.push({...collection, ...allocation, configurationRevision: revision,
+                collectionFormId: formId, description: collection.collectionName,
+                lineItem: collection.collectionName, recordedBy: actor,
+                serviceType: kind, eventName, serviceDay});
+            }
+          }
+        } else {
+          if (entries.get(field.id).walletAllocations !== undefined) {
+            fail("Select the additional wallets before submitting a split.");
+          }
+          data.collections.push(collection);
+          if (amount) {
+            lines.push({...collection, configurationRevision: revision, collectionFormId: formId,
+              description: collection.collectionName, lineItem: collection.collectionName,
+              recordedBy: actor, serviceType: kind, eventName, serviceDay});
+          }
+        }
         total += amount;
         const legacyKey = field.semanticKey === "offering" ? "offering" : field.semanticKey === "children_offering" ? "childrenOffering" : field.semanticKey === "tithe" ? "tithe" : field.id === "sunday-contributions" ? "contributions" : null;
-        if (legacyKey) data[legacyKey] += amount / 100;
-        if (amount) lines.push({...collection, configurationRevision: revision, collectionFormId: formId, description: collection.collectionName, lineItem: collection.collectionName, recordedBy: actor, serviceType: kind, eventName, serviceDay});
+        if (legacyKey) {
+          data[legacyKey] += amount / 100;
+        }
       }
-      if (kind === "sunday" && !total) fail("Enter at least one income amount.");
+      if (kind === "sunday" && !total) {
+        fail("Enter at least one income amount.");
+      }
       data.totalAmount = total / 100;
+      if (split) {
+        if (extraIds.some((key) => walletTotals.get(key) <= 0)) {
+          fail("Allocate a positive amount to each additional wallet, or remove it.");
+        }
+        if (Array.from(walletTotals.values()).reduce((sum, value) => sum + value, 0) !== total) {
+          fail("Wallet allocations do not match the total collections.");
+        }
+        data.walletAllocationVersion = 1;
+        data.walletAllocations = walletIds.map((key) => ({
+          walletId: key, walletName: destinations.get(key).name, amount: walletTotals.get(key) / 100,
+        }));
+        for (const [key, dest] of destinations) {
+          if (!Number.isSafeInteger(Math.round(dest.balance * 100) + walletTotals.get(key))) {
+            fail("A destination balance exceeds the supported amount.");
+          }
+        }
+      }
       // Existing attendance is authoritative and must never be overwritten here.
       if (!session && adults !== null) {
-tx.set(ref, {schema: 2, date, type: kind,
-        number, status: "closed", manualHeadcount: true, presentMemberIds: [],
-        rosterIds: [], adultVisitorCount: adults, childrenCount: children,
-        recordedByUid: uid, closedByUid: uid, closedAt: stamp(), updatedAt: stamp()});
-}
+        tx.set(ref, {schema: 2, date, type: kind,
+          number, status: "closed", manualHeadcount: true, presentMemberIds: [],
+          rosterIds: [], adultVisitorCount: adults, childrenCount: children,
+          recordedByUid: uid, closedByUid: uid, closedAt: stamp(), updatedAt: stamp()});
+      }
     }
     const next = Math.round(balance * 100 + (kind === "expense" ? -total : total)) / 100;
     tx.set(record, data);
-    for (const line of lines) tx.set(org.collection("unified_ledger").doc(), {...ledger, ...line});
-    tx.update(wallet.ref, {previousBalance: balance, currentBalance: next,
-      value: next, lastUpdated: stamp()});
+    for (const line of lines) {
+      tx.set(org.collection("unified_ledger").doc(), {...ledger, ...line});
+    }
+    if (split) {
+      for (const [key, dest] of destinations) {
+        const allocation = walletTotals.get(key);
+        if (allocation > 0) {
+          const updated = (Math.round(dest.balance * 100) + allocation) / 100;
+          tx.update(dest.ref, {previousBalance: dest.balance, currentBalance: updated,
+            value: updated, lastUpdated: stamp()});
+        }
+      }
+    } else {
+      tx.update(wallet.ref, {previousBalance: balance, currentBalance: next,
+        value: next, lastUpdated: stamp()});
+    }
     return {recordId: record.id};
   });
 });

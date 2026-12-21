@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Printer } from "lucide-react";
 import { onSnapshot } from "firebase/firestore";
 import { subscribeToServiceRecords } from "../Lib/serviceRecords";
+import { serviceWalletName } from "../Lib/serviceWallets";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const YEARS = Array.from({ length: 41 }, (_, i) => 2000 + i);
@@ -115,7 +116,7 @@ const MonthlyReportsTab = () => {
       const date = parseDate(record.date);
       const value = Number(amount ?? 0);
       if (!date || !Number.isFinite(value)) { invalidCount++; return; }
-      rows.push({ id: `${type}-${record.id}-${key}`, date, type, description, item, amount: value, wallet: clean(record.sourceWalletName) });
+      rows.push({ id: `${type}-${record.id}-${key}`, date, type, description, item, amount: value, wallet: clean(serviceWalletName(record)) });
     };
     serviceRecords.forEach(r => {
       // Group by the account snapshot while retaining individual descriptions.

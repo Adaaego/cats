@@ -34,8 +34,49 @@ const submittedCents = (value) => {
 };
 const stamp = () => FieldValue.serverTimestamp();
 
-// Historical snapshots, not the current collection configuration, determine
-// which accounts and fields a correction belongs to.
+// Split records retain the original wallet set, including zero allocations.
+// Legacy single-wallet records are treated as a one-wallet matrix without
+// rewriting their schema. A correction is a recording change, not a transfer.
+function originalWallets(record) {
+  if (record.walletAllocationVersion == null && record.walletAllocations == null) {
+    return [{walletId: record.sourceWalletId, walletName: record.sourceWalletName || ""}];
+  }
+  if (record.walletAllocationVersion !== 1 || !Array.isArray(record.walletAllocations) ||
+      record.walletAllocations.length < 2 || record.walletAllocations.length > 5) {
+    inconsistent("This record has invalid wallet allocations.");
+  }
+  const rows = record.walletAllocations;
+  if (rows.some((row) => !row || !validId(row.walletId) || typeof row.walletName !== "string") ||
+      new Set(rows.map((row) => row.walletId)).size !== rows.length ||
+      rows[0].walletId !== record.sourceWalletId) {
+    inconsistent("The original wallet set is incomplete or inconsistent.");
+  }
+  return rows;
+}
+
+function parseAllocationRows(rows, wallets, total, original) {
+  const fail = original ? inconsistent : reject;
+  if (!Array.isArray(rows) || rows.length !== wallets.length) {
+    fail("Allocate the full collection across its original wallets.");
+  }
+  const walletIds = new Set(wallets.map((wallet) => wallet.walletId));
+  const values = new Map();
+  for (const row of rows) {
+    if (!row || !walletIds.has(row.walletId) || values.has(row.walletId)) {
+      fail("Invalid or duplicate wallet allocation.");
+    }
+    values.set(row.walletId, original ? recordedCents(row.amount) : submittedCents(row.amount));
+  }
+  if (Array.from(values.values()).reduce((sum, value) => sum + value, 0) !== total) {
+    fail("Wallet allocations must equal the collection amount.");
+  }
+  return values;
+}
+
+const allocationKey = (fieldId, walletId) => JSON.stringify([fieldId, walletId]);
+
+// Use historical field/account snapshots and per-wallet postings, not the
+// current form configuration. Never infer a missing financial link.
 function buildCorrectionPlan(record, ledgerDocs, payload) {
   const revision = record.correctionRevision ?? 0;
   if (!Number.isSafeInteger(revision) || revision < 0 || revision >= Number.MAX_SAFE_INTEGER ||
@@ -49,6 +90,8 @@ function buildCorrectionPlan(record, ledgerDocs, payload) {
       typeof record.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(record.date)) {
     inconsistent("This record lacks the original financial links needed for a safe correction.");
   }
+  const wallets = originalWallets(record);
+  const split = wallets.length > 1;
   if (!Array.isArray(payload.collections) || payload.collections.length !== record.collections.length) {
     reject("Submit every original collection field.");
   }
@@ -57,9 +100,11 @@ function buildCorrectionPlan(record, ledgerDocs, payload) {
     if (!entry || !validId(entry.fieldId) || values.has(entry.fieldId)) {
       reject("Invalid or duplicate collection reference.");
     }
-    values.set(entry.fieldId, submittedCents(entry.amount));
+    values.set(entry.fieldId, entry);
   }
   const fields = new Map();
+  const originalAmounts = new Map();
+  const requestedAmounts = new Map();
   for (const field of record.collections) {
     if (!field || !validId(field.collectionFieldId) || fields.has(field.collectionFieldId) ||
         !values.has(field.collectionFieldId) || !validId(field.accountItemId) ||
@@ -69,59 +114,85 @@ function buildCorrectionPlan(record, ledgerDocs, payload) {
         !("categoryId" in field) || !("semanticKey" in field)) {
       inconsistent("The original collection fields are incomplete or do not match.");
     }
+    const entry = values.get(field.collectionFieldId);
+    const old = recordedCents(field.amount);
+    const next = submittedCents(entry.amount);
+    if (!split && (field.walletAllocations != null || entry.walletAllocations !== undefined)) {
+      inconsistent("This single-wallet record cannot change its wallet allocation.");
+    }
     fields.set(field.collectionFieldId, field);
+    originalAmounts.set(field.collectionFieldId, split ?
+      parseAllocationRows(field.walletAllocations, wallets, old, true) :
+      new Map([[record.sourceWalletId, old]]));
+    requestedAmounts.set(field.collectionFieldId, split ?
+      parseAllocationRows(entry.walletAllocations, wallets, next, false) :
+      new Map([[record.sourceWalletId, next]]));
   }
+
   const ledger = new Map();
-  // Refuse mismatched records rather than guessing which wallet or ledger line
-  // should be changed. Each positive collection must have exactly one posting.
   for (const doc of ledgerDocs) {
     const line = doc.data();
     const field = fields.get(line.collectionFieldId);
-    if (!field || ledger.has(line.collectionFieldId) || line.entryType !== "income" ||
-        line.sourceCollection !== "service-records" ||
-        line.walletId !== record.sourceWalletId || line.date !== record.date ||
+    const key = allocationKey(line.collectionFieldId, line.walletId);
+    const original = originalAmounts.get(line.collectionFieldId);
+    if (!field || !original.has(line.walletId) || ledger.has(key) || line.entryType !== "income" ||
+        line.sourceCollection !== "service-records" || line.date !== record.date ||
         line.accountItemId !== field.accountItemId || line.budgetCode !== field.budgetCode ||
-        line.categoryId !== field.categoryId ||
-        recordedCents(line.amount) !== recordedCents(field.amount)) {
+        line.categoryId !== field.categoryId || recordedCents(line.amount) !== original.get(line.walletId)) {
       inconsistent("The linked ledger does not match the service record. No changes were saved.");
     }
-    ledger.set(line.collectionFieldId, doc);
+    ledger.set(key, doc);
   }
+
   let previousTotal = 0;
   let nextTotal = 0;
   const changes = [];
   const collections = [];
+  const beforeByWallet = new Map(wallets.map((wallet) => [wallet.walletId, 0]));
+  const afterByWallet = new Map(wallets.map((wallet) => [wallet.walletId, 0]));
   const legacy = {offering: 0, childrenOffering: 0, contributions: 0, tithe: 0};
   for (const field of record.collections) {
     const fieldId = field.collectionFieldId;
-    const old = recordedCents(field.amount);
-    const next = values.get(fieldId);
-    const doc = ledger.get(fieldId);
-    if (old > 0 && !doc) {
-      inconsistent("A collection is missing its original ledger entry. No changes were saved.");
+    const oldTotal = recordedCents(field.amount);
+    const newTotal = submittedCents(values.get(fieldId).amount);
+    const allocations = [];
+    previousTotal += oldTotal;
+    nextTotal += newTotal;
+    for (const wallet of wallets) {
+      const walletId = wallet.walletId;
+      const old = originalAmounts.get(fieldId).get(walletId);
+      const next = requestedAmounts.get(fieldId).get(walletId);
+      const doc = ledger.get(allocationKey(fieldId, walletId));
+      if (old > 0 && !doc) {
+        inconsistent("A collection is missing its original ledger entry. No changes were saved.");
+      }
+      beforeByWallet.set(walletId, beforeByWallet.get(walletId) + old);
+      afterByWallet.set(walletId, afterByWallet.get(walletId) + next);
+      allocations.push({walletId, walletName: wallet.walletName, amount: next / 100});
+      if (old !== next) {
+        changes.push({field, wallet, old, next, doc});
+      }
     }
-    previousTotal += old;
-    nextTotal += next;
-    collections.push({...field, amount: next / 100});
+    collections.push({...field, amount: newTotal / 100, ...(split ? {walletAllocations: allocations} : {})});
     const key = field.semanticKey === "offering" ? "offering" :
       field.semanticKey === "children_offering" ? "childrenOffering" :
       field.semanticKey === "tithe" ? "tithe" :
       fieldId === "sunday-contributions" ? "contributions" : null;
     if (key) {
-      legacy[key] += next;
-    }
-    if (old !== next) {
-      changes.push({field, old, next, doc});
+      legacy[key] += newTotal;
     }
   }
   if (!Number.isSafeInteger(previousTotal) || !Number.isSafeInteger(nextTotal) ||
-      previousTotal !== recordedCents(record.totalAmount)) {
-    inconsistent("The saved total does not match the original collections. No changes were saved.");
+      previousTotal !== recordedCents(record.totalAmount) ||
+      (split && wallets.some((wallet) =>
+        recordedCents(wallet.amount) !== beforeByWallet.get(wallet.walletId)))) {
+    inconsistent("The saved total does not match the original collections and wallet allocations.");
   }
   if (!changes.length) {
-    reject("Change at least one collection amount.");
+    reject("Change at least one collection amount or wallet allocation.");
   }
-  return {revision: revision + 1, previousTotal, nextTotal, changes, collections,
+  return {revision: revision + 1, previousTotal, nextTotal, changes, collections, split, wallets,
+    beforeByWallet, afterByWallet,
     legacy: Object.fromEntries(Object.entries(legacy).map(([key, amount]) => [key, amount / 100]))};
 }
 
@@ -171,38 +242,51 @@ exports.correctServiceRecord = onCall(async (request) => {
     if (!validId(record.sourceWalletId)) {
       inconsistent("The original destination wallet is missing.");
     }
-    const [wallet, linked] = await Promise.all([
-      tx.get(org.collection("wallets").doc(record.sourceWalletId)),
-      tx.get(org.collection("unified_ledger").where("sourceRecordId", "==", ref.id)),
-    ]);
+    const linked = await tx.get(org.collection("unified_ledger").where("sourceRecordId", "==", ref.id));
     const plan = buildCorrectionPlan(record, linked.docs.filter((doc) =>
       doc.data().sourceCollection === "service-records"), p);
-    const w = wallet.data();
-    const balance = moneyCents(w?.currentBalance ?? w?.value ?? w?.balance);
-    const delta = plan.nextTotal - plan.previousTotal;
-    if (!w || balance === null || !Number.isSafeInteger(balance + delta)) {
-      inconsistent("The original wallet is unavailable or has an invalid balance.");
+    const walletSnaps = await Promise.all(plan.wallets.map((wallet) =>
+      tx.get(org.collection("wallets").doc(wallet.walletId))));
+    const reconciliations = new Map();
+    for (let index = 0; index < plan.wallets.length; index++) {
+      const original = plan.wallets[index];
+      const wallet = walletSnaps[index];
+      const w = wallet.data();
+      const previous = moneyCents(w?.currentBalance ?? w?.value ?? w?.balance);
+      const old = plan.beforeByWallet.get(original.walletId);
+      const next = plan.afterByWallet.get(original.walletId);
+      const delta = next - old;
+      if (!w || previous === null || !Number.isSafeInteger(previous + delta)) {
+        inconsistent("An original wallet is unavailable or has an invalid balance.");
+      }
+      reconciliations.set(original.walletId, {ref: wallet.ref,
+        walletId: original.walletId, walletName: original.walletName || w.name || "",
+        old, next, previous, delta});
     }
+    const net = plan.nextTotal - plan.previousTotal;
     const editor = [profile.displayName, profile.email, request.auth.token.email]
         .find((value) => typeof value === "string" && value.trim()) || uid;
     const auditRef = org.collection("audit_logs").doc();
     const changes = [];
 
-    // Never overwrite the original recorder or service date. A previously zero
-    // collection has no ledger line, so create one using the original snapshot.
+    // Each collection/wallet pair has at most one posting. Keep zero-valued
+    // rows for traceability, and create a line only for a previously zero pair.
     for (const change of plan.changes) {
-      const {field, old, next, doc} = change;
+      const {field, wallet, old, next, doc} = change;
+      const dest = reconciliations.get(wallet.walletId);
       const lineRef = doc?.ref || org.collection("unified_ledger").doc();
       const correction = {amount: next / 100, correctionRevision: plan.revision,
         lastCorrectedAt: stamp(), lastCorrectionId: auditRef.id};
       if (doc) {
-        // Keep a zero-valued posting for traceability rather than deleting its ID.
         tx.update(lineRef, correction);
       } else {
-        tx.create(lineRef, {...field, ...correction, date: record.date,
+        // Do not copy the whole distribution into an individual ledger line.
+        const snapshot = {...field};
+        delete snapshot.walletAllocations;
+        tx.create(lineRef, {...snapshot, ...correction, date: record.date,
           monthKey: record.date.slice(0, 7), entryType: "income",
           sourceCollection: "service-records", sourceRecordId: ref.id,
-          walletId: record.sourceWalletId, walletName: record.sourceWalletName || w.name || "",
+          walletId: dest.walletId, walletName: dest.walletName,
           submittedByUid: record.submittedByUid, timestamp: record.timestamp,
           recordedBy: record.recordedBy || record.approvedBy || "",
           configurationRevision: record.configurationRevision ?? 0,
@@ -215,27 +299,42 @@ exports.correctServiceRecord = onCall(async (request) => {
       }
       changes.push({collectionFieldId: field.collectionFieldId,
         collectionName: field.collectionName, accountName: field.accountName,
-        oldAmount: old / 100, newAmount: next / 100, ledgerId: lineRef.id});
+        oldAmount: old / 100, newAmount: next / 100, ledgerId: lineRef.id,
+        ...(plan.split ? {walletId: dest.walletId, walletName: dest.walletName} : {})});
     }
     tx.update(ref, {...plan.legacy, collections: plan.collections,
       totalAmount: plan.nextTotal / 100, correctionRevision: plan.revision,
-      lastCorrectedAt: stamp(), lastCorrectedByUid: uid, lastCorrectedByName: editor});
-    if (delta !== 0) {
-      tx.update(wallet.ref, {previousBalance: balance / 100,
-        currentBalance: (balance + delta) / 100, value: (balance + delta) / 100,
-        lastUpdated: stamp()});
+      lastCorrectedAt: stamp(), lastCorrectedByUid: uid, lastCorrectedByName: editor,
+      ...(plan.split ? {walletAllocations: plan.wallets.map((wallet) => ({
+        walletId: wallet.walletId, walletName: wallet.walletName,
+        amount: plan.afterByWallet.get(wallet.walletId) / 100,
+      }))} : {})});
+    const walletAdjustments = [];
+    for (const dest of reconciliations.values()) {
+      if (dest.delta !== 0) {
+        tx.update(dest.ref, {previousBalance: dest.previous / 100,
+          currentBalance: (dest.previous + dest.delta) / 100,
+          value: (dest.previous + dest.delta) / 100, lastUpdated: stamp()});
+      }
+      walletAdjustments.push({walletId: dest.walletId, walletName: dest.walletName,
+        previousAllocation: dest.old / 100, newAllocation: dest.next / 100,
+        walletDelta: dest.delta / 100, previousWalletBalance: dest.previous / 100,
+        newWalletBalance: (dest.previous + dest.delta) / 100});
     }
-    // An immutable audit entry is committed with every financial change.
-    // The original author and attendance session are never written here.
+    // Keep the original single-wallet audit schema intact. Split audits
+    // record the actual before/after balance of every destination separately.
+    const one = walletAdjustments[0];
+    const walletAudit = plan.split ? {walletAdjustments} : {
+      walletId: one.walletId, walletName: one.walletName,
+      previousWalletBalance: one.previousWalletBalance, newWalletBalance: one.newWalletBalance,
+    };
     tx.create(auditRef, {action: "service-record-correction", serviceRecordId: ref.id,
       organizationId: profile.organizationId, revision: plan.revision,
       reason, editedByUid: uid, editedByName: editor, editedAt: stamp(),
       serviceDate: record.date, serviceType: record.serviceType,
-      serviceNumber: record.serviceNumber || "1", walletId: record.sourceWalletId,
-      walletName: record.sourceWalletName || w.name || "",
+      serviceNumber: record.serviceNumber || "1", ...walletAudit,
       previousTotal: plan.previousTotal / 100, newTotal: plan.nextTotal / 100,
-      walletDelta: delta / 100, previousWalletBalance: balance / 100,
-      newWalletBalance: (balance + delta) / 100, changes});
+      walletDelta: net / 100, changes});
     return {recordId: ref.id, revision: plan.revision, auditId: auditRef.id};
   });
 });

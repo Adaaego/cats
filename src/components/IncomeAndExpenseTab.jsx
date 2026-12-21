@@ -17,6 +17,7 @@ import {
 
 import { onSnapshot } from "firebase/firestore";
 import { subscribeToServiceRecords } from "../Lib/serviceRecords";
+import { collectionWalletPostings } from "../Lib/serviceWallets";
 
 const ITEMS_PER_PAGE = 20;
 
@@ -266,19 +267,22 @@ const IncomeAndExpenseTab = () => {
       .flatMap((record) => {
         const isSunday = record.type === "sunday-service" || record.serviceType === "sunday";
         // Use the recorded collection name, not the current configuration label.
-        const items = record.collections ? record.collections.map(c => [c.collectionFieldId, c.collectionName, c.amount, c.accountName]) : [
-          ["offering", isSunday ? "Sunday Service Offering" : "Other Services & Events", record.offering],
-          ["children", "Children's Offering", record.childrenOffering],
-          ["contributions", "Contributions", record.contributions],
-          ["tithe", "Tithes", record.tithe],
+        const items = record.collections || [
+          {collectionFieldId: "offering", collectionName: isSunday ? "Sunday Service Offering" : "Other Services & Events", amount: record.offering},
+          {collectionFieldId: "children", collectionName: "Children's Offering", amount: record.childrenOffering},
+          {collectionFieldId: "contributions", collectionName: "Contributions", amount: record.contributions},
+          {collectionFieldId: "tithe", collectionName: "Tithes", amount: record.tithe},
         ];
-        return items.filter(([, , amount]) => Number(amount || 0) !== 0).map(([key, label, amount, account]) => ({
-          id: `service-${record.id}-${key}`,
-          type: "income", source: "service", date: record.date,
-          amount: Number(amount), description: label, category: account || label,
-          wallet: cleanMetadata(record.sourceWalletName), 
-          approvedBy: cleanMetadata(record.recordedBy) || "Not recorded", timestamp: record.timestamp || null,
-        }));
+        return items.flatMap(item => collectionWalletPostings(record, item)
+          .filter(part => Number(part.amount || 0) !== 0)
+          .map(part => ({
+            id: `service-${record.id}-${item.collectionFieldId}-${part.walletId}`,
+            type: "income", source: "service", date: record.date,
+            amount: Number(part.amount), description: item.collectionName,
+            category: item.accountName || item.collectionName,
+            wallet: cleanMetadata(part.walletName),
+            approvedBy: cleanMetadata(record.recordedBy) || "Not recorded", timestamp: record.timestamp || null,
+          })));
       });
   }, [serviceRecords]);
 

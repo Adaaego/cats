@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { onSnapshot, query, where } from "firebase/firestore";
 import { createWorkspaceScope } from "../Lib/firestoreScope";
+import { serviceWalletName } from "../Lib/serviceWallets";
 
 const collections = ["incomes", "expenses", "service-records"];
 const labels = { income: "Income", expense: "Expense", sunday: "Sunday Service", midweek: "Midweek Service", special: "Special Service / Event" };
@@ -54,7 +55,7 @@ export default function OfficerRecentRecords({ workspace, uid }) {
   const failed = collections.some((name) => sources[name]?.error);
   const records = collections.flatMap((name) => sources[name]?.records || []).sort((a, b) => b.submittedAt - a.submittedAt || String(b.date || "").localeCompare(String(a.date || "")) || a.key.localeCompare(b.key));
   const term = search.trim().toLowerCase();
-  const filtered = records.filter((record) => (filter === "all" || record.kind === filter) && [labels[record.kind], record.incomeType, record.expenseType, record.eventName, record.recordedBy, record.approvedBy, record.sourceWalletName, record.date, record.itemCategory].some((value) => String(value || "").toLowerCase().includes(term)));
+  const filtered = records.filter((record) => (filter === "all" || record.kind === filter) && [labels[record.kind], record.incomeType, record.expenseType, record.eventName, record.recordedBy, record.approvedBy, serviceWalletName(record), record.date, record.itemCategory].some((value) => String(value || "").toLowerCase().includes(term)));
 
   return (
     <section className="surface-card min-w-0 space-y-4 p-4 sm:p-5">
@@ -92,7 +93,7 @@ export default function OfficerRecentRecords({ workspace, uid }) {
             <div className="grid gap-1 text-sm text-muted-foreground sm:grid-cols-2">
               <p>Record date: {formatDate(record.date)}</p>
               <p className="break-words">{record.kind === "expense" ? "Approved by" : "Recorded by"}: {record.kind === "expense" ? record.approvedBy || "—" : record.recordedBy || "—"}</p>
-              <p className="break-words">Wallet: {record.sourceWalletName || "—"}</p>
+              <p className="break-words">{record.walletAllocationVersion === 1 ? "Wallets" : "Wallet"}: {serviceWalletName(record) || "—"}</p>
               <p>Submitted: {record.submittedAt ? new Date(record.submittedAt).toLocaleString("en-GB") : "—"}</p>
             </div>
           </article>

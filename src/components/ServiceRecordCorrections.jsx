@@ -4,6 +4,8 @@ import { onSnapshot, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../firebase/firebase";
 import { createWorkspaceScope } from "../Lib/firestoreScope";
+import { calculateWalletAllocations } from "../Lib/serviceWallets";
+import WalletAllocationField from "./forms/WalletAllocationField";
 
 const money = value => Number(value).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const signed = value => `${value > 0 ? "+" : value < 0 ? "−" : ""}GH₵ ${money(Math.abs(value))}`;
@@ -22,7 +24,24 @@ const primary = "rounded-md bg-primary px-4 py-2 text-sm font-medium text-primar
 function CorrectionDialog({ record, workspace, onClose, onSaved }) {
   // Freeze the original figures when the editor opens. A live snapshot may
   // change while the user is typing, so never silently replace their draft.
-  const [original] = useState(() => ({ revision: record.correctionRevision, rows: record.collections.map(field => ({ ...field })) }));
+  const [original] = useState(() => ({
+    revision: record.correctionRevision,
+    rows: record.collections.map(field => ({ ...field })),
+    wallets: record.walletAllocationVersion === 1 ? record.walletAllocations.map(wallet => ({
+      id: wallet.walletId, name: wallet.walletName,
+    })) : [],
+    primaryId: record.sourceWalletId,
+  }));
+  const split = original.wallets.length > 1;
+  // A correction may reallocate recorded money amongst the original wallets;
+  // it may not introduce a new destination or change the service identity.
+  const [walletSplits, setWalletSplits] = useState(() => original.wallets.slice(1).map(wallet => ({
+    walletId: wallet.id,
+    values: Object.fromEntries(original.rows.map(field => [
+      field.collectionFieldId,
+      String(field.walletAllocations?.find(allocation => allocation.walletId === wallet.id)?.amount ?? 0),
+    ])),
+  })));
   const [amounts, setAmounts] = useState(() => original.rows.map(field => String(field.amount)));
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -38,7 +57,15 @@ function CorrectionDialog({ record, workspace, onClose, onSaved }) {
   const valid = parsed.every(value => value !== null);
   const previous = original.rows.reduce((sum, field) => sum + Math.round(Number(field.amount) * 100), 0);
   const next = valid ? parsed.reduce((sum, value) => sum + value, 0) : null;
-  const hasChanges = valid && original.rows.some((field, index) => Math.round(Number(field.amount) * 100) !== parsed[index]);
+  const allocationRows = original.rows.map((field, index) => ({
+    fieldId: field.collectionFieldId, name: field.collectionName, amount: amounts[index],
+  }));
+  const allocation = split ? calculateWalletAllocations(allocationRows, original.primaryId, walletSplits, false) : null;
+  const changedAmount = original.rows.some((field, index) => Math.round(Number(field.amount) * 100) !== parsed[index]);
+  const changedAllocation = split && allocation.collections.some((row, index) =>
+    row.walletAllocations.some(part => Math.round(Number(part.amount) * 100) !==
+      Math.round(Number(original.rows[index].walletAllocations?.find(old => old.walletId === part.walletId)?.amount) * 100)));
+  const hasChanges = valid && (!split || allocation.valid) && (changedAmount || changedAllocation);
   const stale = original.revision !== record.correctionRevision;
 
   async function save(event) {
@@ -53,7 +80,9 @@ function CorrectionDialog({ record, workspace, onClose, onSaved }) {
         recordId: record.id,
         expectedRevision: original.revision,
         reason: reason.trim(),
-        collections: original.rows.map((field, index) => ({ fieldId: field.collectionFieldId, amount: parsed[index] / 100 })),
+        collections: split ? allocation.collections : original.rows.map((field, index) => ({
+          fieldId: field.collectionFieldId, amount: parsed[index] / 100,
+        })),
       });
       // The register and audit subscriptions receive the committed server data.
       onSaved();
@@ -73,17 +102,23 @@ function CorrectionDialog({ record, workspace, onClose, onSaved }) {
         <button className={control} type="button" aria-label="Close correction" onClick={onClose} disabled={busy}><X size={16}/></button>
       </header>
       <div className="space-y-5 p-5">
-        <p className="rounded-lg border border-border bg-secondary/40 px-3 py-2 text-sm text-muted-foreground">This adjusts the recorded balance in <strong className="text-foreground">{record.sourceWalletName || "the original wallet"}</strong>. It does not transfer or collect money. Attendance is managed separately.</p>
+        <p className="rounded-lg border border-border bg-secondary/40 px-3 py-2 text-sm text-muted-foreground">This adjusts the recorded balance in <strong className="text-foreground">{split ? "the original destination wallets" : record.sourceWalletName || "the original wallet"}</strong>. It does not transfer or collect money. Attendance is managed separately.</p>
         <div className="divide-y divide-border">
           {original.rows.map((field, index) => <div key={field.collectionFieldId} className="grid grid-cols-[minmax(0,1fr)_minmax(0,8rem)] items-center gap-3 py-3">
             <label htmlFor={`correct-amount-${index}`} className="min-w-0 text-sm font-medium break-words">{field.collectionName}<span className="block text-xs font-normal text-muted-foreground">{field.accountName} · Was GH₵ {money(field.amount)}</span></label>
             <input id={`correct-amount-${index}`} type="number" inputMode="decimal" min="0" max="100000000" step="0.01" required value={amounts[index]} disabled={busy} onChange={event => setAmounts(old => old.map((value, i) => i === index ? event.target.value : value))} className="min-w-0 w-full rounded-md border border-border bg-background px-3 py-2 text-right text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-primary/30"/>
           </div>)}
         </div>
+        {split && <WalletAllocationField wallets={original.wallets} primaryId={original.primaryId}
+          rows={allocationRows} extras={walletSplits} onChange={setWalletSplits} disabled={busy} locked />}
         <dl className="space-y-2 rounded-lg border border-border bg-secondary/40 p-4 text-sm">
           <div className="flex justify-between gap-3"><dt>Original total</dt><dd className="tabular-nums">GH₵ {money(previous / 100)}</dd></div>
           <div className="flex justify-between gap-3"><dt>Corrected total</dt><dd className="font-semibold tabular-nums">{next === null ? "—" : `GH₵ ${money(next / 100)}`}</dd></div>
-          <div className="flex justify-between gap-3 border-t border-border pt-2"><dt>Wallet adjustment</dt><dd className="font-semibold tabular-nums text-primary">{next === null ? "—" : signed((next - previous) / 100)}</dd></div>
+          <div className="flex justify-between gap-3 border-t border-border pt-2"><dt>{split ? "Net adjustment across wallets" : "Wallet adjustment"}</dt><dd className="font-semibold tabular-nums text-primary">{next === null ? "—" : signed((next - previous) / 100)}</dd></div>
+          {split && allocation.valid && original.wallets.map(wallet => {
+            const before = original.rows.reduce((sum, field) => sum + Math.round(Number(field.walletAllocations?.find(part => part.walletId === wallet.id)?.amount ?? 0) * 100), 0);
+            return <div key={wallet.id} className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground"><dt>{wallet.name}</dt><dd className="tabular-nums"><AuditDelta value={(allocation.totals.get(wallet.id) - before) / 100} currency /></dd></div>;
+          })}
         </dl>
         <div><label htmlFor="correction-reason" className="text-sm font-medium">Reason for correction <span className="text-muted-foreground">(required)</span></label><textarea id="correction-reason" rows={3} maxLength={500} minLength={3} required value={reason} disabled={busy} onChange={event => setReason(event.target.value)} placeholder="e.g. Offering amount entered incorrectly after counting." className="mt-2 w-full rounded-md border border-border bg-background p-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"/></div>
         {stale && <p role="alert" className="text-sm text-amber-700">Another correction was saved. Close and reopen this form to review the latest figures.</p>}
@@ -252,8 +287,8 @@ function AuditCorrection({ entry }) {
                 </thead>
                 <tbody>
                   {rows.map(change => (
-                    <tr key={change.collectionFieldId} className="border-t border-border">
-                      <th scope="row" className="px-3 py-3 text-left font-medium break-words">{change.collectionName}</th>
+                    <tr key={change.ledgerId || change.collectionFieldId + "-" + (change.walletId || "")} className="border-t border-border">
+                      <th scope="row" className="px-3 py-3 text-left font-medium break-words">{change.collectionName}{change.walletName && <span className="mt-1 block text-xs font-normal text-muted-foreground">{change.walletName}</span>}</th>
                       <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-muted-foreground">{auditMoney(change.oldAmount)}</td>
                       <td className="whitespace-nowrap px-3 py-3 text-right font-medium tabular-nums">{auditMoney(change.newAmount)}</td>
                       <td className="whitespace-nowrap px-3 py-3 text-right"><AuditDelta value={auditDifference(change.oldAmount, change.newAmount)} /></td>
@@ -273,8 +308,8 @@ function AuditCorrection({ entry }) {
 
             <dl className="divide-y divide-border overflow-hidden rounded-lg border border-border lg:hidden">
               {rows.map(change => (
-                <div key={change.collectionFieldId} className="space-y-3 p-3.5">
-                  <dt className="break-words text-sm font-medium">{change.collectionName}</dt>
+                <div key={change.ledgerId || change.collectionFieldId + "-" + (change.walletId || "")} className="space-y-3 p-3.5">
+                  <dt className="break-words text-sm font-medium">{change.collectionName}{change.walletName && <span className="mt-1 block text-xs font-normal text-muted-foreground">{change.walletName}</span>}</dt>
                   <dd><AuditAmounts before={change.oldAmount} after={change.newAmount} delta={auditDifference(change.oldAmount, change.newAmount)} /></dd>
                 </div>
               ))}
@@ -287,29 +322,31 @@ function AuditCorrection({ entry }) {
 
           <div className="min-w-0 space-y-2.5">
             <h5 className="text-sm font-semibold">Wallet reconciliation</h5>
-            <div className="overflow-hidden rounded-lg border border-border bg-secondary/20">
+            {(Array.isArray(entry.walletAdjustments) ? entry.walletAdjustments : [entry]).map((adjustment, index) => (
+            <div key={adjustment.walletId || index} className="overflow-hidden rounded-lg border border-border bg-secondary/20">
               <div className="flex items-start gap-2.5 border-b border-border px-4 py-3">
                 <Wallet size={16} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
                 <div className="min-w-0">
-                  <p className="break-words text-sm font-medium">{entry.walletName || "Original wallet"}</p>
+                  <p className="break-words text-sm font-medium">{adjustment.walletName || "Original wallet"}</p>
                   <p className="mt-0.5 text-xs text-muted-foreground">Recorded balance at this correction</p>
                 </div>
               </div>
               <dl className="space-y-3 px-4 py-3.5 text-sm">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                   <dt className="text-muted-foreground">Balance before</dt>
-                  <dd className="font-medium tabular-nums">GH₵ {auditMoney(entry.previousWalletBalance)}</dd>
+                  <dd className="font-medium tabular-nums">GH₵ {auditMoney(adjustment.previousWalletBalance)}</dd>
                 </div>
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                   <dt className="text-muted-foreground">Balance after</dt>
-                  <dd className="font-semibold tabular-nums">GH₵ {auditMoney(entry.newWalletBalance)}</dd>
+                  <dd className="font-semibold tabular-nums">GH₵ {auditMoney(adjustment.newWalletBalance)}</dd>
                 </div>
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-border pt-3">
                   <dt className="font-medium">Net adjustment</dt>
-                  <dd><AuditDelta value={entry.walletDelta} currency /></dd>
+                  <dd><AuditDelta value={adjustment.walletDelta} currency /></dd>
                 </div>
               </dl>
             </div>
+            ))}
           </div>
         </div>
       </div>

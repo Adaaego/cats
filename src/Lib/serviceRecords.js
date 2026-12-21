@@ -53,6 +53,8 @@ import {
       // Keep financial metadata when normalizing records for the register.
       sourceWalletId: data.sourceWalletId || "",
       sourceWalletName: data.sourceWalletName || "",
+      walletAllocationVersion: data.walletAllocationVersion ?? null,
+      walletAllocations: Array.isArray(data.walletAllocations) ? data.walletAllocations : null,
       approvedBy: data.approvedBy || "",
       recordedBy: data.recordedBy || "",
       timestamp: data.timestamp || data.submittedAt || null,
@@ -62,7 +64,13 @@ import {
       lastCorrectedAt: data.lastCorrectedAt || null,
       correctionSupported: Array.isArray(data.collections) && data.collections.length > 0 &&
         data.collections.every(field => field?.collectionFieldId && field?.accountItemId) &&
-        Boolean(data.sourceWalletId && data.submittedByUid && data.timestamp),
+        Boolean(data.sourceWalletId && data.submittedByUid && data.timestamp) &&
+        (data.walletAllocationVersion == null ? data.walletAllocations == null :
+          data.walletAllocationVersion === 1 && Array.isArray(data.walletAllocations) &&
+          data.walletAllocations.length >= 2 && data.walletAllocations.length <= 5 &&
+          data.walletAllocations[0]?.walletId === data.sourceWalletId &&
+          data.walletAllocations.every(wallet => wallet?.walletId && typeof wallet.walletName === "string") &&
+          data.collections.every(field => Array.isArray(field.walletAllocations))),
     };
   };
  

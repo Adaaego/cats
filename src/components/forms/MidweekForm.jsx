@@ -13,6 +13,8 @@ import { sessionKey } from "../../Lib/attendanceService";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { validServiceDate } from "../../Lib/serviceDates";
 import FormField from "./FormField";
+import WalletAllocationField from "./WalletAllocationField";
+import { walletSplitPayload } from "../../Lib/serviceWallets";
 
 const normalizeWallet = (id, data) => ({
   id,
@@ -31,6 +33,10 @@ export default function MidweekForm({ onBack }) {
 
   const collections = useCollectionEntry(workspace, "midweekOfferingForm");
   const [walletList, setWalletList] = useState([]);
+  const [walletSplits, setWalletSplits] = useState([]);
+  const allocationRows = collections.fields.map(field => ({
+    fieldId: field.id, name: field.name, amount: collections.values[field.id] ?? "",
+  }));
   const [loadingWallets, setLoadingWallets] = useState(true);
 
   const reduceMotion = useReducedMotion();
@@ -141,9 +147,10 @@ export default function MidweekForm({ onBack }) {
         walletId: formData.sourceWalletId, kind: formData.serviceType,
         actor: formData.recordedBy, serviceNumber: formData.serviceNumber,
         linked: Boolean(linked), manual, numberAdults, numberChildren,
-        eventName: formData.eventName || "", ...collections.payload(),
+        eventName: formData.eventName || "", ...walletSplitPayload(collections.payload(), formData.sourceWalletId, walletSplits, walletList),
       });
       collections.reset();
+      setWalletSplits([]);
 
       setSuccessMsg("Service / event recorded successfully!");
       setFormData({
@@ -241,7 +248,7 @@ export default function MidweekForm({ onBack }) {
                         : "Select destination wallet"}
                     </option>
                     {walletList.map((wallet) => (
-                      <option key={wallet.id} value={wallet.id}>
+                      <option key={wallet.id} value={wallet.id} disabled={walletSplits.some(split => split.walletId === wallet.id)}>
                         {wallet.name}
                       </option>
                     ))}
@@ -252,12 +259,16 @@ export default function MidweekForm({ onBack }) {
                   />
                 </div>
               </div>
+              <WalletAllocationField wallets={walletList} primaryId={formData.sourceWalletId}
+                rows={allocationRows} extras={walletSplits} onChange={setWalletSplits}
+                disabled={isLoading || !!successMsg || loadingWallets || !collections.ready} />
+
 
               </div>
               <div className="balance-card mt-4 p-5 sm:p-6" aria-live="polite">
                 <div className="flex items-center justify-between gap-3"><p className="text-xs font-semibold uppercase tracking-wider text-white/80">Total money recorded</p><Wallet size={20} /></div>
                 <p className="financial-value text-2xl sm:text-3xl mt-2 break-words">GHS {offeringAmount.toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
-                <p className="text-sm text-white/80 mt-2">{selectedWallet ? `Funds will be added to ${selectedWallet.name} when saved.` : "Select a destination wallet to allocate these funds."}</p>
+                <p className="text-sm text-white/80 mt-2">{walletSplits.length ? "Funds will be added to the selected wallets according to the allocation above." : selectedWallet ? `Funds will be added to ${selectedWallet.name} when saved.` : "Select a destination wallet to allocate these funds."}</p>
               </div>
           </div>
 
