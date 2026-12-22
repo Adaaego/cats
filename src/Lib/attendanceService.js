@@ -144,8 +144,8 @@ export function watchSessions(workspace, callback, onError) {
  * Only the session itself participates in the client transaction. Reference
  * documents are read from the server; configuration is snapshotted once
  * and classification is captured when each member is marked. Firestore
- * enforces parish permissions, immutable session identity, and count
- * consistency independently of these read-only reference documents.
+ * checks the session snapshot against the saved parish settings at creation,
+ * then enforces the immutable service identity and count consistency.
  */
 export async function changeSession(workspace, selection, action, value, uid) {
   const ref = createWorkspaceScope(workspace).doc(ATTENDANCE_COLLECTION, sessionKey(selection.date, selection.type, selection.number));
@@ -160,12 +160,19 @@ export async function changeSession(workspace, selection, action, value, uid) {
       // A transaction read of a reference document adds a verify operation
       // to the commit. Officers have read-only access to configuration, so
       // read it separately from the server instead. The session carries the
-      // revision and labels used that day. The rules keep those fields fixed
-      // after creation and validate additional count values independently.
+      // revision and labels used that day. The rules check that snapshot
+      // against the current configuration, then keep it fixed after creation.
       const configRef = createWorkspaceScope(workspace).doc(
         "configurations", attendanceFormId(selection.type)
       );
-      const config = readAttendanceConfiguration(await getDocFromServer(configRef));
+      let config;
+      try {
+        config = readAttendanceConfiguration(await getDocFromServer(configRef));
+      } catch (error) {
+        // Distinguish a failed settings read from a rejected session write.
+        // An officer must never receive permission to change settings.
+        throw new Error("Could not load attendance settings: " + error.message);
+      }
       tx.set(ref, { ...attendanceSnapshot(config), schema: 2, ...selection, status: "open", presentMemberIds: [], rosterIds: value, adultVisitorCount: 0, childrenCount: 0, recordedByUid: uid, updatedAt: serverTimestamp() });
       return;
     }
