@@ -97,3 +97,6 @@ require("./correctFinancialTransaction").correctFinancialTransaction;
 exports.manageWalletTransfer =
   require("./manageWalletTransfer").manageWalletTransfer;
 
+// Manages assessment configurations and preserves revision history.
+exports.saveAssessmentConfiguration =
+  require("./saveAssessmentConfiguration").saveAssessmentConfiguration;
