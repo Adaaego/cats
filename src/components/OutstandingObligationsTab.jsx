@@ -113,11 +113,13 @@ function settlement(row, config, currentDate) {
   const paid = paymentAmount(row, config);
   const waived = Number(row.waivedAmount || 0);
   const status = balance === 0 ? (waived > 0 ? "waived" : "paid") : paid > 0 ? "partial" : "unpaid";
+  const overpaid = row.assessmentChargeId ? Math.max(0, Math.round((paid - Number(row.amount)) * 100) / 100) : 0;
+  const zeroCharge = Boolean(row.assessmentChargeId) && Number(row.amount) === 0 && paid === 0;
   const overdue = balance > 0 && Boolean(row.dueDate) && row.dueDate < currentDate;
   // Never round a nearly settled balance up to a misleading 100%.
   const progress = status === "paid" ? 100 :
     Math.max(0, Math.min(99, Math.floor(paid / Number(row.amount) * 100) || 0));
-  return { balance, paid, waived, status, overdue, progress };
+  return { balance, paid, waived, status, overdue, progress, overpaid, zeroCharge };
 }
 
 function statusClass(status) {
@@ -128,10 +130,11 @@ function statusClass(status) {
 
 function Status({ item, config }) {
   return <div className="flex flex-wrap items-center gap-1.5">
-    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap ${statusClass(item.status)}`}>
-      {item.status === "paid" && <CheckCircle2 size={12} aria-hidden="true" />}
-      {config.statuses[item.status]}
+    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap ${item.overpaid ? "bg-warning-soft text-warning" : statusClass(item.status)}`}>
+      {item.status === "paid" && !item.overpaid && !item.zeroCharge && <CheckCircle2 size={12} aria-hidden="true" />}
+      {item.overpaid ? "Overpaid" : item.zeroCharge ? "No amount due" : config.statuses[item.status]}
     </span>
+    {item.overpaid > 0 && <span className="text-xs text-warning whitespace-nowrap">Overpaid GHS {money(item.overpaid)}</span>}
     {item.waived > 0 && <span className="text-xs text-muted-foreground whitespace-nowrap">Cancelled GHS {money(item.waived)}</span>}
     {item.overdue && <span className="inline-flex rounded-full bg-destructive-soft px-2.5 py-1 text-xs font-medium text-destructive">Overdue</span>}
   </div>;
@@ -159,7 +162,8 @@ function Progress({ item, config }) {
 function RecordIdentity({ row, config }) {
   return <div className="min-w-0 space-y-1 break-words">
     <p className="font-semibold text-foreground">{row.description || "—"}</p>
-    <p className="text-xs text-muted-foreground">{row[config.personField] || "—"}</p>
+    {row.assessmentChargeId ? <p className="text-xs text-primary font-medium">Assessment · {formatDate(row.assessmentPeriodStart)} – {formatDate(row.assessmentPeriodEnd)}</p>
+      : <p className="text-xs text-muted-foreground">{row[config.personField] || "—"}</p>}
     {row[config.accountField] && <p className="text-xs text-muted-foreground">{row[config.accountField]}</p>}
   </div>;
 }
@@ -213,6 +217,13 @@ function HistoryPanel({ row, item, entries, config, receive, ready, error, canEd
       </div>
     </header>
 
+    {row.assessmentChargeId && <section className="rounded-lg border border-border bg-secondary/30 p-4 space-y-2">
+      <h4 className="font-semibold">Assessment calculation</h4>
+      <p className="text-xs text-muted-foreground">{formatDate(row.assessmentPeriodStart)} – {formatDate(row.assessmentPeriodEnd)} · Configuration revision {row.assessmentConfigurationRevision}</p>
+      <div className="flex flex-wrap justify-between items-center gap-2"><span>Eligible income GHS {money(row.assessmentBasisAmount)} × {row.assessmentRateBps / 100}%</span><strong className="tabular-nums">GHS {money(row.amount)}</strong></div>
+      {item.overpaid > 0 && <p className="text-sm text-warning font-medium">GHS {money(item.overpaid)} was paid above the recalculated amount. Review with the receiving authority; no refund or credit has been recorded.</p>}
+      <p className="text-xs text-muted-foreground">To correct the charge, correct the source income and refresh assessments. The paid amount is corrected using the payment history below.</p>
+    </section>}
     <section className="space-y-3">
       <div>
         <h4 className="text-base font-semibold">{receive ? "Receipts already recorded" : "Payments already recorded"}</h4>
@@ -256,7 +267,7 @@ function HistoryPanel({ row, item, entries, config, receive, ready, error, canEd
         </ol>}
     </section>
 
-    {canEdit && <section className="space-y-3 border-t border-border pt-5" aria-label="Other record changes">
+    {canEdit && !row.assessmentChargeId && <section className="space-y-3 border-t border-border pt-5" aria-label="Other record changes">
       <h4 className="text-base font-semibold">Other record changes</h4>
       <div className="grid gap-3 xl:grid-cols-2">
         <div className="flex flex-col justify-between gap-3 rounded-lg border border-border p-4">
@@ -295,6 +306,8 @@ function HistoryPanel({ row, item, entries, config, receive, ready, error, canEd
 }
 
 const actionNames = {
+  assessment_generated: "Assessment generated",
+  assessment_recalculated: "Assessment recalculated",
   amend_commitment: "Correct pledged or owed amount",
   correct_settlement: "Correct recorded settlement",
   waive_remaining: "Cancel unpaid balance",
@@ -330,14 +343,17 @@ function FundCorrectionDialog({ workspace, direction, config, draft, liveRow, on
   const nextCommitted = isAmount ? parse(amount) : committed;
   const nextPaid = isCash ? paid - Math.round(Number(entry.amount) * 100) + total : paid;
   const nextWaived = isWaive ? committed - paid : action === "restore_waiver" ? 0 : waived;
-  const nextBalance = nextCommitted === null ? null : nextCommitted - nextPaid - nextWaived;
+  const rawBalance = nextCommitted === null ? null : nextCommitted - nextPaid - nextWaived;
+  const assessment = Boolean(row.assessmentChargeId);
+  const nextBalance = assessment && rawBalance !== null ? Math.max(0, rawBalance) : rawBalance;
+  const permittedOverpayment = !assessment || nextPaid <= Math.max(committed, paid);
   // Releasing a balance is not a payment; require explicit acknowledgement.
   const changed = isCash ? values.every(v => v !== null) && wallets.every(w => w.walletId) &&
     values.some((v, i) => v !== Math.round(wallets[i].amount * 100)) :
     isAmount ? nextCommitted > 0 && nextCommitted !== committed :
     isWaive ? committed - paid - waived > 0 : waived > 0;
   const valid = !stale && changed && total <= 10000000000 && nextBalance !== null &&
-    nextBalance >= 0 && nextPaid >= 0 && reason.trim().length >= 3 && reason.trim().length <= 500 && (!isWaive || confirmed);
+    nextBalance >= 0 && permittedOverpayment && nextPaid >= 0 && reason.trim().length >= 3 && reason.trim().length <= 500 && (!isWaive || confirmed);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -403,10 +419,12 @@ function FundCorrectionDialog({ workspace, direction, config, draft, liveRow, on
           <thead className="bg-secondary/60 text-xs text-muted-foreground"><tr><th className="p-2.5 text-left font-medium">Balance preview (GHS)</th><th className="p-2.5 text-right font-medium">Before</th><th className="p-2.5 text-right font-medium">After</th></tr></thead>
           <tbody className="divide-y divide-border">{[
             [config.amount, committed, nextCommitted], [config.settled, paid, nextPaid],
-            ["Cancelled", waived, nextWaived], ["Outstanding", committed - paid - waived, nextBalance],
+            ["Cancelled", waived, nextWaived], ["Outstanding", assessment ? Math.max(0, committed - paid - waived) : committed - paid - waived, nextBalance],
+            ...(assessment ? [["Overpaid", Math.max(0, paid - committed), rawBalance === null ? null : Math.max(0, -rawBalance)]] : []),
           ].map(([name, before, after]) => <tr key={name}><td className="p-2.5 font-medium">{name}</td><td className="p-2.5 text-right tabular-nums">{money(before / 100)}</td><td className="p-2.5 text-right tabular-nums">{after === null ? "—" : money(after / 100)}</td></tr>)}</tbody>
         </table>
       </div>
+      {assessment && rawBalance < 0 && <p className="text-sm text-warning">Overpayment after correction: GHS {money(-rawBalance / 100)}.{!permittedOverpayment && " A correction cannot increase an overpayment."}</p>}
       {nextBalance !== null && nextBalance < 0 && <p role="alert" className="text-sm text-destructive">The corrected total cannot be less than amounts already settled and waived.</p>}
       <label className="block text-sm font-medium">Reason for {isWaive ? "cancellation" : action === "restore_waiver" ? "restoring balance" : "correction"}
         <textarea required minLength={3} maxLength={500} rows={3} value={reason} onChange={e => setReason(e.target.value)} disabled={busy} className={fieldClass} placeholder="Explain why this record needs to change…" />
@@ -439,9 +457,10 @@ function CorrectionHistory({ corrections, auditError, config }) {
         <div className="rounded-md border-l-2 border-primary bg-secondary/40 p-3"><p className="text-xs font-semibold text-muted-foreground">Reason for change</p><p className="mt-1 break-words">{event.reason}</p></div>
         <div className="overflow-x-auto"><table className="w-full text-xs sm:text-sm">
           <thead><tr className="text-muted-foreground"><th className="p-2 text-left">Amount (GHS)</th><th className="p-2 text-right">Before</th><th className="p-2 text-right">After</th></tr></thead>
-          <tbody className="divide-y divide-border">{[[config.amount, "amount"], [config.settled, "settled"], ["Cancelled", "waived"], ["Outstanding", "remaining"]]
+          <tbody className="divide-y divide-border">{[[config.amount, "amount"], [config.settled, "settled"], ["Cancelled", "waived"], ["Outstanding", "remaining"], ["Overpaid", "overpaid"]]
             .filter(([, key]) => event.before?.[key] !== event.after?.[key] || key === "remaining")
             .map(([name, key]) => <tr key={key}><td className="p-2 font-medium">{name}</td><td className="p-2 text-right tabular-nums">{money(event.before?.[key])}</td><td className="p-2 text-right tabular-nums">{money(event.after?.[key])}</td></tr>)}
+          {event.basisAfter !== undefined && <tr><td className="p-2 font-medium">Eligible income</td><td className="p-2 text-right tabular-nums">{money(event.basisBefore)}</td><td className="p-2 text-right tabular-nums">{money(event.basisAfter)}</td></tr>}
           {event.settlementId && <tr><td className="p-2 font-medium">{config.settled} on {formatDate(event.settlementDate)}</td><td className="p-2 text-right tabular-nums">{money(event.settlementBefore)}</td><td className="p-2 text-right tabular-nums">{money(event.settlementAfter)}</td></tr>}</tbody>
         </table></div>
         {!!event.wallets?.length && <div className="space-y-1.5 rounded-lg bg-secondary/40 p-3"><p className="text-xs font-semibold text-muted-foreground">Wallet balance adjustments (GHS)</p>
@@ -527,7 +546,7 @@ function FundsRegister({ workspace, direction, onAdd, onSettle }) {
       overdue: sum(item => item.overdue ? item.balance : 0),
       openCount: items.filter(item => item.balance > 0).length,
       settledCount: items.filter(item => item.balance === 0).length,
-      paidCount: items.filter(item => item.status === "paid").length,
+      paidCount: items.filter(item => item.status === "paid" && !item.overpaid && !item.zeroCharge).length,
       waived: sum(item => item.waived),
       overdueCount: items.filter(item => item.overdue).length,
     };
