@@ -16,7 +16,7 @@ const AccessPendingPage = () => {
 
     try {
       await doSignOut();
-      navigate("/", { replace: true });
+      navigate("/login", { replace: true });
     } catch (error) {
       console.error("Sign out failed:", error);
       setError("Unable to sign out. Please try again.");

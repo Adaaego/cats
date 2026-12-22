@@ -91,7 +91,7 @@ export default function Sidebar({
   const handleSignOut = async () => {
     try {
       await doSignOut();
-      navigate("/");
+      navigate("/login");
     } catch (error) {
       console.error("Sign out failed:", error);
     }

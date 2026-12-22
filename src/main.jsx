@@ -4,6 +4,7 @@ import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import "./index.css";
 import App from "./App.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
+import LandingPage from "./pages/LandingPage.jsx";
 import InvitationRegistrationPage from "./pages/InvitationRegistrationPage.jsx";
 import Dashboard from "./pages/ManagementDashboard.jsx";
 import AccessPendingPage from "./pages/AccessPendingPage.jsx";
@@ -20,7 +21,10 @@ const router = createBrowserRouter([
     path: "/",
     element: <App />,
     children: [
-      { index: true, element: <LoginPage /> },
+      // Public marketing and authentication have separate routes. The
+      // protected workspace routes continue using the existing role guards.
+      { index: true, element: <LandingPage /> },
+      { path: "login", element: <LoginPage /> },
       { path: "invite/:token", element: <InvitationRegistrationPage /> },
       { path: "access-pending", element: <AccessPendingPage /> },
       {

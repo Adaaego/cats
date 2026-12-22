@@ -203,7 +203,7 @@ export default function InvitationRegistrationPage() {
               )}
             </>
           )}
-          <footer className="mt-6 border-t border-border pt-5 text-center text-sm"><Link to="/" className="text-primary hover:underline">Back to sign in</Link></footer>
+          <footer className="mt-6 border-t border-border pt-5 text-center text-sm"><Link to="/login" className="text-primary hover:underline">Back to sign in</Link></footer>
         </div>
       </div>
     </main>

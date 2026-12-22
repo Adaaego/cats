@@ -20,7 +20,7 @@ export default function ProtectedRoute({ children, allowedRoles = Object.values(
     </div>
   );
 
-  if (!isLoggedIn || !isEmailVerified) return <Navigate to="/" replace />;
+  if (!isLoggedIn || !isEmailVerified) return <Navigate to="/login" replace />;
   if (!hasAccess) return <Navigate to="/access-pending" replace />;
   if (!allowedRoles.includes(role)) return <Navigate to={getRoleRoute(role)} replace />;
 
