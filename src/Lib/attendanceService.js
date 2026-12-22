@@ -1,10 +1,18 @@
+/**
+ * Parish attendance persistence and history.
+ *
+ * The attendance page reads members and sessions separately. This module owns
+ * changes to organizations/{organizationId}/attendanceRecords/{sessionId}.
+ * Financial service records read the linked session; they do not need another
+ * financial posting when a headcount is corrected.
+ */
 import { attendanceFormId, attendanceSnapshot, markAdultSexBreakdown, parseAdultSexCounts, adultSexCountTotal, visitorSexCounts } from "./attendanceFields";
 import { readAttendanceConfiguration } from "./attendanceConfiguration";
 import { validServiceDate } from "./serviceDates";
 import { createWorkspaceScope } from "./firestoreScope";
 // Resolve paths from the authorized workspace supplied by the caller.
 // If access fails, check the organisation assignment and Firestore rules.
-import { onSnapshot, query, where } from "firebase/firestore";
+import { getDocFromServer, onSnapshot, query, where } from "firebase/firestore";
 
 
 const ATTENDANCE_COLLECTION = "attendanceRecords";
@@ -131,6 +139,13 @@ export function watchSessions(workspace, callback, onError) {
     callback(snap.docs.map(d => ({ ...d.data(), id: d.id })).filter(d => d.schema === 2).sort((a,b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id)));
   }, onError);
 }
+/**
+ * Apply a single attendance action to the selected date/type/service number.
+ * Only the session itself participates in the client transaction. Reference
+ * documents are read from the server and validated by Firestore at commit.
+ * If a reference changes before the save, retry the action; never relax its
+ * permission or classification checks to force the write through.
+ */
 export async function changeSession(workspace, selection, action, value, uid) {
   const ref = createWorkspaceScope(workspace).doc(ATTENDANCE_COLLECTION, sessionKey(selection.date, selection.type, selection.number));
   // Transactions read the latest server state so two phones cannot overwrite each other's marks.
@@ -140,8 +155,16 @@ export async function changeSession(workspace, selection, action, value, uid) {
     if (action === "start") {
       if (current) return;
       if (!validServiceDate(selection.date, selection.type)) throw new Error("Select a valid date for this service type.");
-      // Capture the parish configuration with the session, not on each edit.
-      const config = readAttendanceConfiguration(await tx.get(createWorkspaceScope(workspace).doc("configurations", attendanceFormId(selection.type))));
+      // Freeze the latest parish settings when this session is created.
+      // A transaction read of a reference document adds a verify operation
+      // to the commit. Officers have read-only access to configuration, so
+      // read it separately from the server instead. configuredAttendance()
+      // in firestore.rules still checks the exact revision, fields and split
+      // setting at commit, preventing stale or fabricated snapshots.
+      const configRef = createWorkspaceScope(workspace).doc(
+        "configurations", attendanceFormId(selection.type)
+      );
+      const config = readAttendanceConfiguration(await getDocFromServer(configRef));
       tx.set(ref, { ...attendanceSnapshot(config), schema: 2, ...selection, status: "open", presentMemberIds: [], rosterIds: value, adultVisitorCount: 0, childrenCount: 0, recordedByUid: uid, updatedAt: serverTimestamp() });
       return;
     }
@@ -161,7 +184,12 @@ export async function changeSession(workspace, selection, action, value, uid) {
       if (current.adultSexBreakdown) {
         let sex;
         if (value.present) {
-          const member = await tx.get(createWorkspaceScope(workspace).doc("members", value.id));
+          // Member profiles are reference data, not attendance writes.
+          // validAddedSexMark() checks the current profile in the rules when
+          // the mark is committed, including legacy members without sex.
+          const member = await getDocFromServer(
+            createWorkspaceScope(workspace).doc("members", value.id)
+          );
           if (!member.exists()) throw new Error("This member is no longer in the directory.");
           sex = member.data().sex;
         }
