@@ -284,24 +284,33 @@ service cloud.firestore {
             && d.attendanceFields.size() == d.attendanceCounts.size()
           );
         }
-        // A session freezes its configured fields at creation. Configuration
-        // changes cannot rename or remove labels from historical attendance.
+        // The session stores a snapshot of the parish's current attendance
+        // configuration once, at creation. The officer has read-only access
+        // to that document; this server-side check remains authoritative
+        // even if the client fetched the settings outside its transaction.
+        function matchesAttendanceConfig(d, config) {
+          let sexEnabled = config.get('sexBreakdownEnabled', false);
+          return d.keys().hasAny(['adultSexBreakdown']) == sexEnabled
+            && (!sexEnabled || hasAttendanceSnapshot(d))
+            && (!hasAttendanceSnapshot(d) || (
+              d.attendanceFields == config.fields
+              && d.attendanceConfigurationRevision == config.revision
+            ));
+        }
+
         function configuredAttendance(d) {
           let configId = d.type == 'sunday'
             ? 'sundayAttendanceForm' : 'otherAttendanceForm';
           let configPath = /databases/$(database)/documents/organizations/$(organizationId)/configurations/$(configId);
-          let hasConfig = exists(configPath);
-          // Missing configuration is the standard form. Older clients can
-          // still create a standard session, but cannot bypass an enabled split.
-          let sexEnabled = hasConfig && get(configPath).data.get('sexBreakdownEnabled', false);
-          return d.keys().hasAny(['adultSexBreakdown']) == sexEnabled
-            && (!sexEnabled || hasAttendanceSnapshot(d))
-            && (!hasAttendanceSnapshot(d) || (
-              hasConfig
-              ? d.attendanceFields == get(configPath).data.fields
-                && d.attendanceConfigurationRevision == get(configPath).data.revision
-              : d.attendanceFields.size() == 0 && d.attendanceConfigurationRevision == 0
-            ));
+          // Read the existing configuration once. A missing configuration
+          // means the default form, not a failure or an enabled breakdown.
+          return exists(configPath)
+            ? matchesAttendanceConfig(d, get(configPath).data)
+            : !d.keys().hasAny(['adultSexBreakdown'])
+              && (!hasAttendanceSnapshot(d) || (
+                d.attendanceFields.size() == 0
+                && d.attendanceConfigurationRevision == 0
+              ));
         }
 
         function validHeadcount(n) {
@@ -433,11 +442,11 @@ service cloud.firestore {
 
         // Administrators may finalise a manual headcount
         // atomically with a financial service submission.
-        allow create: if canContribute(organizationId)
+        allow create: if request.resource.data.status == 'closed'
+          && request.resource.data.get('manualHeadcount', false) == true
+          && canContribute(organizationId)
           && valid(request.resource.data)
           && configuredAttendance(request.resource.data)
-          && request.resource.data.manualHeadcount == true
-          && request.resource.data.status == 'closed'
           && request.resource.data.rosterIds.size() == 0
           && request.resource.data.presentMemberIds.size() == 0
           && (!request.resource.data.keys().hasAny(['adultSexBreakdown'])
@@ -580,10 +589,10 @@ service cloud.firestore {
 
         // Officers may register members but cannot edit
         // or delete existing member profiles.
-        allow create: if canReadWorkspace(organizationId)
+        allow create: if collectionName == 'members'
+          && canReadWorkspace(organizationId)
           && userProfile().role == 'attendance'
           && userProfile().accessLevel == 'contributor'
-          && collectionName == 'members'
           && request.resource.data.keys().hasOnly([
             'fullName',
             'phoneNumber',
@@ -610,13 +619,16 @@ service cloud.firestore {
 
         // Financial posting and corrections belong to callable functions.
         // Direct record/ledger writes could bypass wallet reconciliation or
-        // alter the immutable audit trail. Creating an opening wallet is
+        // alter the immutable audit trail. Exclude dedicated collections
+        // before document-based authorization checks: overlapping rules
+        // otherwise spend extra access calls evaluating inapplicable grants.
+        // Creating an opening wallet is
         // still allowed; changing or removing an existing balance is not.
-        allow create: if canContribute(organizationId)
-          && operationalCollection(collectionName)
+        allow create: if operationalCollection(collectionName)
           && !(collectionName in ['attendanceRecords', 'service-records',
             'serviceRecords', 'obligation_payments', 'incomes', 'expenses',
             'unified_ledger'])
+          && canContribute(organizationId)
           && (collectionName != 'members'
             || request.resource.data.get('sex', '') in ['male', 'female'])
           && (collectionName != 'outstanding_obligations'
@@ -630,22 +642,22 @@ service cloud.firestore {
               ])))
           && !request.resource.data.keys().hasAny(protectedFields());
 
-        allow update: if canContribute(organizationId)
-          && operationalCollection(collectionName)
+        allow update: if operationalCollection(collectionName)
           && !(collectionName in ['attendanceRecords', 'service-records',
             'serviceRecords', 'obligation_payments', 'outstanding_obligations',
             'incomes', 'expenses', 'unified_ledger', 'wallets'])
+          && canContribute(organizationId)
           && (collectionName != 'members'
             || request.resource.data.get('sex', '') in ['male', 'female']
             || request.resource.data.get('sex', '') == resource.data.get('sex', ''))
           && !request.resource.data.diff(resource.data)
             .affectedKeys().hasAny(protectedFields());
 
-        allow delete: if canContribute(organizationId)
-          && operationalCollection(collectionName)
+        allow delete: if operationalCollection(collectionName)
           && !(collectionName in ['attendanceRecords', 'service-records',
             'serviceRecords', 'obligation_payments', 'outstanding_obligations',
-            'incomes', 'expenses', 'unified_ledger', 'wallets']);
+            'incomes', 'expenses', 'unified_ledger', 'wallets'])
+          && canContribute(organizationId);
       }
     }
 
