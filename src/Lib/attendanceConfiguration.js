@@ -37,8 +37,14 @@ export async function saveAttendanceConfiguration(workspace, type, revision, fie
   });
 }
 
-export function useAttendanceConfiguration(workspace, type) {
-  const key = `${workspace.organizationId}:${attendanceFormId(type)}`;
+/**
+ * Load the saved settings for the selected service, whether attendance is
+ * being entered manually or through the attendance register. Never reuse a
+ * different service's revision after the date/number changes.
+ */
+export function useAttendanceConfiguration(workspace, type, serviceKey = "") {
+  const [attempt, setAttempt] = useState(0);
+  const key = JSON.stringify([workspace.organizationId, attendanceFormId(type), serviceKey, attempt]);
   const [state, setState] = useState({ key: "", config: null, error: "" });
   useEffect(() => {
     if (!workspace.organizationId) return;
@@ -50,5 +56,6 @@ export function useAttendanceConfiguration(workspace, type) {
     }).catch(error => { if (active) setState({ key, config: null, error: error.message }); });
     return () => { active = false; };
   }, [key]);
-  return state.key === key ? state : { config: null, error: "" };
+  const current = state.key === key ? state : { config: null, error: "" };
+  return { ...current, retry: () => setAttempt(n => n + 1) };
 }

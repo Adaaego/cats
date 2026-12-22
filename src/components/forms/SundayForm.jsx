@@ -92,8 +92,10 @@ export default function SundayForm({ onBack }) {
     setLoadedAttendanceId(null);
     setAttendance(null);
     let active = true;
-    const unsubscribe = onSnapshot(scope.doc("attendanceRecords", attendanceId), (snap) => {
-      if (!active) return;
+    const unsubscribe = onSnapshot(scope.doc("attendanceRecords", attendanceId), { includeMetadataChanges: true }, (snap) => {
+      // A cached missing document does not prove that nobody has taken
+      // attendance. Wait for the server before offering manual entry.
+      if (!active || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
       setAttendance(snap.exists() ? { ...snap.data(), id: snap.id } : null);
       setLoadedAttendanceId(attendanceLookupKey);
     }, (error) => {
@@ -105,7 +107,10 @@ export default function SundayForm({ onBack }) {
   }, [attendanceLookupKey]);
   // Only show figures from the selected service after its lookup completes.
   const linked = attendanceReady && attendance?.id === attendanceId ? attendance : null;
-  const { config: attendanceConfig, error: attendanceConfigError } = useAttendanceConfiguration(workspace, "sunday");
+  // The configuration is independent of the linked attendance document.
+  // For a service without a session, these are the actual manual form fields.
+  const { config: attendanceConfig, error: attendanceConfigError, retry: retryAttendanceConfig } =
+    useAttendanceConfiguration(workspace, "sunday", attendanceLookupKey);
   const [sexEntry, setSexEntry] = useState({ key: "", values: emptyAdultSexCounts() });
   const sexDraft = sexEntry.key === attendanceLookupKey ? sexEntry.values : emptyAdultSexCounts();
   const setSexCount = (key, value) => setSexEntry(old => ({
@@ -156,11 +161,13 @@ export default function SundayForm({ onBack }) {
     try {
       if (!validServiceDate(formData.date, "sunday")) throw new Error("Sunday services can only be recorded on Sundays.");
       if (!attendanceReady) throw new Error("Wait for attendance to load.");
+      // Do not silently save a manual entry using empty fallback fields if
+      // configuration could not be loaded. A linked session uses its snapshot.
+      if (!linked && !attendanceConfig) throw new Error(attendanceConfigError || "Wait for attendance configuration to load.");
       const manual = adultEntered || formData.numberChildren !== "";
       if (!linked && manual && ![numberAdults, numberChildren].every(n => Number.isInteger(n) && n >= 0 && n <= 100000)) throw new Error("Enter valid attendance counts.");
       let attendancePayload = {};
       if (!linked) {
-        if (manual && !attendanceConfig) throw new Error(attendanceConfigError || "Wait for attendance configuration to load.");
         const counts = parseAttendanceCounts(attendanceConfig?.fields || [], extraDraft);
         if (counts.some(n => n !== null) && (!adultEntered || formData.numberChildren === "")) {
           throw new Error("Enter both adults and children before recording additional attendance counts (use 0 when applicable).");
@@ -309,7 +316,7 @@ export default function SundayForm({ onBack }) {
             <p className="text-sm text-muted-foreground mb-3">{!attendanceReady ? "Loading attendance…" : linked ? (linked.status === "closed" ? "Final attendance from shared session" : "Provisional attendance — updates when closed") : "No session yet. Enter counts to finalise manually, or leave blank if not recorded."}</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField label="Number of Children">
-                <input type="number" name="numberChildren" min="0" max="100000" step="1" value={!attendanceReady ? "" : linked ? numberChildren : formData.numberChildren} onChange={handleInputChange} disabled={!!linked || !attendanceReady} className="w-full px-4 py-2 border border-border rounded-md bg-input text-foreground disabled:opacity-70" />
+                <input type="number" name="numberChildren" min="0" max="100000" step="1" value={!attendanceReady ? "" : linked ? numberChildren : formData.numberChildren} onChange={handleInputChange} disabled={!!linked || !attendanceReady || !attendanceConfig || isLoading} className="w-full px-4 py-2 border border-border rounded-md bg-input text-foreground disabled:opacity-70" />
               </FormField>
               <FormField label="Number of Adults">
                 <input type="number" name="numberAdults" min="0" max="100000" step="1" value={!attendanceReady ? "" : linked || sexEnabled ? (linked || adultEntered ? numberAdults : "") : formData.numberAdults} onChange={handleInputChange} disabled={!!linked || sexEnabled || !attendanceReady || !attendanceConfig || isLoading} className="w-full px-4 py-2 border border-border rounded-md bg-input text-foreground disabled:opacity-70" />
@@ -324,8 +331,10 @@ export default function SundayForm({ onBack }) {
                 <p className="financial-value text-2xl sm:text-3xl">{!attendanceReady ? "Loading…" : !linked && !adultEntered && formData.numberChildren === "" ? "Not recorded" : totalAttendance.toLocaleString("en-GH")}</p>
               </div>
               {attendanceReady && linkedBreakdown && <div className="sm:col-span-2"><AdultSexBreakdown breakdown={linkedBreakdown} showMembers={!linked.manualHeadcount && !!linked.rosterIds?.length} /></div>}
-              {attendanceReady && !linked && !attendanceConfig && <p className="sm:col-span-2 text-xs text-muted-foreground">{attendanceConfigError || "Loading attendance configuration…"}</p>}
-              {attendanceReady && !!extraFields.length && <div className="sm:col-span-2"><AdditionalAttendanceCounts fields={extraFields} values={extraValues} onChange={setExtraCount} readOnly={!!linked} disabled={isLoading} /></div>}
+              {!linked && !attendanceConfig && <p role={attendanceConfigError ? "alert" : "status"} className="sm:col-span-2 text-sm text-muted-foreground">
+                {attendanceConfigError ? <>Could not load attendance settings. {attendanceConfigError} <button type="button" className="font-medium text-primary underline" onClick={retryAttendanceConfig}>Retry</button></> : "Loading attendance configuration…"}
+              </p>}
+              {attendanceReady && !!extraFields.length && <div className="sm:col-span-2"><AdditionalAttendanceCounts fields={extraFields} values={extraValues} onChange={setExtraCount} readOnly={!!linked} disabled={isLoading || !!successMsg} /></div>}
             </div>
           </div>
 
