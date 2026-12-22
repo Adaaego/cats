@@ -376,6 +376,13 @@ async function amendFund(tx, org, p, pay, actor, uid) {
   if (!row) {
     fail("Commitment not found.");
   }
+  // Assessment commitments derive from income and immutable configuration.
+  // Correct the source income, not the calculated amount; cash corrections
+  // still use the existing settlement history and wallet transactions.
+  const assessment = pay && Boolean(row.assessmentChargeId);
+  if (assessment && p.action !== "correct_settlement") {
+    conflict("This assessment is calculated automatically. Correct its source income and refresh assessments instead.");
+  }
   if (p.expectedRevision !== revision(row)) {
     conflict("This record has changed. Close and reopen the editor.");
   }
@@ -388,8 +395,16 @@ async function amendFund(tx, org, p, pay, actor, uid) {
   const entries = entrySnap.docs.map((d) => ({...d.data(), id: d.id}));
   const events = row.waiverEvents ?? [];
   const start = validDate(pay ? row.incurredDate : row.date);
-  validateHistory(entries, events, start, expected, settled, waived);
-  const before = summary(expected, settled, waived);
+  if (assessment && (waived || events.length)) conflict("An assessment cannot have a manually waived balance.");
+  validateHistory(entries, events, start, assessment ? Math.max(expected, settled) : expected, settled, waived);
+  const originalSettled = settled;
+  const assessmentSummary = (amount, paid) => ({
+    amount: amount / 100, settled: paid / 100, waived: 0,
+    remaining: Math.max(0, amount - paid) / 100,
+    overpaid: Math.max(0, paid - amount) / 100,
+    status: fundStatus(Math.max(0, amount - paid), paid, 0),
+  });
+  const before = assessment ? assessmentSummary(expected, settled) : summary(expected, settled, waived);
   const auditRef = org.collection("audit_logs").doc();
   const nextEvents = [...events];
   let correction;
@@ -417,11 +432,15 @@ async function amendFund(tx, org, p, pay, actor, uid) {
     settled += correction.total - correction.oldTotal;
     entry.amount = correction.total / 100;
   }
-  if (expected < settled + waived || settled < 0 || waived < 0) {
+  // A late income correction may reduce a charge below what was actually
+  // paid. Keep that real cash history and show overpayment; allow corrections
+  // which do not create or increase the overpayment.
+  const ceiling = assessment ? Math.max(expected, originalSettled) : expected;
+  if (ceiling < settled + waived || settled < 0 || waived < 0) {
     fail("The total cannot be less than amounts already settled and waived.");
   }
-  validateHistory(entries, nextEvents, start, expected, settled, waived);
-  const after = summary(expected, settled, waived);
+  validateHistory(entries, nextEvents, start, assessment ? Math.max(expected, settled) : expected, settled, waived);
+  const after = assessment ? assessmentSummary(expected, settled) : summary(expected, settled, waived);
   const nextRevision = revision(row) + 1;
   // All reads and validation precede writes. No partial cash correction is
   // possible, and neither the original recorder nor their timestamp changes.
@@ -430,7 +449,8 @@ async function amendFund(tx, org, p, pay, actor, uid) {
   }
   tx.update(caseRef, {amount: after.amount, [paidKey]: after.settled,
     waivedAmount: after.waived, waiverEvents: nextEvents, outstandingAmount: after.remaining,
-    status: after.status, fundRevision: nextRevision, updatedAt: stamp()});
+    status: after.status, fundRevision: nextRevision, updatedAt: stamp(),
+    ...(assessment ? {overpaidAmount: after.overpaid} : {})});
   tx.create(auditRef, {action: "outstanding-fund-correction", actionType: p.action,
     caseId, direction: p.direction, revision: nextRevision, reason: p.reason.trim(),
     editedAt: stamp(), editedBy: actor, editedByUid: uid, before, after,
@@ -572,7 +592,11 @@ exports.manageOutstandingFunds = onCall(async (request) => {
     // ledger postings and wallet updates either commit together or not at all.
     if (amount) {
       const receipt = org.collection(pay ? "obligation_payments" : "receivable_receipts").doc();
-      const link = pay ? {obligationId: caseRef.id, obligationPaymentId: receipt.id} :
+      // Keep the cash ledger row for wallet reconciliation, tagged so the
+      // accrual report can exclude it and recognise the charge only once.
+      const assessmentLink = pay && row.assessmentChargeId ?
+        {assessmentChargeId: row.assessmentChargeId, assessmentSettlement: true} : {};
+      const link = pay ? {obligationId: caseRef.id, obligationPaymentId: receipt.id, ...assessmentLink} :
         {receivableId: caseRef.id, receivableReceiptId: receipt.id};
       const posted = postCash(tx, org, {kind, account, amount, date, wallets,
         actor, uid, approvedBy, link, description: text(row.description)});
@@ -586,7 +610,8 @@ exports.manageOutstandingFunds = onCall(async (request) => {
         ...(pay ? {paidBy, recordedBy: actor, approvedBy} : {receivedBy: actor, initialReceipt: create})});
     }
     const update = {[paidKey]: (settled + amount) / 100,
-      outstandingAmount: remaining / 100, status, fundRevision: create ? 0 : revision(row) + 1, updatedAt: stamp()};
+      outstandingAmount: remaining / 100, status, fundRevision: create ? 0 : revision(row) + 1, updatedAt: stamp(),
+      ...(pay && row.assessmentChargeId ? {overpaidAmount: 0} : {})};
     if (create) {
       tx.create(caseRef, {...row, ...update});
     } else {

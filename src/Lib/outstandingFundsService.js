@@ -75,6 +75,8 @@ export function receivablesAtDate(cases, receipts, cutoff, direction = "receive"
         linked.some(receipt => receipt.date < start) ||
         linked.reduce((sum, receipt) => sum + toCents(receipt.amount), 0) !== toCents(settled) ||
         events.reduce((sum, event) => sum + toCents(event.amount), 0) !== toCents(waived)) return null;
+    const assessment = pay && Boolean(row.assessmentChargeId);
+    if (assessment && (waived || events.length)) return null;
     let released = 0;
     for (const event of events) {
       released += toCents(event.amount);
@@ -85,7 +87,9 @@ export function receivablesAtDate(cases, receipts, cutoff, direction = "receive"
     for (const day of days) {
       cash += linked.filter(entry => entry.date === day).reduce((sum, entry) => sum + toCents(entry.amount), 0);
       waivedToDate += events.filter(event => event.date === day).reduce((sum, event) => sum + toCents(event.amount), 0);
-      if (cash + waivedToDate > toCents(row.amount) || waivedToDate < 0) return null;
+      // Late income corrections may make an assessment overpaid. This
+      // does not invalidate other liabilities or change historical cash.
+      if ((!assessment && cash + waivedToDate > toCents(row.amount)) || waivedToDate < 0) return null;
       if (day <= cutoff) balance = toCents(row.amount) - cash - waivedToDate;
     }
     if (start <= cutoff && balance > 0) result.push({ id: row.id,
