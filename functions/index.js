@@ -100,3 +100,12 @@ exports.manageWalletTransfer =
 // Manages assessment configurations and preserves revision history.
 exports.saveAssessmentConfiguration =
   require("./saveAssessmentConfiguration").saveAssessmentConfiguration;
+
+// Automated assessment calculations and obligation generation.
+const assessmentJobs = require("./generateAssessments");
+
+exports.synchronizeAssessments =
+  assessmentJobs.synchronizeAssessments;
+
+exports.generateScheduledAssessments =
+  assessmentJobs.generateScheduledAssessments;
