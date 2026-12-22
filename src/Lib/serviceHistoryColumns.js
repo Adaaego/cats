@@ -9,7 +9,12 @@ export function resolveColumns(ids, options) {
  * aggregates for a missing snapshot field: it may have been archived. */
 export function collectionValue(record, id) {
   if (Array.isArray(record.collections)) {
-    const field = record.collections.find(f => id === 'offering' ? f.semanticKey === 'offering' : f.collectionFieldId === id);
+    // Older snapshots may carry fieldId instead of collectionFieldId.
+    // Match the saved identity, never the label or the income account:
+    // separate collections can legitimately share a single account.
+    const field = record.collections.find(f => id === 'offering'
+      ? f.semanticKey === 'offering'
+      : (f.collectionFieldId || f.fieldId) === id);
     return field?.amount ?? null;
   }
   if (id === 'offering') return record.offering ?? null;
