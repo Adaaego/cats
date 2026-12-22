@@ -1,3 +1,4 @@
+import { assessmentAccounting, assessmentLabel, assessmentPeriodSummary, isAssessmentSettlement, cashBridge } from "../Lib/assessmentReporting";
 import { transferMovement } from "../Lib/walletTransfers";
 import { receivablesAtDate, obligationsAtDate } from "../Lib/outstandingFundsService";
 import { exportTitle, printWithTitle } from "../Lib/exportNaming";
@@ -12,7 +13,7 @@ import { serviceWalletName } from "../Lib/serviceWallets";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const YEARS = Array.from({ length: 41 }, (_, i) => 2000 + i);
-const money = (n) => Number(n).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (n) => Number(n === 0 ? 0 : n).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const dateLabel = (d) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const clean = (v) => typeof v === "string" && !["", "undefined", "null"].includes(v.trim().toLowerCase()) ? v.trim() : "";
 const parseDate = (v) => {
@@ -25,7 +26,7 @@ const parseDate = (v) => {
   const d = typeof v.toDate === "function" ? v.toDate() : new Date(v);
   return Number.isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
 };
-const total = (rows, type) => rows.filter(r => r.type === type).reduce((sum,r) => sum + r.amount,0);
+const total = (rows, type) => rows.filter(r => r.type === type).reduce((sum,r) => sum + Math.round(r.amount*100),0)/100;
 const net = (rows) => total(rows,"income") - total(rows,"expense");
 const inRange = (rows,start,end) => rows.filter(r => r.date >= start && r.date <= end);
 // Sunday–Saturday weeks, clipped to the selected calendar month.
@@ -46,7 +47,10 @@ const MonthlyReportsTab = () => {
   const scope = createWorkspaceScope(workspace);
   const now = new Date();
   const [reportView,setReportView] = useState("detailed");
-  const [annual,setAnnual] = useState(false);
+  const [periodType,setPeriodType] = useState("monthly");
+  const annual = periodType === "annual";
+  const quarterly = periodType === "quarterly";
+  const [selectedQuarter,setSelectedQuarter] = useState(Math.floor(now.getMonth()/3));
   const parishName = workspace.organization?.name || "Parish";
   const [selectedMonth,setSelectedMonth] = useState(now.getMonth());
   const [selectedYear,setSelectedYear] = useState(now.getFullYear());
@@ -60,7 +64,8 @@ const MonthlyReportsTab = () => {
   const [positionError,setPositionError] = useState(false);
   const [receivableError,setReceivableError] = useState(false);
   useEffect(() => {
-    const stops = ["wallets", "unified_ledger", "wallet_transfers", "outstanding_obligations", "obligation_payments", "outstanding_receivables", "receivable_receipts"].map(name => onSnapshot(scope.collection(name), snap => {
+    const stops = ["wallets", "unified_ledger", "wallet_transfers", "outstanding_obligations", "obligation_payments", "assessment_charges", "outstanding_receivables", "receivable_receipts"].map(name => onSnapshot(scope.collection(name), {includeMetadataChanges:true}, snap => {
+      if (snap.metadata?.fromCache || snap.metadata?.hasPendingWrites) return;
       setPositionData(old => ({...old, [name]: snap.docs.map(d => ({...d.data(), id:d.id}))}));
     }, error => { console.error("Unable to load financial position", error); if (["outstanding_receivables", "receivable_receipts"].includes(name)) setReceivableError(true); else setPositionError(true); }));
     return () => disposeSubscriptions(...stops);
@@ -80,9 +85,10 @@ const MonthlyReportsTab = () => {
     );
 
     const unsubscribeIncomes = onSnapshot(
-      scope.collection("incomes"),
+      scope.collection("incomes"), {includeMetadataChanges:true},
       (snapshot) => {
-        setIncomes(snapshot.docs.map((doc) => ({ id: doc.id, type: "income", ...doc.data() })));
+        if (snapshot.metadata?.fromCache || snapshot.metadata?.hasPendingWrites) return;
+        setIncomes(snapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id, type: "income" })));
         setLoadingIncomes(false);
       },
       (error) => {
@@ -93,9 +99,10 @@ const MonthlyReportsTab = () => {
     );
 
     const unsubscribeExpenses = onSnapshot(
-      scope.collection("expenses"),
+      scope.collection("expenses"), {includeMetadataChanges:true},
       (snapshot) => {
-        setExpenses(snapshot.docs.map((doc) => ({ id: doc.id, type: "expense", ...doc.data() })));
+        if (snapshot.metadata?.fromCache || snapshot.metadata?.hasPendingWrites) return;
+        setExpenses(snapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id, type: "expense" })));
         setLoadingExpenses(false);
       },
       (error) => {
@@ -111,6 +118,21 @@ const MonthlyReportsTab = () => {
     };
   }, []);
 
+  // The cash ledger and service records remain unchanged. Recognise the
+  // stored period charges separately and validate their linked settlements
+  // before showing an accrual-adjusted report.
+  const assessmentReady = !positionError && !loadingExpenses &&
+    ["assessment_charges", "outstanding_obligations", "obligation_payments", "unified_ledger"].every(k => Array.isArray(positionData[k]));
+  const assessmentState = useMemo(() => {
+    if (!assessmentReady) return null;
+    try {
+      return {data: assessmentAccounting({
+        charges: positionData.assessment_charges, obligations: positionData.outstanding_obligations,
+        payments: positionData.obligation_payments, expenses, ledger: positionData.unified_ledger,
+      })};
+    } catch (error) { return {error: error.message}; }
+  }, [assessmentReady, positionData, expenses]);
+
   // Use the same source collections and service breakdown as the Financial Ledger.
   const { rows, invalidCount } = useMemo(() => {
     const rows = [];
@@ -118,7 +140,7 @@ const MonthlyReportsTab = () => {
     const add = (record, type, description, item, amount, key) => {
       const date = parseDate(record.date);
       const value = Number(amount ?? 0);
-      if (!date || !Number.isFinite(value)) { invalidCount++; return; }
+      if (!date || !Number.isFinite(value) || value < 0 || !Number.isSafeInteger(Math.round(value*100)) || Math.abs(value*100-Math.round(value*100))>0.00001) { invalidCount++; return; }
       rows.push({ id: `${type}-${record.id}-${key}`, date, type, description, item, amount: value, wallet: clean(serviceWalletName(record)) });
     };
     serviceRecords.forEach(r => {
@@ -133,21 +155,33 @@ const MonthlyReportsTab = () => {
       });
     });
     incomes.forEach(r => add(r,"income",clean(r.description) || clean(r.incomeType) || "Income",clean(r.incomeType) || clean(r.description) || "Unclassified",r.amount,"manual"));
-    expenses.forEach(r => add(r,"expense",clean(r.description) || clean(r.expenseType) || "Expense",clean(r.expenseType) || clean(r.description) || "Unclassified",r.amount,"manual"));
+    expenses.filter(r => !isAssessmentSettlement(r)).forEach(r => add(r,"expense",clean(r.description) || clean(r.expenseType) || "Expense",clean(r.expenseType) || clean(r.description) || "Unclassified",r.amount,"manual"));
+    // Settlement rows are retained in cash, but the posted charge alone enters
+    // expenditure. The snapshot name and rate survive later configuration edits.
+    (assessmentState?.data?.charges || []).forEach(charge => {
+      rows.push({id: "assessment-" + charge.id, date: parseDate(charge.incurredDate),
+        type: "expense", description: assessmentLabel(charge), item: assessmentLabel(charge),
+        amount: charge.amount, assessment: true, periodStart: charge.periodStart, periodEnd: charge.periodEnd});
+    });
     return {rows: rows.sort((a,b)=>a.date-b.date),invalidCount};
-  },[serviceRecords,incomes,expenses]);
-  const start = new Date(selectedYear,annual ? 0 : selectedMonth,1);
-  const periodEnd = new Date(selectedYear,annual ? 12 : selectedMonth+1,0);
+  },[serviceRecords,incomes,expenses,assessmentState]);
+  const startMonth = annual ? 0 : quarterly ? selectedQuarter * 3 : selectedMonth;
+  const monthCount = annual ? 12 : quarterly ? 3 : 1;
+  const start = new Date(selectedYear,startMonth,1);
+  const periodEnd = new Date(selectedYear,startMonth+monthCount,0);
   const end = new Date(Math.min(periodEnd.getTime(), parseDate(now).getTime()));
-  const previousStart = annual ? new Date(selectedYear-1,0,1) : new Date(selectedYear,selectedMonth-1,1);
-  const previousEnd = annual ? new Date(selectedYear-1,11,31) : new Date(selectedYear,selectedMonth,0);
+  const previousStart = new Date(selectedYear,startMonth-monthCount,1);
+  const previousEnd = new Date(selectedYear,startMonth,0);
   const current = inRange(rows,start,end);
   const previous = inRange(rows,previousStart,previousEnd);
   const ytd = inRange(rows,new Date(selectedYear,0,1),end);
-
+  const dateKey = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+  const assessmentTotals = assessmentState?.data
+    ? assessmentPeriodSummary(assessmentState.data,dateKey(start),dateKey(end))
+    : {rows:[],charged:0,paid:0,outstanding:0,overpaid:0};
   const income = total(current,"income");
-  const expense = total(current,"expense");
-  const movement = income-expense;
+  const ordinaryExpense = total(current.filter(r => !r.assessment),"expense");
+  const {expense,surplus:movement,cashExpense,cashMovement} = cashBridge(income,ordinaryExpense,assessmentTotals.charged,assessmentTotals.paid);
   // Reconstruct balances from opening deposits and dated ledger movements, not today's balance.
   const positionReady = !positionError && ["wallets", "unified_ledger", "wallet_transfers", "outstanding_obligations", "obligation_payments"].every(k => Array.isArray(positionData[k]));
   const wallets = positionData.wallets || [];
@@ -179,8 +213,8 @@ const MonthlyReportsTab = () => {
   const opening = cashKnown ? openingValues.reduce((a,b)=>a+b,0) : null;
   const closing = cashKnown ? cashRows.reduce((a,b)=>a+b.balance,0) : null;
   const openingDeposits = cashKnown ? wallets.filter(w=>parseDate(w.createdAt)>=start&&parseDate(w.createdAt)<=end).reduce((n,w)=>n+Number(w.openingBalance),0) : null;
-  const difference = cashKnown ? closing-opening-movement-openingDeposits : null;
-  const cutoff = `${end.getFullYear()}-${String(end.getMonth()+1).padStart(2,"0")}-${String(end.getDate()).padStart(2,"0")}`;
+  const difference = cashKnown ? Math.round((closing-opening-cashMovement-openingDeposits)*100)/100 : null;
+  const cutoff = dateKey(end);
   const bills = positionReady && start <= end ? obligationsAtDate(obligations, payments, cutoff) : null;
   const obligationsKnown = bills !== null;
   const owed = obligationsKnown ? bills.reduce((n,o)=>n+o.balance,0) : null;
@@ -188,19 +222,34 @@ const MonthlyReportsTab = () => {
   const receivables = receivablesReady && start <= end ? receivablesAtDate(positionData.outstanding_receivables, positionData.receivable_receipts, cutoff) : null;
   const expected = receivables === null ? null : receivables.reduce((sum,row)=>sum+row.balance,0);
   const showMoney = v => v===null ? "Unavailable" : money(v);
-  // Annual reports group by calendar month; monthly reports retain their weekly breakdown.
-  const weeks = annual ? MONTHS.map((label,i)=>({label,start:new Date(selectedYear,i,1),end:new Date(selectedYear,i+1,0)})) : getWeeks(selectedYear,selectedMonth);
-  const period = annual ? String(selectedYear) : `${MONTHS[selectedMonth]} ${selectedYear}`;
-  const titles = {detailed:annual ? "Detailed Annual Accounts" : "Detailed Monthly Accounts", comparative:annual ? "Annual Comparative Summary" : "Monthly Comparative Summary", closing:"Closing Accounts"};
+  // Quarter and year reports group actual posted rows by calendar month.
+  // A weekly charge crossing a month boundary belongs to its closing month.
+  const weeks = annual || quarterly ? MONTHS.slice(startMonth,startMonth+monthCount).map((label,i)=>({label,start:new Date(selectedYear,startMonth+i,1),end:new Date(selectedYear,startMonth+i+1,0)})) : getWeeks(selectedYear,selectedMonth);
+  const period = annual ? String(selectedYear) : quarterly ? `Q${selectedQuarter+1} ${selectedYear}` : `${MONTHS[selectedMonth]} ${selectedYear}`;
+  const previousPeriod = annual ? String(selectedYear-1) : quarterly ? `Q${Math.floor(previousStart.getMonth()/3)+1} ${previousStart.getFullYear()}` : `${MONTHS[previousStart.getMonth()]} ${previousStart.getFullYear()}`;
+  const periodName = annual ? "Annual" : quarterly ? "Quarterly" : "Monthly";
+  const titles = {detailed:`Detailed ${periodName} Accounts`, comparative:`${periodName} Comparative Summary`, closing:"Closing Accounts"};
   const comparative = (type) => {
     const names = [...new Set([...previous,...ytd].filter(r=>r.type===type).map(r=>r.item))].sort((a,b)=>a.localeCompare(b));
     return names.map(name=>({name,values:(annual ? [previous,current] : [previous,current,ytd]).map(group=>total(group.filter(r=>r.item===name),type))}));
   };
+  const hasAssessmentActivity = assessmentTotals.rows.length > 0;
+  const assessmentIds = new Set((assessmentState?.data?.charges || []).map(row => row.obligationId));
+  const ordinaryBills = (bills || []).filter(row => !assessmentIds.has(row.id));
+  const cashBridgeRows = [
+    ["Balance brought forward",opening],
+    ["Income",income],[hasAssessmentActivity ? "Expenditure (including assessment charges)" : "Expenditure",-expense],
+    ["Surplus / deficit",movement],
+    ...(hasAssessmentActivity ? [["Add back assessment charges",assessmentTotals.charged],["Less assessment payments",-assessmentTotals.paid],["Net cash movement",cashMovement]] : []),
+    ["Opening deposits into new wallets",openingDeposits],["Unreconciled difference",difference],["Closing cash balance",closing],
+  ];
   const handlePrint = () => {
     printWithTitle(exportTitle(workspace, titles[reportView], period));
   };
   if (loadingServices || loadingIncomes || loadingExpenses) return <p className="py-12 text-center text-muted-foreground">Loading report...</p>;
-  if (loadError) return <p role="alert" className="surface-card p-5 text-destructive">Unable to load all financial records. Reload before preparing accounts.</p>;
+  if (loadError || positionError) return <p role="alert" className="surface-card p-5 text-destructive">Unable to load all financial records. Reload before preparing accounts.</p>;
+  if (!assessmentReady) return <p className="py-12 text-center text-muted-foreground">Loading assessment records...</p>;
+  if (assessmentState?.error) return <div role="alert" className="surface-card p-5 space-y-2"><p className="font-semibold text-destructive">Assessment records are not ready for reporting.</p><p className="text-sm">{assessmentState.error}</p><p className="text-sm text-muted-foreground">Wait for the records to synchronize, or refresh assessments in Configuration and reload the page.</p></div>;
   const tableClass = "w-full text-sm border-collapse report-table";
   const cell = "px-3 py-2 border-b border-border";
   const numberCell = `${cell} text-right tabular-nums whitespace-nowrap`;
@@ -225,19 +274,22 @@ const MonthlyReportsTab = () => {
         .accounts-print h3 { break-after:avoid; }
       }
     `}</style>
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow text-primary mb-2">Parish finances</p><h2 className="page-heading">Financial Reports</h2><p className="page-description mt-2">Prepare monthly or annual accounts and comparative statements.</p></div><button type="button" disabled={invalidCount>0 || !positionReady || !receivablesReady || start>end} onClick={handlePrint} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"><Printer size={16}/>Print report</button></div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow text-primary mb-2">Parish finances</p><h2 className="page-heading">Financial Reports</h2><p className="page-description mt-2">Prepare monthly, quarterly or annual accounts and comparative statements.</p></div><button type="button" disabled={invalidCount>0 || !positionReady || !receivablesReady || start>end} onClick={handlePrint} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"><Printer size={16}/>Print report</button></div>
     <p className="text-xs text-muted-foreground print:hidden">In the print dialog, turn off headers and footers if your browser displays the page URL.</p>
     <div className="surface-card p-4 flex flex-wrap gap-4 items-end">
-      <label className="flex flex-col gap-1 text-sm font-medium">Report<select className="rounded-lg border border-input bg-card p-2" value={reportView} onChange={e=>setReportView(e.target.value)}>{Object.entries(titles).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
-      <label className="flex flex-col gap-1 text-sm font-medium">Period<select className="rounded-lg border border-input bg-card p-2" value={annual ? "annual" : "monthly"} onChange={e=>setAnnual(e.target.value === "annual")}><option value="monthly">Monthly</option><option value="annual">Full year</option></select></label>
-      {!annual && <label className="flex flex-col gap-1 text-sm font-medium">Month<select className="rounded-lg border border-input bg-card p-2" value={selectedMonth} onChange={e=>setSelectedMonth(Number(e.target.value))}>{MONTHS.map((m,i)=><option key={m} value={i}>{m}</option>)}</select></label>}
-      <label className="flex flex-col gap-1 text-sm font-medium">Year<select className="rounded-lg border border-input bg-card p-2" value={selectedYear} onChange={e=>setSelectedYear(Number(e.target.value))}>{YEARS.map(y=><option key={y}>{y}</option>)}</select></label>
+      <label className="flex flex-col gap-1 text-sm font-medium">Report<select aria-label="Report" className="rounded-lg border border-input bg-card p-2" value={reportView} onChange={e=>setReportView(e.target.value)}>{Object.entries(titles).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+      <label className="flex flex-col gap-1 text-sm font-medium">Period<select aria-label="Period" className="rounded-lg border border-input bg-card p-2" value={periodType} onChange={e=>setPeriodType(e.target.value)}><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="annual">Full year</option></select></label>
+      {!annual && !quarterly && <label className="flex flex-col gap-1 text-sm font-medium">Month<select aria-label="Month" className="rounded-lg border border-input bg-card p-2" value={selectedMonth} onChange={e=>setSelectedMonth(Number(e.target.value))}>{MONTHS.map((m,i)=><option key={m} value={i}>{m}</option>)}</select></label>}
+      {quarterly && <label className="flex flex-col gap-1 text-sm font-medium">Quarter<select aria-label="Quarter" className="rounded-lg border border-input bg-card p-2" value={selectedQuarter} onChange={e=>setSelectedQuarter(Number(e.target.value))}>{["Q1 (Jan–Mar)","Q2 (Apr–Jun)","Q3 (Jul–Sep)","Q4 (Oct–Dec)"].map((q,i)=><option key={q} value={i}>{q}</option>)}</select></label>}
+      <label className="flex flex-col gap-1 text-sm font-medium">Year<select aria-label="Year" className="rounded-lg border border-input bg-card p-2" value={selectedYear} onChange={e=>setSelectedYear(Number(e.target.value))}>{YEARS.map(y=><option key={y}>{y}</option>)}</select></label>
     </div>
     {invalidCount>0 && <p role="alert" className="rounded-lg bg-warning-soft p-3 text-warning text-sm">{invalidCount} entries have invalid dates or amounts. Correct them before printing.</p>}
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{[["Total income",income,"text-success"],["Total expenditure",expense,"text-destructive"],[movement<0?"Deficit":"Surplus / net movement",movement,movement<0?"text-destructive":"text-primary"]].map(([label,value,tone])=><div key={label} className="surface-card p-4"><p className="text-sm text-muted-foreground">{label}</p><p className={`financial-value text-2xl mt-2 ${tone}`}>GH₵{money(value)}</p></div>)}</div>
+    {start > end ? <p className="surface-card p-5 text-sm text-muted-foreground">This reporting period has not started.</p> : <>
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{[["Total income",income,"text-success"],["Total expenditure",expense,"text-destructive"],[movement<0?"Deficit":"Surplus",movement,movement<0?"text-destructive":"text-primary"]].map(([label,value,tone])=><div key={label} className="surface-card p-4"><p className="text-sm text-muted-foreground">{label}</p><p className={`financial-value text-2xl mt-2 ${tone}`}>GH₵{money(value)}</p></div>)}</div>
     <article className="accounts-print surface-card p-4 sm:p-7 space-y-5">
       <p className="text-right text-xs text-muted-foreground">{parishName} · {period}</p>
-      <div className="text-center border-b border-border pb-4">{workspace.logoUrl && <img src={workspace.logoUrl} alt="Parish logo" className="mx-auto mb-2 h-16 w-16 object-contain" onError={e=>{e.currentTarget.hidden=true;}} />}<p className="font-bold text-primary text-lg">{parishName}</p><h3 className="font-semibold text-lg mt-2">{titles[reportView]}</h3><p className="text-sm text-muted-foreground">For the period {dateLabel(start)} – {dateLabel(end)} · Amounts in GHS</p></div>
+      <div className="text-center border-b border-border pb-4">{workspace.logoUrl && <img src={workspace.logoUrl} alt="Parish logo" className="mx-auto mb-2 h-16 w-16 object-contain" onError={e=>{e.currentTarget.hidden=true;}} />}<p className="font-bold text-primary text-lg">{parishName}</p><h3 className="font-semibold text-lg mt-2">{titles[reportView]}</h3><p className="text-sm text-muted-foreground">For the period {dateLabel(start)} – {dateLabel(end)} · Amounts in GHS</p>
+        <p className="mt-2 text-xs text-muted-foreground">Income and other expenditure on a cash basis; completed assessments recognised on their period end date. Current-period estimates are excluded.</p></div>
       {reportView === "detailed" && <>
         <div className="overflow-x-auto">
           <table className={`${tableClass} min-w-[620px]`}>
@@ -264,15 +316,29 @@ const MonthlyReportsTab = () => {
           </table>
         </div>
         <div className="rounded-xl bg-sidebar text-sidebar-foreground p-4 flex flex-wrap items-center justify-between gap-3">
-          <div><p className="font-semibold">{movement < 0 ? annual ? "Annual deficit" : "Monthly deficit" : movement > 0 ? annual ? "Annual surplus" : "Monthly surplus" : annual ? "Annual net movement" : "Monthly net movement"}</p><p className="text-xs opacity-80">Based on recorded transactions</p></div>
+          <div><p className="font-semibold">{movement < 0 ? periodName + " deficit" : periodName + " surplus"}</p><p className="text-xs opacity-80">Includes posted assessment charges</p></div>
           <p className="financial-value text-2xl">GH₵{money(Math.abs(movement))}</p>
         </div>
       </>}
-      {reportView==="comparative" && ["income","expense"].map(type=><section key={type} className="space-y-2"><h3 className="section-heading">{type==="income"?"Income":"Expenditure"}</h3><div className="overflow-x-auto"><table className={tableClass}><thead className="bg-secondary"><tr><th className={`${cell} text-left`}>Item</th>{[annual ? String(selectedYear-1) : `${MONTHS[previousStart.getMonth()]} ${previousStart.getFullYear()}`,period,...(annual ? [] : ["Year to date"])].map(h=><th key={h} className={numberCell}>{h}</th>)}</tr></thead><tbody>{comparative(type).map(r=><tr key={r.name}><td className={cell}>{r.name}</td>{r.values.map((v,i)=><td key={i} className={`${numberCell} ${type === "expense" ? "text-destructive" : "text-success"}`}>{money(v)}</td>)}</tr>)}<tr className="bg-secondary font-semibold"><td className={cell}>Total</td>{(annual ? [previous,current] : [previous,current,ytd]).map((g,i)=><td key={i} className={`${numberCell} ${type === "expense" ? "text-destructive" : "text-success"}`}>{money(total(g,type))}</td>)}</tr></tbody></table></div></section>)}
+      {reportView==="comparative" && ["income","expense"].map(type=><section key={type} className="space-y-2"><h3 className="section-heading">{type==="income"?"Income":"Expenditure"}</h3><div className="overflow-x-auto"><table className={tableClass}><thead className="bg-secondary"><tr><th className={`${cell} text-left`}>Item</th>{[previousPeriod,period,...(annual ? [] : ["Year to date"])].map(h=><th key={h} className={numberCell}>{h}</th>)}</tr></thead><tbody>{comparative(type).map(r=><tr key={r.name}><td className={cell}>{r.name}</td>{r.values.map((v,i)=><td key={i} className={`${numberCell} ${type === "expense" ? "text-destructive" : "text-success"}`}>{money(v)}</td>)}</tr>)}<tr className="bg-secondary font-semibold"><td className={cell}>Total</td>{(annual ? [previous,current] : [previous,current,ytd]).map((g,i)=><td key={i} className={`${numberCell} ${type === "expense" ? "text-destructive" : "text-success"}`}>{money(total(g,type))}</td>)}</tr></tbody></table></div></section>)}
+      {hasAssessmentActivity && <section className="space-y-3">
+        <h3 className="section-heading">Assessments</h3>
+        <div className="overflow-x-auto"><table className={tableClass}>
+          <thead className="bg-secondary text-muted-foreground"><tr>
+            <th className={`${cell} text-left`}>Assessment</th><th className={numberCell}>Opening owed</th><th className={numberCell}>Charged</th><th className={numberCell}>Paid</th><th className={numberCell}>Outstanding</th>
+          </tr></thead>
+          <tbody>{assessmentTotals.rows.map(row=><tr key={row.id}><td className={cell}>{row.label}{row.overpaid>0&&<p className="text-xs text-warning mt-1">Overpaid: GHS {money(row.overpaid)}</p>}</td>
+            <td className={numberCell}>{money(row.opening)}</td><td className={`${numberCell} text-destructive`}>{money(row.charged)}</td><td className={numberCell}>{money(row.paid)}</td><td className={`${numberCell} font-medium`}>{money(row.outstanding)}</td></tr>)}
+          </tbody>
+          <tfoot><tr className="bg-secondary font-semibold"><td className={cell}>Total assessments</td>{["opening","charged","paid","outstanding"].map(key=><td key={key} className={numberCell}>{money(assessmentTotals[key])}</td>)}</tr></tfoot>
+        </table></div>
+        <p className="text-xs text-muted-foreground">Paid amounts include settlements of earlier periods. Outstanding reflects all amounts still owed as at {dateLabel(end)}. Overpayments do not offset other obligations.</p>
+      </section>}
       <section className="space-y-3"><h3 className="section-heading">Final accounts as at {dateLabel(end)}</h3>
-        <table className={tableClass}><tbody>{[["Balance brought forward",opening],["Income",income],["Expenditure",-expense],["Surplus / deficit",movement],["Opening deposits into new wallets",openingDeposits],["Unreconciled difference",difference],["Closing balance",closing]].map(([label,value],i)=><tr key={label} className={i===6?"bg-secondary font-bold":""}><td className={cell}>{label}</td><td className={`${numberCell} ${i===2?"text-destructive":""}`}>{showMoney(value)}</td></tr>)}</tbody></table>
+        <table className={tableClass}><tbody>{cashBridgeRows.map(([label,value])=><tr key={label} className={label==="Closing cash balance"?"bg-secondary font-bold":label==="Net cash movement"?"font-semibold":""}><td className={cell}>{label}</td><td className={`${numberCell} ${value!==null&&value<0?"text-destructive":""}`}>{showMoney(value)}</td></tr>)}</tbody></table>
+        {hasAssessmentActivity && <p className="text-xs text-muted-foreground">Actual cash expenditure was GHS {money(cashExpense)}. Assessment charges are added back and only actual assessment payments deducted to reconcile cash.</p>}
         {!cashKnown && <p className="text-sm text-muted-foreground">Historical cash balances unavailable: wallet opening data or ledger reconciliation is incomplete.</p>}
-        {difference!==null && Math.abs(difference)>0.01 && <p role="alert" className="text-sm text-destructive">Recorded income and expenditure do not reconcile with wallet movements. Review the difference before signing.</p>}
+        {difference!==null && Math.abs(difference)>0.01 && <p role="alert" className="text-sm text-destructive">Recorded cash movements do not reconcile with wallet balances. Review the difference before signing.</p>}
       </section>
       <section className="space-y-2"><h3 className="section-heading">Final cash analysis</h3><table className={tableClass}><tbody>{cashRows.map(w=><tr key={w.id}><td className={cell}>{w.name}</td><td className={numberCell}>{showMoney(positionReady?w.balance:null)}</td></tr>)}<tr className="font-bold bg-secondary"><td className={cell}>Total cash and bank balances</td><td className={numberCell}>{showMoney(closing)}</td></tr></tbody></table></section>
       <section className="space-y-2">
@@ -284,9 +350,23 @@ const MonthlyReportsTab = () => {
         <p className="text-xs text-muted-foreground">Expected receipts are excluded from cash, income and available funds until received.</p>
         {receivables === null && <p className="text-sm text-muted-foreground">Outstanding contribution history unavailable until receipt data is complete.</p>}
       </section>
-      <section className="space-y-2"><h3 className="section-heading">Outstanding obligations</h3><table className={tableClass}><tbody>{obligationsKnown && bills.map(o=><tr key={o.id}><td className={cell}>{o.name}</td><td className={`${numberCell} text-destructive`}>{money(o.balance)}</td></tr>)}<tr className="font-bold"><td className={cell}>Total outstanding obligations</td><td className={`${numberCell} text-destructive`}>{showMoney(owed)}</td></tr><tr className="font-bold bg-secondary"><td className={cell}>Net available funds</td><td className={numberCell}>{showMoney(closing===null||owed===null?null:closing-owed)}</td></tr></tbody></table>{!obligationsKnown && <p className="text-sm text-muted-foreground">Historical obligations unavailable until payment history is complete.</p>}</section>
+      <section className="space-y-2"><h3 className="section-heading">Financial position as at {dateLabel(end)}</h3>
+        <table className={tableClass}><tbody>
+          <tr className="font-semibold"><td className={cell}>Cash and bank balances</td><td className={numberCell}>{showMoney(closing)}</td></tr>
+          <tr className="bg-secondary"><td colSpan={2} className={`${cell} font-medium`}>Outstanding liabilities</td></tr>
+          {obligationsKnown && ordinaryBills.map(o=><tr key={o.id}><td className={cell}>{o.name}</td><td className={`${numberCell} text-destructive`}>{money(o.balance)}</td></tr>)}
+          {obligationsKnown && assessmentTotals.rows.filter(row=>row.outstanding>0).map(row=><tr key={row.id}><td className={cell}>{row.label}</td><td className={`${numberCell} text-destructive`}>{money(row.outstanding)}</td></tr>)}
+          <tr className="font-bold"><td className={cell}>Total outstanding obligations</td><td className={`${numberCell} text-destructive`}>{showMoney(owed)}</td></tr>
+          <tr className="font-bold bg-secondary"><td className={cell}>Net available funds</td><td className={numberCell}>{showMoney(closing===null||owed===null?null:closing-owed)}</td></tr>
+        </tbody></table>
+        {hasAssessmentActivity && obligationsKnown && <p className="text-xs text-muted-foreground">Assessment liabilities included in total obligations: GHS {money(assessmentTotals.outstanding)}.</p>}
+        {assessmentTotals.overpaid>0 && <p className="text-sm text-warning">Assessment overpayments: GHS {money(assessmentTotals.overpaid)}. Shown for follow-up only; no refund or credit has been recorded.</p>}
+        {!obligationsKnown && <p className="text-sm text-muted-foreground">Historical obligations unavailable until payment history is complete.</p>}
+        <p className="text-xs text-muted-foreground">This cash and liabilities summary is not a full balance sheet; other assets and liabilities are not recognised by this report.</p>
+      </section>
       <div className="report-signoff grid grid-cols-2 gap-8 pt-10 text-xs text-muted-foreground"><div className="border-t border-border pt-2">Prepared by / Date</div><div className="border-t border-border pt-2">Reviewed by / Date</div></div>
     </article>
+    </>}
   </div>;
 };
 
@@ -296,7 +376,7 @@ function WeekRows({ week, i, group, cell, numberCell }) {
     <tr className="font-semibold text-primary"><td className={`${cell} pt-5`} colSpan={5}>{week.label || `Week ${i + 1}`} · {dateLabel(week.start)} – {dateLabel(week.end)}</td></tr>
     {group.map(r => <tr key={r.id}>
       <td className={`${cell} whitespace-nowrap`}>{dateLabel(r.date)}</td>
-      <td className={cell}>{r.description}</td>
+      <td className={cell}>{r.description}{r.assessment && <p className="mt-0.5 text-xs text-muted-foreground">Assessment · {dateLabel(parseDate(r.periodStart))} – {dateLabel(parseDate(r.periodEnd))}</p>}</td>
       <td className={`${numberCell} text-success`}>{r.type === "income" ? money(r.amount) : "—"}</td>
       <td className={`${numberCell} text-destructive`}>{r.type === "expense" ? money(r.amount) : "—"}</td>
       <td className={numberCell}>—</td>
