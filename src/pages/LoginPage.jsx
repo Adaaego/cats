@@ -1,8 +1,13 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import "./login.css";
 
 import {
-  Church,
+  ArrowLeft,
+  ArrowRight,
+  Eye,
+  EyeOff,
+  LoaderCircle,
   Mail,
   Lock,
   CheckCircle,
@@ -20,7 +25,6 @@ import {
 } from "firebase/firestore";
 
 import { db } from "../firebase/firebase";
-import { Button } from "../components/ui/Button";
 
 import {
   doSignInWithEmailAndPassword,
@@ -36,6 +40,8 @@ import {
   isPlatformOwner,
 } from "../Lib/accessConfig";
 
+// Keep the existing storage keys so the branding change does not discard
+// emails that users previously chose to remember. Passwords are never stored here.
 const REMEMBER_ME_KEY = "st_monica_remember_me";
 const REMEMBERED_EMAIL_KEY = "st_monica_remembered_email";
 
@@ -47,7 +53,16 @@ const LoginPage = () => {
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [pendingAction, setPendingAction] = useState(null);
+  const isLoading = pendingAction !== null;
+
+  // Scope the browser tab title to sign-in; restore the previous title on exit.
+  useEffect(() => {
+    const previousTitle = document.title;
+    document.title = "Sign in | Emble";
+    return () => { document.title = previousTitle; };
+  }, []);
 
   // Restore the remembered email address
 
@@ -140,7 +155,7 @@ const LoginPage = () => {
     }
 
     try {
-      setIsLoading(true);
+      setPendingAction("sign-in");
 
       // Authenticate the existing user
 
@@ -230,7 +245,7 @@ const LoginPage = () => {
 
       setError(getAuthErrorMessage(error));
     } finally {
-      setIsLoading(false);
+      setPendingAction(null);
     }
   };
 
@@ -253,7 +268,7 @@ const LoginPage = () => {
     }
 
     try {
-      setIsLoading(true);
+      setPendingAction("reset");
 
       await doResetPassword(normalizedEmail);
 
@@ -271,7 +286,7 @@ const LoginPage = () => {
         setError(getAuthErrorMessage(error));
       }
     } finally {
-      setIsLoading(false);
+      setPendingAction(null);
     }
   };
 
@@ -294,7 +309,7 @@ const LoginPage = () => {
     }
 
     try {
-      setIsLoading(true);
+      setPendingAction("resend");
 
       const userCredential =
         await doSignInWithEmailAndPassword(
@@ -338,7 +353,7 @@ const LoginPage = () => {
 
       setError(getAuthErrorMessage(error));
     } finally {
-      setIsLoading(false);
+      setPendingAction(null);
     }
   };
 
@@ -355,200 +370,150 @@ const LoginPage = () => {
     }
   };
 
-  // Shared input styling
-
-  const inputClass =
-    "w-full px-4 py-3 border border-border rounded-lg bg-background text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all text-base";
+  // Keep feedback specific to the clicked action; resetting a password is not
+  // a sign-in attempt, even though both use the same busy-state guard.
+  const submitLabel = pendingAction === "sign-in" ? "Signing in…" : "Sign in";
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-b from-muted/50 to-background px-4 py-10 sm:py-12">
-      <div className="w-full max-w-sm sm:max-w-md">
-        <div className="bg-card rounded-xl shadow-xl p-6 sm:p-10 border border-border">
+    <div className="emble-login">
+      <header className="emble-login-header">
+        <div className="emble-login-header-inner">
+          <Link to="/" className="emble-login-logo" aria-label="Emble home">
+            <img src="/emble-logo.png" alt="Emble" width={1041} height={458} />
+          </Link>
+          <Link to="/" className="emble-login-back">
+            <ArrowLeft size={15} aria-hidden="true" />
+            Back to home
+          </Link>
+        </div>
+      </header>
 
-          {/* Platform branding */}
-
-          <div className="text-center mb-8">
-            <div className="inline-flex items-center justify-center w-14 h-14 sm:w-16 sm:h-16 bg-primary/10 rounded-full mb-4">
-              <Church
-                size={26}
-                className="text-primary"
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-            </div>
-
-            <h1 className="text-2xl sm:text-3xl font-bold text-foreground">
-              Church Management System
-            </h1>
-
-            <p className="mt-2 text-sm text-muted-foreground">
-              Sign in to your account
-            </p>
+      <main className="emble-login-main">
+        <section className="emble-login-card" aria-labelledby="login-heading">
+          <div className="emble-login-heading">
+            <h1 id="login-heading">Welcome back.</h1>
+            <p>Sign in to your Emble workspace.</p>
           </div>
 
-          {/* Authentication form */}
-
-          <form
-            onSubmit={handleSubmit}
-            className="space-y-4 sm:space-y-5"
-          >
-            {/* Email address */}
-
-            <div>
-              <label
-                htmlFor="email"
-                className="block text-sm font-semibold text-foreground mb-1.5 sm:mb-2"
-              >
-                Email Address
-              </label>
-
-              <div className="relative">
-                <Mail
-                  size={15}
-                  aria-hidden="true"
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
-                />
-
+          <form onSubmit={handleSubmit} className="emble-login-form">
+            <div className="emble-login-field">
+              <label htmlFor="email">Email address</label>
+              <div className="emble-login-input">
+                <Mail size={18} strokeWidth={1.7} aria-hidden="true" />
                 <input
                   id="email"
+                  name="email"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className={`${inputClass} pl-10`}
                   disabled={isLoading}
-                  placeholder="your.email@example.com"
+                  placeholder="you@example.com"
                   autoComplete="email"
+                  autoCapitalize="none"
+                  spellCheck={false}
                 />
               </div>
             </div>
 
-            {/* Password */}
-
-            <div>
-              <label
-                htmlFor="password"
-                className="block text-sm font-semibold text-foreground mb-1.5 sm:mb-2"
-              >
-                Password
-              </label>
-
-              <div className="relative">
-                <Lock
-                  size={15}
-                  aria-hidden="true"
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
-                />
-
+            <div className="emble-login-field">
+              <div className="emble-login-label-row">
+                <label htmlFor="password">Password</label>
+                <button
+                  type="button"
+                  className="emble-login-text-button"
+                  onClick={handleForgotPassword}
+                  disabled={isLoading}
+                >
+                  {pendingAction === "reset" ? "Sending…" : "Forgot password?"}
+                </button>
+              </div>
+              <div className="emble-login-input">
+                <Lock size={18} strokeWidth={1.7} aria-hidden="true" />
                 <input
                   id="password"
-                  type="password"
+                  name="password"
+                  type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className={`${inputClass} pl-10`}
                   disabled={isLoading}
                   placeholder="Enter your password"
                   autoComplete="current-password"
                 />
+                <button
+                  type="button"
+                  className="emble-login-password-toggle"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword((visible) => !visible)}
+                  disabled={isLoading}
+                >
+                  {showPassword ? (
+                    <EyeOff size={18} strokeWidth={1.7} aria-hidden="true" />
+                  ) : (
+                    <Eye size={18} strokeWidth={1.7} aria-hidden="true" />
+                  )}
+                </button>
               </div>
             </div>
 
-            {/* Sign-in preferences and account recovery */}
-
-            <>
-                <label className="flex items-center gap-3 text-sm text-foreground">
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={handleRememberMeChange}
-                    disabled={isLoading}
-                    className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
-                  />
-
-                  <span>Remember me</span>
-                </label>
-
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3">
-                  <button
-                    type="button"
-                    onClick={handleForgotPassword}
-                    disabled={isLoading}
-                    className="text-sm text-primary hover:underline disabled:opacity-60 text-left"
-                  >
-                    Forgot password?
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleResendVerification}
-                    disabled={isLoading}
-                    className="text-sm text-primary hover:underline disabled:opacity-60 text-left sm:text-right"
-                  >
-                    Resend verification email
-                  </button>
-                </div>
-            </>
-
-            {/* Authentication error */}
+            <label className="emble-login-remember">
+              <input
+                type="checkbox"
+                checked={rememberMe}
+                onChange={handleRememberMeChange}
+                disabled={isLoading}
+              />
+              <span>Remember my email</span>
+            </label>
 
             {error && (
-              <div
-                role="alert"
-                className="flex items-start gap-3 p-3.5 sm:p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm font-medium"
-              >
-                <AlertCircle
-                  size={16}
-                  className="shrink-0 mt-0.5"
-                  aria-hidden="true"
-                />
-
+              <div role="alert" className="emble-login-feedback emble-login-error">
+                <AlertCircle size={18} aria-hidden="true" />
                 <span>{error}</span>
               </div>
             )}
 
-            {/* Authentication success message */}
-
             {message && (
-              <div
-                role="status"
-                className="flex items-start gap-3 p-3.5 sm:p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 text-sm font-medium"
-              >
-                <CheckCircle
-                  size={16}
-                  className="shrink-0 mt-0.5"
-                  aria-hidden="true"
-                />
-
+              <div role="status" className="emble-login-feedback emble-login-success">
+                <CheckCircle size={18} aria-hidden="true" />
                 <span>{message}</span>
               </div>
             )}
 
-            {/* Submit button */}
-
-            <Button
+            <button
               type="submit"
+              className="emble-login-submit"
               disabled={isLoading}
-              className="w-full px-4 py-3 text-base mt-1"
+              aria-busy={pendingAction === "sign-in"}
             >
-              {isLoading ? "Signing In..." : "Sign In"}
-            </Button>
+              {pendingAction === "sign-in" ? (
+                <LoaderCircle className="emble-login-spinner" size={18} aria-hidden="true" />
+              ) : null}
+              <span>{submitLabel}</span>
+              {pendingAction !== "sign-in" && <ArrowRight size={18} aria-hidden="true" />}
+            </button>
+
+            <div className="emble-login-recovery">
+              <button
+                type="button"
+                className="emble-login-text-button"
+                onClick={handleResendVerification}
+                disabled={isLoading}
+              >
+                {pendingAction === "resend" ? "Sending verification email…" : "Resend verification email"}
+              </button>
+            </div>
           </form>
 
-          {/* Form footer */}
-
-          <div className="mt-6 sm:mt-8 pt-5 sm:pt-6 border-t border-border">
-            <p className="text-center text-xs text-muted-foreground">
-              Need an account? Contact your administrator for an invitation.
-            </p>
+          <div className="emble-login-invitation">
+            <p>Need an account?</p>
+            <span>Contact your administrator for an invitation.</span>
           </div>
-        </div>
+        </section>
+      </main>
 
-        {/* Platform copyright */}
-
-        <p className="text-center text-xs text-muted-foreground mt-5 sm:mt-6">
-          © {new Date().getFullYear()} Church Management System.
-          All rights reserved.
-        </p>
-      </div>
+      <footer className="emble-login-footer">
+        © {new Date().getFullYear()} Emble. All rights reserved.
+      </footer>
     </div>
   );
 };

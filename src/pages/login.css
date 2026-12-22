@@ -1,0 +1,402 @@
+/* Public login styles are scoped so the parish dashboard theme and controls
+   are unaffected. The palette matches the Emble landing page. */
+   .emble-login {
+    --login-deep: #123C42;
+    --login-primary: #217A80;
+    --login-text: #233538;
+    --login-muted: #596B68;
+    --login-border: #E0DDD4;
+    --login-card: #FFFDF9;
+    color-scheme: light;
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    min-height: 100svh;
+    background: #F5F1E8;
+    color: var(--login-text);
+    font-family: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  
+  .emble-login,
+  .emble-login *,
+  .emble-login *::before,
+  .emble-login *::after {
+    box-sizing: border-box;
+  }
+  
+  .emble-login :where(a) {
+    color: inherit;
+    text-decoration: none;
+  }
+  
+  .emble-login :where(button, input) {
+    font-family: inherit;
+  }
+  
+  .emble-login :where(button) {
+    cursor: pointer;
+  }
+  
+  .emble-login :where(button:disabled) {
+    cursor: not-allowed;
+    opacity: .58;
+  }
+  
+  .emble-login :where(a, button, input):focus-visible {
+    outline: 3px solid rgb(33 122 128 / .28);
+    outline-offset: 3px;
+  }
+  
+  .emble-login-header-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    width: 92%;
+    max-width: 1680px;
+    height: 76px;
+    margin-inline: auto;
+  }
+  
+  .emble-login-logo {
+    display: inline-flex;
+    flex-shrink: 0;
+    border-radius: 8px;
+  }
+  
+  .emble-login-logo img {
+    display: block;
+    width: auto;
+    height: 34px;
+  }
+  
+  .emble-login-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 0 9px 8px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 550;
+    color: var(--login-muted);
+    transition: color 180ms ease;
+  }
+  
+  .emble-login-back:hover {
+    color: var(--login-deep);
+  }
+  
+  .emble-login-back svg {
+    transition: transform 220ms ease;
+  }
+  
+  .emble-login-back:hover svg {
+    transform: translateX(-3px);
+  }
+  
+  .emble-login-main {
+    display: grid;
+    flex: 1;
+    align-items: center;
+    justify-items: center;
+    padding: clamp(24px, 5vh, 52px) 20px;
+  }
+  
+  .emble-login-card {
+    width: min(100%, 440px);
+    min-width: 0;
+    padding: 38px;
+    border: 1px solid var(--login-border);
+    border-radius: 24px;
+    background: var(--login-card);
+    box-shadow: 0 2px 5px rgb(18 60 66 / .025), 0 26px 60px -28px rgb(18 60 66 / .18);
+    animation: emble-login-enter 700ms cubic-bezier(.22, 1, .36, 1) both;
+  }
+  
+  @keyframes emble-login-enter {
+    from { opacity: 0; transform: translateY(12px) scale(.99); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  
+  .emble-login-heading {
+    margin-bottom: 32px;
+    text-align: center;
+  }
+  
+  .emble-login-heading h1 {
+    margin: 0;
+    color: var(--login-deep);
+    font-size: clamp(28px, 5.6vw, 34px);
+    font-weight: 700;
+    letter-spacing: -.045em;
+    line-height: 1.2;
+  }
+  
+  .emble-login-heading p {
+    margin: 10px 0 0;
+    color: var(--login-muted);
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  
+  .emble-login-form {
+    display: grid;
+    gap: 20px;
+  }
+  
+  .emble-login-field {
+    display: grid;
+    min-width: 0;
+    gap: 8px;
+  }
+  
+  .emble-login-field label {
+    font-size: 13px;
+    font-weight: 650;
+  }
+  
+  .emble-login-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  
+  .emble-login-input {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 0 13px;
+    height: 52px;
+    border: 1px solid var(--login-border);
+    border-radius: 12px;
+    background: #FAF9F5;
+    color: var(--login-muted);
+    transition: background 180ms ease, border-color 180ms ease, box-shadow 200ms ease;
+  }
+  
+  .emble-login-input:focus-within {
+    background: #FFFDF9;
+    border-color: var(--login-primary);
+    box-shadow: 0 0 0 3px rgb(33 122 128 / .10);
+  }
+  
+  .emble-login-input > svg {
+    flex-shrink: 0;
+  }
+  
+  .emble-login-input input {
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--login-text);
+    font-size: 16px; /* Prevents automatic field zoom on iOS. */
+    line-height: 1.4;
+  }
+  
+  .emble-login-input input:focus-visible {
+    outline: 0;
+  }
+  
+  .emble-login-input input::placeholder {
+    color: #7F8984;
+    opacity: 1;
+    font-size: 14px;
+  }
+  
+  .emble-login-password-toggle {
+    display: grid;
+    place-items: center;
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    margin-right: -5px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--login-muted);
+    transition: background 180ms ease, color 180ms ease;
+  }
+  
+  .emble-login-password-toggle:hover {
+    background: #EFEEE8;
+    color: var(--login-deep);
+  }
+  
+  .emble-login-remember {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 28px;
+    width: fit-content;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--login-muted);
+    cursor: pointer;
+  }
+  
+  .emble-login-remember input {
+    margin: 0;
+    width: 16px;
+    height: 16px;
+    accent-color: var(--login-primary);
+    cursor: pointer;
+  }
+  
+  .emble-login-text-button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--login-primary);
+    font-size: 12px;
+    font-weight: 650;
+    text-underline-offset: 3px;
+    transition: color 180ms ease;
+  }
+  
+  .emble-login-text-button:hover {
+    color: var(--login-deep);
+    text-decoration: underline;
+  }
+  
+  .emble-login-submit {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 52px;
+    width: 100%;
+    padding: 12px 16px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--login-primary);
+    color: #FFFDF9;
+    font-size: 15px;
+    font-weight: 650;
+    box-shadow: 0 8px 18px -9px rgb(18 60 66 / .45);
+    transition: background 220ms ease, box-shadow 220ms ease, transform 220ms ease;
+  }
+  
+  .emble-login-submit:hover:not(:disabled) {
+    background: var(--login-deep);
+    box-shadow: 0 10px 24px -10px rgb(18 60 66 / .5);
+  }
+  
+  .emble-login-submit:active:not(:disabled) {
+    transform: scale(.985);
+  }
+  
+  .emble-login-recovery {
+    display: flex;
+    justify-content: center;
+    margin-top: -8px;
+  }
+  
+  .emble-login-recovery .emble-login-text-button {
+    font-size: 13px;
+    text-align: center;
+  }
+  
+  .emble-login-feedback {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    min-width: 0;
+    padding: 13px;
+    border: 1px solid;
+    border-radius: 10px;
+    font-size: 12px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+    animation: emble-login-enter 280ms ease-out both;
+  }
+  
+  .emble-login-feedback svg {
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+  
+  .emble-login-error {
+    color: #9F3C3C;
+    background: #FCF0ED;
+    border-color: #EBCAC1;
+  }
+  
+  .emble-login-success {
+    color: #21664A;
+    background: #EDF5EF;
+    border-color: #C9E3D4;
+  }
+  
+  .emble-login-spinner {
+    animation: emble-login-spin 900ms linear infinite;
+  }
+  
+  @keyframes emble-login-spin {
+    to { transform: rotate(360deg); }
+  }
+  
+  .emble-login-invitation {
+    margin-top: 22px;
+    padding-top: 22px;
+    border-top: 1px solid var(--login-border);
+    text-align: center;
+    font-size: 12px;
+    line-height: 1.65;
+    color: var(--login-muted);
+  }
+  
+  .emble-login-invitation p {
+    margin: 0 0 3px;
+    color: var(--login-text);
+    font-weight: 650;
+    font-size: 13px;
+  }
+  
+  .emble-login-footer {
+    padding: 0 20px 24px;
+    text-align: center;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--login-muted);
+  }
+  
+  @media (min-width: 640px) {
+    .emble-login-header-inner { height: 88px; }
+    .emble-login-logo img { height: 42px; }
+    .emble-login-back { font-size: 14px; }
+    .emble-login-footer { padding-bottom: 30px; }
+  }
+  
+  @media (min-width: 1024px) {
+    .emble-login-header-inner { width: 86%; }
+  }
+  
+  @media (max-width: 480px) {
+    .emble-login-main { padding: 18px 16px 30px; }
+    .emble-login-card { padding: 28px 24px; border-radius: 20px; }
+    .emble-login-heading { margin-bottom: 27px; }
+  }
+  
+  @media (max-width: 350px) {
+    .emble-login-main { padding-inline: 12px; }
+    .emble-login-card { padding-inline: 20px; }
+  }
+  
+  @media (prefers-reduced-motion: reduce) {
+    .emble-login-card,
+    .emble-login-feedback { animation: none; }
+    .emble-login * { transition: none; }
+    .emble-login-spinner { animation: none; }
+  }
+  
