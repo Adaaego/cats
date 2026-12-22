@@ -1,3 +1,4 @@
+import { validMemberSex } from "./attendanceFields";
 import { validateBirthday } from "./birthday";
 import { createWorkspaceScope } from "./firestoreScope";
 // Resolve paths from the authorized workspace supplied by the caller.
@@ -56,9 +57,11 @@ export const submitServiceRecord = async (workspace, { type, data }) => {
   });
 };
 
-export const submitMember = async (workspace, { fullName, phoneNumber, status = "active", birthday = "" }) => {
+export const submitMember = async (workspace, { fullName, phoneNumber, status = "active", birthday = "", sex }) => {
   if (!workspace?.can?.("members.create")) throw new Error("Submission permission is required.");
+  if (!validMemberSex(sex)) throw new Error("Select the member’s sex.");
   return addDocumentToCollection(workspace, MEMBERS_COLLECTION, {
+    sex,
     fullName: fullName?.trim(),
     phoneNumber: phoneNumber?.trim(),
     birthday: validateBirthday(birthday),

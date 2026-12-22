@@ -1,3 +1,4 @@
+import { validMemberSex } from "../Lib/attendanceFields";
 import { useEffect, useState } from "react";
 import { signOut } from "firebase/auth";
 import { Church, LogOut, UserPlus, X } from "lucide-react";
@@ -5,11 +6,11 @@ import { auth } from "../firebase/firebase";
 import { useAuth } from "../firebase/authContext";
 import { useOrganization } from "../firebase/organizationContext";
 import { members as memberService } from "../Lib/memberService";
-import { BirthdayPicker } from "../components/MembersTab";
+import { BirthdayPicker, MemberSexPicker } from "../components/MembersTab";
 import { AttendanceHistory } from "../components/AttendanceTab";
 import AttendanceSessions from "../components/AttendanceSessions";
 
-const emptyMember = { fullName: "", phoneNumber: "", birthday: "", status: "active" };
+const emptyMember = { fullName: "", phoneNumber: "", birthday: "", sex: "", status: "active" };
 const inputClass = "w-full rounded-lg border border-input bg-background px-3 py-3 text-sm";
 const primaryClass = "inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50";
 
@@ -34,8 +35,8 @@ function AttendanceWorkspace({ workspace }) {
     if (!canAdd || saving) return;
     setError("");
     setMessage("");
-    if (!form.fullName.trim() || !form.phoneNumber.trim()) {
-      setError("Enter the member's name and phone number.");
+    if (!form.fullName.trim() || !form.phoneNumber.trim() || !validMemberSex(form.sex)) {
+      setError("Enter the member’s name, phone number and sex.");
       return;
     }
     setSaving(true);
@@ -106,6 +107,7 @@ function AttendanceWorkspace({ workspace }) {
           <div className="flex items-center justify-between"><h2 className="font-semibold">Add Member</h2><button type="button" aria-label="Close member form" disabled={saving} onClick={() => setShowForm(false)}><X size={20} /></button></div>
           <label className="block text-sm">Full Name<input className={inputClass} required disabled={saving} value={form.fullName} onChange={e => setForm(old => ({ ...old, fullName: e.target.value }))} /></label>
           <label className="block text-sm">Phone Number<input className={inputClass} type="tel" required disabled={saving} value={form.phoneNumber} onChange={e => setForm(old => ({ ...old, phoneNumber: e.target.value }))} /></label>
+          <MemberSexPicker value={form.sex} disabled={saving} onChange={sex => setForm(old => ({ ...old, sex }))} />
           <BirthdayPicker value={form.birthday} disabled={saving} onChange={birthday => setForm(old => ({ ...old, birthday }))} />
           <button className={primaryClass} disabled={saving}>{saving ? "Saving…" : "Save Member"}</button>
         </form>}

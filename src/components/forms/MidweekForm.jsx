@@ -1,3 +1,7 @@
+import { AdultSexCountFields, AdultSexBreakdown } from "../AttendanceSexBreakdown";
+import AdditionalAttendanceCounts from "../AdditionalAttendanceCounts";
+import { useAttendanceConfiguration } from "../../Lib/attendanceConfiguration";
+import { attendanceRows, parseAttendanceCounts, emptyAdultSexCounts, adultSexCountTotal, hasAdultSexEntry, parseAdultSexCounts, getAdultSexBreakdown } from "../../Lib/attendanceFields";
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../../firebase/firebase";
 import { useAuth } from "../../firebase/authContext";
@@ -107,9 +111,29 @@ export default function MidweekForm({ onBack }) {
   }, [attendanceLookupKey]);
   // Only show figures from the selected service after its lookup completes.
   const linked = attendanceReady && attendance?.id === attendanceId ? attendance : null;
-  const numberAdults = linked ? linked.presentMemberIds.length + linked.adultVisitorCount : Number(formData.numberAdults || 0);
+  const { config: attendanceConfig, error: attendanceConfigError } = useAttendanceConfiguration(workspace, formData.serviceType);
+  const [sexEntry, setSexEntry] = useState({ key: "", values: emptyAdultSexCounts() });
+  const sexDraft = sexEntry.key === attendanceLookupKey ? sexEntry.values : emptyAdultSexCounts();
+  const setSexCount = (key, value) => setSexEntry(old => ({
+    key: attendanceLookupKey,
+    values: { ...(old.key === attendanceLookupKey ? old.values : emptyAdultSexCounts()), [key]: value },
+  }));
+  const linkedBreakdown = getAdultSexBreakdown(linked);
+  const sexEnabled = linked ? !!linkedBreakdown : attendanceConfig?.sexBreakdownEnabled === true;
+  const adultEntered = sexEnabled ? hasAdultSexEntry(sexDraft) : formData.numberAdults !== "";
+  const numberAdults = linked ? linked.presentMemberIds.length + linked.adultVisitorCount : sexEnabled ? adultSexCountTotal(sexDraft) : Number(formData.numberAdults || 0);
   const numberChildren = linked ? linked.childrenCount : Number(formData.numberChildren || 0);
   const totalAttendance = numberAdults + numberChildren;
+  const [extraEntry, setExtraEntry] = useState({ key: "", values: {} });
+  const extraDraft = extraEntry.key === attendanceLookupKey ? extraEntry.values : {};
+  const extraRows = linked ? attendanceRows(linked) : [];
+  const extraFields = linked ? (linked.attendanceFields || []) : (attendanceConfig?.fields || []);
+  const extraValues = linked ? Object.fromEntries(extraRows.map(row => [row.id, row.value])) : extraDraft;
+  // Changing service identity must never carry the preceding service's counts.
+  useEffect(() => { setExtraEntry({ key: attendanceLookupKey, values: {} }); setSexEntry({ key: attendanceLookupKey, values: emptyAdultSexCounts() }); }, [attendanceLookupKey]);
+  const setExtraCount = (id, value) => setExtraEntry(old => ({
+    key: attendanceLookupKey, values: { ...(old.key === attendanceLookupKey ? old.values : {}), [id]: value },
+  }));
 
 
   const handleInputChange = (e) => {
@@ -137,8 +161,21 @@ export default function MidweekForm({ onBack }) {
       if (!validServiceDate(formData.date, formData.serviceType)) throw new Error("Midweek services can only be recorded Monday to Friday. Select Special Service / Event for other days.");
       if (formData.serviceType === "special" && !formData.eventName.trim()) throw new Error("Enter an event name.");
       if (!attendanceReady) throw new Error("Wait for attendance to load.");
-      const manual = formData.numberAdults !== "" || formData.numberChildren !== "";
+      const manual = adultEntered || formData.numberChildren !== "";
       if (!linked && manual && ![numberAdults, numberChildren].every(n => Number.isInteger(n) && n >= 0 && n <= 100000)) throw new Error("Enter valid attendance counts.");
+      let attendancePayload = {};
+      if (!linked) {
+        if (manual && !attendanceConfig) throw new Error(attendanceConfigError || "Wait for attendance configuration to load.");
+        const counts = parseAttendanceCounts(attendanceConfig?.fields || [], extraDraft);
+        if (counts.some(n => n !== null) && (!adultEntered || formData.numberChildren === "")) {
+          throw new Error("Enter both adults and children before recording additional attendance counts (use 0 when applicable).");
+        }
+        if (manual) attendancePayload = {
+          attendanceRevision: attendanceConfig.revision,
+          attendanceCounts: counts,
+          ...(sexEnabled ? { adultSexCounts: parseAdultSexCounts(sexDraft) } : {}),
+        };
+      }
       if (!selectedWallet) throw new Error("Select a destination wallet.");
       // Both roles use the same server transaction so account mappings cannot
       // diverge between administrator and officer submissions.
@@ -146,10 +183,12 @@ export default function MidweekForm({ onBack }) {
         organizationId: workspace.organizationId, date: formData.date,
         walletId: formData.sourceWalletId, kind: formData.serviceType,
         actor: formData.recordedBy, serviceNumber: formData.serviceNumber,
-        linked: Boolean(linked), manual, numberAdults, numberChildren,
+        linked: Boolean(linked), manual, numberAdults, numberChildren, ...attendancePayload,
         eventName: formData.eventName || "", ...walletSplitPayload(collections.payload(), formData.sourceWalletId, walletSplits, walletList),
       });
       collections.reset();
+      setExtraEntry({ key: "", values: {} });
+      setSexEntry({ key: "", values: emptyAdultSexCounts() });
       setWalletSplits([]);
 
       setSuccessMsg("Service / event recorded successfully!");
@@ -287,13 +326,20 @@ export default function MidweekForm({ onBack }) {
                 <input type="number" name="numberChildren" min="0" max="100000" step="1" value={!attendanceReady ? "" : linked ? numberChildren : formData.numberChildren} onChange={handleInputChange} disabled={!!linked || !attendanceReady} className="w-full px-4 py-2 border border-border rounded-md bg-input text-foreground disabled:opacity-70" />
               </FormField>
               <FormField label="Number of Adults">
-                <input type="number" name="numberAdults" min="0" max="100000" step="1" value={!attendanceReady ? "" : linked ? numberAdults : formData.numberAdults} onChange={handleInputChange} disabled={!!linked || !attendanceReady} className="w-full px-4 py-2 border border-border rounded-md bg-input text-foreground disabled:opacity-70" />
+                <input type="number" name="numberAdults" min="0" max="100000" step="1" value={!attendanceReady ? "" : linked || sexEnabled ? (linked || adultEntered ? numberAdults : "") : formData.numberAdults} onChange={handleInputChange} disabled={!!linked || sexEnabled || !attendanceReady || !attendanceConfig || isLoading} className="w-full px-4 py-2 border border-border rounded-md bg-input text-foreground disabled:opacity-70" />
               </FormField>
+              {attendanceReady && !linked && sexEnabled && <div className="sm:col-span-2 space-y-3 rounded-lg border border-border p-4">
+                <div><h4 className="text-sm font-semibold">Adult headcount</h4><p className="mt-1 text-xs text-muted-foreground">Enter the adults present by sex. The adult total is calculated automatically; enter a zero if no adults attended.</p></div>
+                <AdultSexCountFields values={sexDraft} onChange={setSexCount} disabled={isLoading || !!successMsg} />
+              </div>}
               <div className="sm:col-span-2 flex items-center gap-3 rounded-xl bg-secondary p-4 text-secondary-foreground" aria-live="polite">
                 <span className="icon-container bg-accent text-primary shrink-0"><Users size={22} /></span>
                 <div className="flex-1"><p className="text-xs font-semibold uppercase tracking-wide">Total attendance</p><p className="text-xs text-muted-foreground mt-1">Children and adults combined</p></div>
-                <p className="financial-value text-2xl sm:text-3xl">{!attendanceReady ? "Loading…" : !linked && formData.numberAdults === "" && formData.numberChildren === "" ? "Not recorded" : totalAttendance.toLocaleString("en-GH")}</p>
+                <p className="financial-value text-2xl sm:text-3xl">{!attendanceReady ? "Loading…" : !linked && !adultEntered && formData.numberChildren === "" ? "Not recorded" : totalAttendance.toLocaleString("en-GH")}</p>
               </div>
+              {attendanceReady && linkedBreakdown && <div className="sm:col-span-2"><AdultSexBreakdown breakdown={linkedBreakdown} showMembers={!linked.manualHeadcount && !!linked.rosterIds?.length} /></div>}
+              {attendanceReady && !linked && !attendanceConfig && <p className="sm:col-span-2 text-xs text-muted-foreground">{attendanceConfigError || "Loading attendance configuration…"}</p>}
+              {attendanceReady && !!extraFields.length && <div className="sm:col-span-2"><AdditionalAttendanceCounts fields={extraFields} values={extraValues} onChange={setExtraCount} readOnly={!!linked} disabled={isLoading} /></div>}
             </div>
           </div>
 

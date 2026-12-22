@@ -1,3 +1,4 @@
+import { attendanceRows, getAdultSexBreakdown } from "./attendanceFields";
 import { sessionKey } from "./attendanceService";
 import { serviceDay } from "./serviceDates";
 import { createWorkspaceScope } from "./firestoreScope";
@@ -88,7 +89,7 @@ import {
     if (!session) return { ...resolved, numberAdults: null, numberChildren: null, totalAttendance: null, attendanceStatus: "Not recorded" };
     const numberAdults = session.presentMemberIds.length + session.adultVisitorCount;
     const numberChildren = session.childrenCount;
-    return { ...resolved, numberAdults, numberChildren, totalAttendance: numberAdults + numberChildren, attendanceStatus: session.status === "closed" ? "Final" : "Provisional" };
+    return { ...resolved, additionalAttendance: attendanceRows(session), adultBreakdown: getAdultSexBreakdown(session), numberAdults, numberChildren, totalAttendance: numberAdults + numberChildren, attendanceStatus: session.status === "closed" ? "Final" : "Provisional" };
   }
 
   export const subscribeToServiceRecords = (workspace, callback, onError) => {

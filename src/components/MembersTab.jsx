@@ -1,3 +1,4 @@
+import { memberSexLabel, validMemberSex } from "../Lib/attendanceFields";
 import { exportFilename } from "../Lib/exportNaming";
 import { useOrganization } from "../firebase/organizationContext";
 import { useEffect, useMemo, useState } from "react";
@@ -17,6 +18,17 @@ import {
 import { members as memberService } from "../Lib/memberService";
 import { birthdayMonths, formatBirthday } from "../Lib/birthday";
 import { exportMembersToCSV } from "../Lib/csvExports";
+
+// Existing profiles without a recorded sex can be updated without guessing.
+export function MemberSexPicker({ value, onChange, disabled, required = true }) {
+  return <label className="block text-sm font-medium">Sex
+    <select className="mt-2 w-full rounded-lg border border-input bg-background p-3 text-sm" required={required} disabled={disabled} value={value || ""} onChange={e => onChange(e.target.value)}>
+      <option value="" disabled>{required ? "Select sex" : "Not recorded"}</option>
+      <option value="male">Male</option>
+      <option value="female">Female</option>
+    </select>
+  </label>;
+}
 
 // Separate selectors allow a birthday to be recorded without a birth year.
 export function BirthdayPicker({ value, onChange, disabled }) {
@@ -83,6 +95,7 @@ export default function MembersTab() {
   const [formData, setFormData] = useState({
     fullName: "",
     phoneNumber: "",
+    sex: "",
     birthday: "",
     status: "active",
   });
@@ -125,7 +138,7 @@ export default function MembersTab() {
 
     if (
       !formData.fullName.trim() ||
-      !formData.phoneNumber.trim()
+      !formData.phoneNumber.trim() || (!editingId && !validMemberSex(formData.sex))
     ) {
       return;
     }
@@ -140,6 +153,7 @@ export default function MembersTab() {
       setFormData({
         fullName: "",
         phoneNumber: "",
+    sex: "",
     birthday: "",
         status: "active",
       });
@@ -185,7 +199,7 @@ export default function MembersTab() {
     if (!workspace.can("members.edit") || isSubmitting) return;
     setEditingId(member.id);
     setFormData({fullName: member.fullName || "", phoneNumber: member.phoneNumber || "",
-      birthday: member.birthday || "", status: member.status || "active"});
+      birthday: member.birthday || "", sex: validMemberSex(member.sex) ? member.sex : "", status: member.status || "active"});
     setShowForm(true);
     requestAnimationFrame(() => document.getElementById("add-member-form")?.scrollIntoView({behavior: "smooth", block: "start"}));
   };
@@ -193,7 +207,7 @@ export default function MembersTab() {
   const toggleForm = () => {
     if (isSubmitting) return;
     setEditingId(null);
-    setFormData({fullName: "", phoneNumber: "", birthday: "", status: "active"});
+    setFormData({fullName: "", phoneNumber: "", birthday: "", sex: "", status: "active"});
     setShowForm(!showForm);
   };
 
@@ -392,6 +406,7 @@ export default function MembersTab() {
                 />
               </div>
 
+              <MemberSexPicker value={formData.sex} required={!editingId} disabled={isSubmitting} onChange={sex => setFormData(p => ({ ...p, sex }))} />
               <BirthdayPicker
                 value={formData.birthday}
                 disabled={isSubmitting}
@@ -493,6 +508,9 @@ export default function MembersTab() {
               </th>
 
               <th className="px-6 py-4 text-center text-[13px] font-semibold text-foreground">
+                Sex
+              </th>
+              <th className="px-6 py-4 text-center text-[13px] font-semibold text-foreground">
                 Birthdate
               </th>
               <th className="px-6 py-4 text-center text-[13px] font-semibold text-foreground">
@@ -521,6 +539,7 @@ export default function MembersTab() {
                       <div className="h-4 w-32 animate-pulse rounded bg-muted" />
                     </td>
 
+                    <td className="px-6 py-4"><div className="h-4 w-16 animate-pulse rounded bg-muted" /></td>
                     <td className="px-6 py-4"><div className="h-4 w-24 animate-pulse rounded bg-muted" /></td>
                     <td className="px-6 py-4 text-center">
                       <div className="mx-auto h-7 w-20 animate-pulse rounded-full bg-muted" />
@@ -539,7 +558,7 @@ export default function MembersTab() {
             ) : members.length === 0 ? (
               <tr>
                 <td
-                  colSpan={5}
+                  colSpan={6}
                   className="px-6 py-16 text-center text-[14px] text-muted-foreground"
                 >
                   No members added yet.
@@ -566,6 +585,7 @@ export default function MembersTab() {
                     {member.phoneNumber}
                   </td>
 
+                  <td className="px-6 py-4 text-center text-sm text-muted-foreground">{memberSexLabel(member.sex)}</td>
                   <td className="px-6 py-4 text-center text-sm text-muted-foreground">{formatBirthday(member.birthday) || "—"}</td>
                   <td className="px-6 py-4 text-center">
                     {/*
@@ -720,7 +740,7 @@ export default function MembersTab() {
                       <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-primary">
                         {String(member.fullName || "").trim().split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase() || "?"}
                       </span>
-                      <span>{member.fullName}<span className="block text-xs text-muted-foreground">{member.birthday ? `Birthdate: ${formatBirthday(member.birthday)}` : ""}</span></span>
+                      <span>{member.fullName}<span className="block text-xs text-muted-foreground">{memberSexLabel(member.sex)}{member.birthday ? ` · Birthdate: ${formatBirthday(member.birthday)}` : ""}</span></span>
                     </span>
                   </p>
 

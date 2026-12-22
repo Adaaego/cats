@@ -1,3 +1,4 @@
+import { memberSexLabel } from "./attendanceFields";
 import {
   defaultOptions,
   historyHeaders,
@@ -197,6 +198,7 @@ export function exportMembersToCSV(
   const headers = [
     "Full Name",
     "Phone Number",
+    "Sex",
     "Birthdate",
     "Status",
   ];
@@ -204,6 +206,7 @@ export function exportMembersToCSV(
   const rows = members.map((member) => [
     member.fullName || "",
     member.phoneNumber || "",
+    memberSexLabel(member.sex),
     formatBirthday(member.birthday),
     member.status || "active",
   ]);

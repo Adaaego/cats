@@ -1,3 +1,4 @@
+import { validMemberSex } from "./attendanceFields";
 import { validateBirthday } from "./birthday";
 import { createWorkspaceScope } from "./firestoreScope";
 // Resolve paths from the authorized workspace supplied by the caller.
@@ -111,9 +112,10 @@ export const members = {
     const phoneNumber = data.phoneNumber.trim();
     if (!fullName || !phoneNumber) throw new Error("Name and phone number are required.");
     if (!["active", "inactive"].includes(data.status)) throw new Error("Invalid member status.");
+    if (data.sex && !validMemberSex(data.sex)) throw new Error("Select a valid sex.");
     // Update only editable fields so the member ID and attendance links remain intact.
     await updateDoc(createWorkspaceScope(workspace).doc(MEMBERS_COLLECTION, id), {
-      fullName, phoneNumber, status: data.status, birthday: validateBirthday(data.birthday),
+      fullName, phoneNumber, status: data.status, ...(validMemberSex(data.sex) ? { sex: data.sex } : {}), birthday: validateBirthday(data.birthday),
     });
   },
 

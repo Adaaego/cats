@@ -178,11 +178,55 @@ service cloud.firestore {
 
       allow write: if false;
 
+      // Supplemental headcount definitions are parish-scoped and bounded.
+      // Validate each item explicitly because rules do not support iteration.
+      function attendanceField(field) {
+        return field is map && field.keys().hasOnly(['id', 'name'])
+          && field.keys().hasAll(['id', 'name'])
+          && field.id is string && field.id.matches('[a-zA-Z0-9_-]{1,80}')
+          && field.name is string && field.name.size() > 0
+          && field.name.size() <= 80;
+      }
+      function attendanceFields(fields) {
+        return fields is list && fields.size() <= 10
+          && (fields.size() < 1 || attendanceField(fields[0]))
+          && (fields.size() < 2 || attendanceField(fields[1]))
+          && (fields.size() < 3 || attendanceField(fields[2]))
+          && (fields.size() < 4 || attendanceField(fields[3]))
+          && (fields.size() < 5 || attendanceField(fields[4]))
+          && (fields.size() < 6 || attendanceField(fields[5]))
+          && (fields.size() < 7 || attendanceField(fields[6]))
+          && (fields.size() < 8 || attendanceField(fields[7]))
+          && (fields.size() < 9 || attendanceField(fields[8]))
+          && (fields.size() < 10 || attendanceField(fields[9]));
+      }
+
+      function additionalCount(n) {
+        return n == null || (n is int && n >= 0 && n <= 100000);
+      }
+      function attendanceValues(values) {
+        return values is list && values.size() <= 10
+          && (values.size() < 1 || additionalCount(values[0]))
+          && (values.size() < 2 || additionalCount(values[1]))
+          && (values.size() < 3 || additionalCount(values[2]))
+          && (values.size() < 4 || additionalCount(values[3]))
+          && (values.size() < 5 || additionalCount(values[4]))
+          && (values.size() < 6 || additionalCount(values[5]))
+          && (values.size() < 7 || additionalCount(values[6]))
+          && (values.size() < 8 || additionalCount(values[7]))
+          && (values.size() < 9 || additionalCount(values[8]))
+          && (values.size() < 10 || additionalCount(values[9]));
+      }
+
       // Form settings are separate from operational records. Officers cannot
       // modify them; only explicitly supported settings documents are accepted.
       match /configurations/{configId} {
         function supported() {
-          return configId in ['sundayOfferingForm', 'midweekOfferingForm', 'serviceHistory'];
+          return configId in ['sundayOfferingForm', 'midweekOfferingForm', 'serviceHistory',
+            'sundayAttendanceForm', 'otherAttendanceForm'];
+        }
+        function attendanceConfig() {
+          return configId in ['sundayAttendanceForm', 'otherAttendanceForm'];
         }
         function validConfig() {
           let d = request.resource.data;
@@ -196,15 +240,20 @@ service cloud.firestore {
             && (d.columns.size() < 2 || d.columns[1] is string)
             && (d.columns.size() < 3 || d.columns[2] is string)
             && d.updatedAt == request.time
-          ) : d.keys().hasOnly(['schemaVersion', 'revision', 'fields', 'updatedAt'])
+          ) : d.keys().hasOnly(['schemaVersion', 'revision', 'fields', 'updatedAt', 'sexBreakdownEnabled'])
             && d.keys().hasAll(['schemaVersion', 'revision', 'fields', 'updatedAt'])
             && d.schemaVersion == 1
             && d.revision is int && d.revision > 0
-            && d.fields is list && d.fields.size() > 0 && d.fields.size() <= 40
+            && (attendanceConfig()
+              ? attendanceFields(d.fields)
+                && d.get('sexBreakdownEnabled', false) is bool
+              : !d.keys().hasAny(['sexBreakdownEnabled'])
+                && d.fields is list && d.fields.size() > 0 && d.fields.size() <= 40)
             && d.updatedAt == request.time;
         }
         allow get: if supported() && canReadWorkspace(organizationId)
-          && userProfile().role in ['admin', 'data_entry'];
+          && (userProfile().role in ['admin', 'data_entry']
+            || (attendanceConfig() && userProfile().role == 'attendance'));
         allow create: if supported() && canContribute(organizationId)
           && validConfig() && request.resource.data.revision == 1;
         allow update: if supported() && canContribute(organizationId)
@@ -218,6 +267,107 @@ service cloud.firestore {
           return canReadWorkspace(organizationId)
             && userProfile().role in ['admin', 'attendance']
             && userProfile().accessLevel == 'contributor';
+        }
+
+        function hasAttendanceSnapshot(d) {
+          return d.keys().hasAny(['attendanceFields', 'attendanceCounts',
+            'attendanceConfigurationRevision']);
+        }
+        function validAttendanceSnapshot(d) {
+          return !hasAttendanceSnapshot(d) || (
+            d.keys().hasAll(['attendanceFields', 'attendanceCounts',
+              'attendanceConfigurationRevision'])
+            && d.attendanceConfigurationRevision is int
+            && d.attendanceConfigurationRevision >= 0
+            && attendanceFields(d.attendanceFields)
+            && attendanceValues(d.attendanceCounts)
+            && d.attendanceFields.size() == d.attendanceCounts.size()
+          );
+        }
+        // A session freezes its configured fields at creation. Configuration
+        // changes cannot rename or remove labels from historical attendance.
+        function configuredAttendance(d) {
+          let configId = d.type == 'sunday'
+            ? 'sundayAttendanceForm' : 'otherAttendanceForm';
+          let configPath = /databases/$(database)/documents/organizations/$(organizationId)/configurations/$(configId);
+          let hasConfig = exists(configPath);
+          // Missing configuration is the standard form. Older clients can
+          // still create a standard session, but cannot bypass an enabled split.
+          let sexEnabled = hasConfig && get(configPath).data.get('sexBreakdownEnabled', false);
+          return d.keys().hasAny(['adultSexBreakdown']) == sexEnabled
+            && (!sexEnabled || hasAttendanceSnapshot(d))
+            && (!hasAttendanceSnapshot(d) || (
+              hasConfig
+              ? d.attendanceFields == get(configPath).data.fields
+                && d.attendanceConfigurationRevision == get(configPath).data.revision
+              : d.attendanceFields.size() == 0 && d.attendanceConfigurationRevision == 0
+            ));
+        }
+
+        function validHeadcount(n) {
+          return n is int && n >= 0 && n <= 100000;
+        }
+
+        function validAdultSexBreakdown(d) {
+          let b = d.get('adultSexBreakdown', null);
+          return !d.keys().hasAny(['adultSexBreakdown']) || (
+            b is map && b.keys().hasOnly(['maleMemberIds', 'femaleMemberIds',
+              'maleVisitors', 'femaleVisitors', 'unclassifiedVisitors', 'lastMarkId'])
+            && b.keys().hasAll(['maleMemberIds', 'femaleMemberIds',
+              'maleVisitors', 'femaleVisitors', 'unclassifiedVisitors', 'lastMarkId'])
+            && b.maleMemberIds is list && b.femaleMemberIds is list
+            && b.maleMemberIds.size() == b.maleMemberIds.toSet().size()
+            && b.femaleMemberIds.size() == b.femaleMemberIds.toSet().size()
+            && d.presentMemberIds.hasAll(b.maleMemberIds)
+            && d.presentMemberIds.hasAll(b.femaleMemberIds)
+            && b.maleMemberIds.toSet().intersection(b.femaleMemberIds.toSet()).size() == 0
+            && validHeadcount(b.maleVisitors) && validHeadcount(b.femaleVisitors)
+            && validHeadcount(b.unclassifiedVisitors)
+            && d.adultVisitorCount == b.maleVisitors + b.femaleVisitors + b.unclassifiedVisitors
+            && b.lastMarkId is string
+          );
+        }
+
+        // Check the member's parish-scoped profile for an added mark. Legacy
+        // members without sex fall into the unclassified group, not a guess.
+        function validAddedSexMark(d, memberId) {
+          let memberPath = /databases/$(database)/documents/organizations/$(organizationId)/members/$(memberId);
+          let sex = get(memberPath).data.get('sex', '');
+          let b = d.adultSexBreakdown;
+          return exists(memberPath)
+            && (memberId in b.maleMemberIds) == (sex == 'male')
+            && (memberId in b.femaleMemberIds) == (sex == 'female');
+        }
+
+        function validSexMarkChange(old, d) {
+          let before = old.adultSexBreakdown;
+          let after = d.adultSexBreakdown;
+          let added = d.presentMemberIds.toSet().difference(old.presentMemberIds.toSet());
+          let removed = old.presentMemberIds.toSet().difference(d.presentMemberIds.toSet());
+          let memberId = after.lastMarkId;
+          // Counts can be edited independently, but already marked members
+          // cannot be reclassified by a direct document write.
+          return (added.size() == 0 && removed.size() == 0
+              && after.lastMarkId == before.lastMarkId
+              && after.maleMemberIds == before.maleMemberIds
+              && after.femaleMemberIds == before.femaleMemberIds)
+            || (
+              memberId != '' && (
+                (added.size() == 1 && removed.size() == 0
+                  && added.hasOnly([memberId]) && validAddedSexMark(d, memberId))
+                || (removed.size() == 1 && added.size() == 0
+                  && removed.hasOnly([memberId]))
+              )
+              && after.maleMemberIds.toSet().difference(before.maleMemberIds.toSet()).difference(added).size() == 0
+              && after.femaleMemberIds.toSet().difference(before.femaleMemberIds.toSet()).difference(added).size() == 0
+              && before.maleMemberIds.toSet().difference(after.maleMemberIds.toSet()).difference(removed).size() == 0
+              && before.femaleMemberIds.toSet().difference(after.femaleMemberIds.toSet()).difference(removed).size() == 0
+            );
+        }
+
+        function unchangedSexSetting(old, d) {
+          return old.keys().hasAny(['adultSexBreakdown']) == d.keys().hasAny(['adultSexBreakdown'])
+            && (!old.keys().hasAny(['adultSexBreakdown']) || validSexMarkChange(old, d));
         }
 
         // Validate the complete attendance document while preserving
@@ -237,7 +387,11 @@ service cloud.firestore {
               'updatedAt',
               'closedByUid',
               'closedAt',
-              'manualHeadcount'
+              'manualHeadcount',
+              'attendanceFields',
+              'attendanceCounts',
+              'attendanceConfigurationRevision',
+              'adultSexBreakdown'
             ])
             && d.schema == 2
             && d.date is string
@@ -255,18 +409,23 @@ service cloud.firestore {
             && d.childrenCount is int
             && d.childrenCount >= 0
             && d.childrenCount <= 100000
+            && validAttendanceSnapshot(d)
+            && validAdultSexBreakdown(d)
             && d.updatedAt == request.time;
         }
 
         // Contributors may start an attendance session.
         allow create: if writer()
           && valid(request.resource.data)
+          && configuredAttendance(request.resource.data)
           && !request.resource.data.keys().hasAny([
             'manualHeadcount'
           ])
           && request.resource.data.status == 'open'
           && request.resource.data.recordedByUid == request.auth.uid
           && request.resource.data.presentMemberIds.size() == 0
+          && (!request.resource.data.keys().hasAny(['adultSexBreakdown'])
+            || request.resource.data.adultSexBreakdown.lastMarkId == '')
           && !request.resource.data.keys().hasAny([
             'closedByUid',
             'closedAt'
@@ -276,10 +435,13 @@ service cloud.firestore {
         // atomically with a financial service submission.
         allow create: if canContribute(organizationId)
           && valid(request.resource.data)
+          && configuredAttendance(request.resource.data)
           && request.resource.data.manualHeadcount == true
           && request.resource.data.status == 'closed'
           && request.resource.data.rosterIds.size() == 0
           && request.resource.data.presentMemberIds.size() == 0
+          && (!request.resource.data.keys().hasAny(['adultSexBreakdown'])
+            || request.resource.data.adultSexBreakdown.lastMarkId == '')
           && request.resource.data.recordedByUid == request.auth.uid
           && request.resource.data.closedByUid == request.auth.uid
           && request.resource.data.closedAt == request.time;
@@ -289,6 +451,7 @@ service cloud.firestore {
         allow update: if canContribute(organizationId)
           && resource.data.schema == 2
           && valid(request.resource.data)
+          && unchangedSexSetting(resource.data, request.resource.data)
           && (
             !resource.data.get('manualHeadcount', false)
             || (
@@ -315,6 +478,8 @@ service cloud.firestore {
                   'rosterIds',
                   'adultVisitorCount',
                   'childrenCount',
+                  'attendanceCounts',
+                  'adultSexBreakdown',
                   'updatedAt'
                 ])
             )
@@ -339,6 +504,7 @@ service cloud.firestore {
           && userProfile().role == 'attendance'
           && resource.data.schema == 2
           && valid(request.resource.data)
+          && unchangedSexSetting(resource.data, request.resource.data)
           && !resource.data.get('manualHeadcount', false)
           && resource.data.status == 'open'
           && (
@@ -350,6 +516,8 @@ service cloud.firestore {
                   'rosterIds',
                   'adultVisitorCount',
                   'childrenCount',
+                  'attendanceCounts',
+                  'adultSexBreakdown',
                   'updatedAt'
                 ])
             )
@@ -420,12 +588,14 @@ service cloud.firestore {
             'fullName',
             'phoneNumber',
             'birthday',
+            'sex',
             'status',
             'createdAt'
           ])
           && request.resource.data.keys().hasAll([
             'fullName',
             'phoneNumber',
+            'sex',
             'status',
             'createdAt'
           ])
@@ -433,6 +603,7 @@ service cloud.firestore {
           && request.resource.data.fullName.size() > 0
           && request.resource.data.phoneNumber is string
           && request.resource.data.phoneNumber.size() > 0
+          && request.resource.data.sex in ['male', 'female']
           && request.resource.data.get('birthday', '') is string
           && request.resource.data.status == 'active'
           && request.resource.data.createdAt == request.time;
@@ -446,6 +617,8 @@ service cloud.firestore {
           && !(collectionName in ['attendanceRecords', 'service-records',
             'serviceRecords', 'obligation_payments', 'incomes', 'expenses',
             'unified_ledger'])
+          && (collectionName != 'members'
+            || request.resource.data.get('sex', '') in ['male', 'female'])
           && (collectionName != 'outstanding_obligations'
             || (request.resource.data.paidAmount == 0
               && request.resource.data.status == 'unpaid'
@@ -462,6 +635,9 @@ service cloud.firestore {
           && !(collectionName in ['attendanceRecords', 'service-records',
             'serviceRecords', 'obligation_payments', 'outstanding_obligations',
             'incomes', 'expenses', 'unified_ledger', 'wallets'])
+          && (collectionName != 'members'
+            || request.resource.data.get('sex', '') in ['male', 'female']
+            || request.resource.data.get('sex', '') == resource.data.get('sex', ''))
           && !request.resource.data.diff(resource.data)
             .affectedKeys().hasAny(protectedFields());
 

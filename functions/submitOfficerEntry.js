@@ -225,12 +225,84 @@ exports.submitOfficerEntry = onCall(async (request) => {
       }
       let adults = null;
       let children = null;
+      let attendanceExtras = {};
       if (session) {
         adults = count(session.presentMemberIds.length + session.adultVisitorCount);
         children = count(session.childrenCount);
       } else if (p.manual === true) {
         adults = count(p.numberAdults);
         children = count(p.numberChildren);
+        // The client sends values only. Names and field identities are read
+        // from the parish configuration in the same transaction as the session.
+        const attendanceForm = kind === "sunday" ?
+          "sundayAttendanceForm" : "otherAttendanceForm";
+        const attendanceConfig = (await tx.get(
+          org.collection("configurations").doc(attendanceForm))).data();
+        const revision = attendanceConfig?.revision ?? 0;
+        const fields = attendanceConfig?.fields ?? [];
+        const sexEnabled = attendanceConfig?.sexBreakdownEnabled === true;
+        if ((attendanceConfig && (attendanceConfig.schemaVersion !== 1 ||
+            !Number.isInteger(revision) || revision < 1 ||
+            (attendanceConfig.sexBreakdownEnabled !== undefined &&
+            typeof attendanceConfig.sexBreakdownEnabled !== "boolean"))) ||
+            !Array.isArray(fields) || fields.length > 10 ||
+            fields.some((f) => !f || typeof f.id !== "string" ||
+              !/^[a-zA-Z0-9_-]{1,80}$/.test(f.id) ||
+              typeof f.name !== "string" || !f.name.trim() ||
+              f.name.length > 80) ||
+            new Set(fields.map((f) => f.id)).size !== fields.length) {
+          fail("Invalid attendance configuration.");
+        }
+        // Older clients can still submit the two standard counts. Optional
+        // values they did not record remain null, not zero.
+        let values = fields.map(() => null);
+        if (p.attendanceRevision !== undefined || p.attendanceCounts !== undefined) {
+          if (p.attendanceRevision !== revision) {
+            fail("Attendance configuration changed. Reopen the form and retry.");
+          }
+          if (!Array.isArray(p.attendanceCounts) ||
+              p.attendanceCounts.length !== fields.length) {
+            fail("Invalid additional attendance counts.");
+          }
+          values = p.attendanceCounts.map((n) => n === null ? null : count(n));
+        }
+        attendanceExtras = {attendanceConfigurationRevision: revision,
+          attendanceFields: fields.map((f) => ({id: f.id, name: f.name})),
+          attendanceCounts: values};
+        if (sexEnabled) {
+          // A manual headcount has no marked roster. Store all adults in
+          // the three headcount buckets, without inventing member marks.
+          const splitCounts = p.adultSexCounts;
+          let male = 0;
+          let female = 0;
+          let unclassified = adults;
+          if (splitCounts !== undefined) {
+            if (!splitCounts || typeof splitCounts !== "object" ||
+                Array.isArray(splitCounts) ||
+                Object.keys(splitCounts).length !== 3 ||
+                !["male", "female", "unclassified"].every(
+                  (key) => Object.hasOwn(splitCounts, key))) {
+              fail("Invalid adult attendance breakdown.");
+            }
+            male = count(splitCounts.male);
+            female = count(splitCounts.female);
+            unclassified = count(splitCounts.unclassified);
+            if (male + female + unclassified !== adults) {
+              fail("The adult breakdown must equal the adult total.");
+            }
+          } else if (p.attendanceRevision !== undefined) {
+            fail("Enter the adult attendance breakdown or use sex not recorded.");
+          }
+          // Old clients without an attendance revision may only supply an
+          // overall adult total. Keep it unclassified rather than losing it.
+          attendanceExtras.adultSexBreakdown = {
+            maleMemberIds: [], femaleMemberIds: [],
+            maleVisitors: male, femaleVisitors: female,
+            unclassifiedVisitors: unclassified, lastMarkId: "",
+          };
+        } else if (p.adultSexCounts !== undefined) {
+          fail("The adult sex breakdown is not enabled for this service.");
+        }
       }
       const eventName = kind === "special" ? text(p.eventName) : "";
       const serviceDay = day.toLocaleDateString("en-GB", {weekday: "long", timeZone: "UTC"});
@@ -361,7 +433,7 @@ exports.submitOfficerEntry = onCall(async (request) => {
       }
       // Existing attendance is authoritative and must never be overwritten here.
       if (!session && adults !== null) {
-        tx.set(ref, {schema: 2, date, type: kind,
+        tx.set(ref, {...attendanceExtras, schema: 2, date, type: kind,
           number, status: "closed", manualHeadcount: true, presentMemberIds: [],
           rosterIds: [], adultVisitorCount: adults, childrenCount: children,
           recordedByUid: uid, closedByUid: uid, closedAt: stamp(), updatedAt: stamp()});

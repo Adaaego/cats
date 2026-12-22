@@ -1,3 +1,5 @@
+import { attendanceFormId, attendanceSnapshot, markAdultSexBreakdown, parseAdultSexCounts, adultSexCountTotal, visitorSexCounts } from "./attendanceFields";
+import { readAttendanceConfiguration } from "./attendanceConfiguration";
 import { validServiceDate } from "./serviceDates";
 import { createWorkspaceScope } from "./firestoreScope";
 // Resolve paths from the authorized workspace supplied by the caller.
@@ -138,7 +140,9 @@ export async function changeSession(workspace, selection, action, value, uid) {
     if (action === "start") {
       if (current) return;
       if (!validServiceDate(selection.date, selection.type)) throw new Error("Select a valid date for this service type.");
-      tx.set(ref, { schema: 2, ...selection, status: "open", presentMemberIds: [], rosterIds: value, adultVisitorCount: 0, childrenCount: 0, recordedByUid: uid, updatedAt: serverTimestamp() });
+      // Capture the parish configuration with the session, not on each edit.
+      const config = readAttendanceConfiguration(await tx.get(createWorkspaceScope(workspace).doc("configurations", attendanceFormId(selection.type))));
+      tx.set(ref, { ...attendanceSnapshot(config), schema: 2, ...selection, status: "open", presentMemberIds: [], rosterIds: value, adultVisitorCount: 0, childrenCount: 0, recordedByUid: uid, updatedAt: serverTimestamp() });
       return;
     }
     if (!current) throw new Error("Start the session first.");
@@ -151,11 +155,48 @@ export async function changeSession(workspace, selection, action, value, uid) {
     const patch = { updatedAt: serverTimestamp() };
     if (action === "mark") {
       const ids = new Set(current.presentMemberIds);
+      // An idempotent retry must not reclassify a previously marked member
+      // after their profile has been edited.
+      if (ids.has(value.id) === value.present) return;
+      if (current.adultSexBreakdown) {
+        let sex;
+        if (value.present) {
+          const member = await tx.get(createWorkspaceScope(workspace).doc("members", value.id));
+          if (!member.exists()) throw new Error("This member is no longer in the directory.");
+          sex = member.data().sex;
+        }
+        patch.adultSexBreakdown = markAdultSexBreakdown(current.adultSexBreakdown, value.id, value.present, sex);
+      }
       if (value.present) ids.add(value.id); else ids.delete(value.id);
       patch.presentMemberIds = [...ids];
       patch.rosterIds = [...new Set([...current.rosterIds, value.id])];
     } else if (action === "counts") {
+      if (!["adultVisitorCount", "childrenCount"].includes(value.field) || !Number.isInteger(value.count) || value.count < 0 || value.count > 100000) throw new Error("Invalid attendance count.");
+      if (value.field === "adultVisitorCount" && current.adultSexBreakdown) {
+        throw new Error("Save the male, female and unclassified adult counts instead.");
+      }
       patch[value.field] = value.count;
+    } else if (action === "adultSexCounts") {
+      if (!current.adultSexBreakdown) throw new Error("This session does not use the adult sex breakdown.");
+      const existing = visitorSexCounts(current);
+      if (JSON.stringify(existing) !== JSON.stringify(value.expected)) {
+        throw new Error("Adult counts changed on another device. Discard changes and review the saved counts.");
+      }
+      const counts = parseAdultSexCounts(value.counts);
+      // This is the same total that the rest of attendance and service history
+      // already use. Write the split and the total atomically.
+      patch.adultVisitorCount = adultSexCountTotal(counts);
+      patch.adultSexBreakdown = { ...current.adultSexBreakdown,
+        maleVisitors: counts.male, femaleVisitors: counts.female,
+        unclassifiedVisitors: counts.unclassified };
+    } else if (action === "additionalCounts") {
+      // The snapshot is immutable; only values can change. Detect concurrent
+      // edits rather than silently replacing counts entered on another device.
+      if (!Array.isArray(current.attendanceFields) || !Array.isArray(current.attendanceCounts) ||
+          !Array.isArray(value.counts) || value.counts.length !== current.attendanceFields.length ||
+          value.counts.some(n => n !== null && (!Number.isInteger(n) || n < 0 || n > 100000))) throw new Error("Invalid additional attendance counts.");
+      if (JSON.stringify(current.attendanceCounts) !== JSON.stringify(value.expected)) throw new Error("Attendance changed on another device. Select this session again and review the counts.");
+      patch.attendanceCounts = value.counts;
     } else if (action === "close") {
       patch.status = "closed";
       patch.closedByUid = uid;

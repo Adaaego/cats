@@ -1,3 +1,4 @@
+import { AdultSexBreakdown } from "./AttendanceSexBreakdown";
 import { useRef } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { ArrowLeft, Download } from "lucide-react";
@@ -95,6 +96,8 @@ export default function ServiceRecordDetail({ record, workspace, onBack, label }
       </div>
       <section><h3 className="mb-4 text-sm font-semibold">Service information</h3><dl className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2">{info.map(([name,value]) => <div key={name} className="border-b border-border/60 pb-3"><dt className="text-xs font-medium text-muted-foreground">{name}</dt><dd className="mt-1 text-sm font-medium">{show(value)}</dd></div>)}</dl></section>
       <section><h3 className="mb-4 text-sm font-semibold">Attendance breakdown</h3><dl className="grid grid-cols-3 gap-2 sm:gap-4">{[["Adults",record.numberAdults],["Children",record.numberChildren],["Total",record.totalAttendance]].map(([name,value]) => <div key={name} className="rounded-lg border border-border p-3 sm:p-4"><dt className="text-xs font-medium text-muted-foreground">{name}</dt><dd className="mt-1 text-xl font-semibold tracking-tight tabular-nums">{show(value)}</dd></div>)}</dl></section>
+      {!!record.adultBreakdown && <section><AdultSexBreakdown breakdown={record.adultBreakdown} /></section>}
+      {!!record.additionalAttendance?.length && <section><h3 className="mb-4 text-sm font-semibold">Additional attendance counts</h3><dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-4">{record.additionalAttendance.map(row => <div key={row.id} className="rounded-lg border border-border p-3 sm:p-4"><dt className="text-xs font-medium text-muted-foreground">{row.name}</dt><dd className="mt-1 text-xl font-semibold tabular-nums">{show(row.value)}</dd></div>)}</dl><p className="mt-2 text-xs text-muted-foreground">These counts are not added to total attendance.</p></section>}
       <section>
         <h3 className="mb-4 text-sm font-semibold">Financial collections</h3>
         {total > 0 && rows.some(row => Number(row.amount) > 0) && <div className="mb-4 space-y-2">
