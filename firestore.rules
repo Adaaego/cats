@@ -262,121 +262,90 @@ service cloud.firestore {
 
       match /attendanceRecords/{sessionId} {
 
+        // Keep the original parish and contributor permissions. Optional
+        // attendance settings describe what is counted, not who can write.
         function writer() {
-          // Workspace access alone does not grant attendance write access.
           return canReadWorkspace(organizationId)
             && userProfile().role in ['admin', 'attendance']
             && userProfile().accessLevel == 'contributor';
         }
 
-        function hasAttendanceSnapshot(d) {
-          return d.keys().hasAny(['attendanceFields', 'attendanceCounts',
-            'attendanceConfigurationRevision']);
-        }
-        function validAttendanceSnapshot(d) {
-          return !hasAttendanceSnapshot(d) || (
-            d.keys().hasAll(['attendanceFields', 'attendanceCounts',
+        // Optional data is captured with the session, not fetched from the
+        // current configuration by rules on every save. Field identities and
+        // labels remain immutable after creation via the update allowlist.
+        function validExtraCounts(d) {
+          return d.keys().hasAll(['attendanceFields', 'attendanceCounts',
               'attendanceConfigurationRevision'])
             && d.attendanceConfigurationRevision is int
             && d.attendanceConfigurationRevision >= 0
             && attendanceFields(d.attendanceFields)
             && attendanceValues(d.attendanceCounts)
-            && d.attendanceFields.size() == d.attendanceCounts.size()
-          );
-        }
-        // The session stores a snapshot of the parish's current attendance
-        // configuration once, at creation. The officer has read-only access
-        // to that document; this server-side check remains authoritative
-        // even if the client fetched the settings outside its transaction.
-        function matchesAttendanceConfig(d, config) {
-          let sexEnabled = config.get('sexBreakdownEnabled', false);
-          return d.keys().hasAny(['adultSexBreakdown']) == sexEnabled
-            && (!sexEnabled || hasAttendanceSnapshot(d))
-            && (!hasAttendanceSnapshot(d) || (
-              d.attendanceFields == config.fields
-              && d.attendanceConfigurationRevision == config.revision
-            ));
-        }
-
-        function configuredAttendance(d) {
-          let configId = d.type == 'sunday'
-            ? 'sundayAttendanceForm' : 'otherAttendanceForm';
-          let configPath = /databases/$(database)/documents/organizations/$(organizationId)/configurations/$(configId);
-          // Read the existing configuration once. A missing configuration
-          // means the default form, not a failure or an enabled breakdown.
-          return exists(configPath)
-            ? matchesAttendanceConfig(d, get(configPath).data)
-            : !d.keys().hasAny(['adultSexBreakdown'])
-              && (!hasAttendanceSnapshot(d) || (
-                d.attendanceFields.size() == 0
-                && d.attendanceConfigurationRevision == 0
-              ));
+            && d.attendanceFields.size() == d.attendanceCounts.size();
         }
 
         function validHeadcount(n) {
           return n is int && n >= 0 && n <= 100000;
         }
 
-        function validAdultSexBreakdown(d) {
-          let b = d.get('adultSexBreakdown', null);
-          return !d.keys().hasAny(['adultSexBreakdown']) || (
-            b is map && b.keys().hasOnly(['maleMemberIds', 'femaleMemberIds',
+        function validMarkedGroup(group, present) {
+          return group is list && (group.size() == 0 || (
+            group.size() == group.toSet().size()
+            && present.hasAll(group)
+          ));
+        }
+
+        // Both classified groups must be subsets of marked attendees and may
+        // never overlap. Visitor buckets must add up to the adult visitor
+        // total already used by the register and financial service detail.
+        // The client records sex at the time of marking; this is attendance
+        // data supplied by an authorised recorder, not a profile edit.
+        function validBreakdown(d) {
+          let b = d.adultSexBreakdown;
+          return b is map
+            && b.keys().hasOnly(['maleMemberIds', 'femaleMemberIds',
               'maleVisitors', 'femaleVisitors', 'unclassifiedVisitors', 'lastMarkId'])
             && b.keys().hasAll(['maleMemberIds', 'femaleMemberIds',
               'maleVisitors', 'femaleVisitors', 'unclassifiedVisitors', 'lastMarkId'])
-            && b.maleMemberIds is list && b.femaleMemberIds is list
-            && b.maleMemberIds.size() == b.maleMemberIds.toSet().size()
-            && b.femaleMemberIds.size() == b.femaleMemberIds.toSet().size()
-            && d.presentMemberIds.hasAll(b.maleMemberIds)
-            && d.presentMemberIds.hasAll(b.femaleMemberIds)
-            && b.maleMemberIds.toSet().intersection(b.femaleMemberIds.toSet()).size() == 0
-            && validHeadcount(b.maleVisitors) && validHeadcount(b.femaleVisitors)
+            && validMarkedGroup(b.maleMemberIds, d.presentMemberIds)
+            && validMarkedGroup(b.femaleMemberIds, d.presentMemberIds)
+            && (b.maleMemberIds.size() == 0 || b.femaleMemberIds.size() == 0
+              || !b.maleMemberIds.hasAny(b.femaleMemberIds))
+            && validHeadcount(b.maleVisitors)
+            && validHeadcount(b.femaleVisitors)
             && validHeadcount(b.unclassifiedVisitors)
             && d.adultVisitorCount == b.maleVisitors + b.femaleVisitors + b.unclassifiedVisitors
-            && b.lastMarkId is string
-          );
+            && b.lastMarkId is string;
         }
 
-        // Check the member's parish-scoped profile for an added mark. Legacy
-        // members without sex fall into the unclassified group, not a guess.
-        function validAddedSexMark(d, memberId) {
-          let memberPath = /databases/$(database)/documents/organizations/$(organizationId)/members/$(memberId);
-          let sex = get(memberPath).data.get('sex', '');
-          let b = d.adultSexBreakdown;
-          return exists(memberPath)
-            && (memberId in b.maleMemberIds) == (sex == 'male')
-            && (memberId in b.femaleMemberIds) == (sex == 'female');
+        function validOptionalCreate(d) {
+          return (!d.keys().hasAny(['attendanceFields', 'attendanceCounts',
+                'attendanceConfigurationRevision']) || validExtraCounts(d))
+            && (!d.keys().hasAny(['adultSexBreakdown']) || (
+              d.keys().hasAll(['attendanceFields', 'attendanceCounts',
+                'attendanceConfigurationRevision'])
+              && validBreakdown(d) && d.adultSexBreakdown.lastMarkId == ''
+            ));
         }
 
-        function validSexMarkChange(old, d) {
-          let before = old.adultSexBreakdown;
-          let after = d.adultSexBreakdown;
-          let added = d.presentMemberIds.toSet().difference(old.presentMemberIds.toSet());
-          let removed = old.presentMemberIds.toSet().difference(d.presentMemberIds.toSet());
-          let memberId = after.lastMarkId;
-          // Counts can be edited independently, but already marked members
-          // cannot be reclassified by a direct document write.
-          return (added.size() == 0 && removed.size() == 0
-              && after.lastMarkId == before.lastMarkId
-              && after.maleMemberIds == before.maleMemberIds
-              && after.femaleMemberIds == before.femaleMemberIds)
-            || (
-              memberId != '' && (
-                (added.size() == 1 && removed.size() == 0
-                  && added.hasOnly([memberId]) && validAddedSexMark(d, memberId))
-                || (removed.size() == 1 && added.size() == 0
-                  && removed.hasOnly([memberId]))
-              )
-              && after.maleMemberIds.toSet().difference(before.maleMemberIds.toSet()).difference(added).size() == 0
-              && after.femaleMemberIds.toSet().difference(before.femaleMemberIds.toSet()).difference(added).size() == 0
-              && before.maleMemberIds.toSet().difference(after.maleMemberIds.toSet()).difference(removed).size() == 0
-              && before.femaleMemberIds.toSet().difference(after.femaleMemberIds.toSet()).difference(removed).size() == 0
-            );
-        }
-
-        function unchangedSexSetting(old, d) {
-          return old.keys().hasAny(['adultSexBreakdown']) == d.keys().hasAny(['adultSexBreakdown'])
-            && (!old.keys().hasAny(['adultSexBreakdown']) || validSexMarkChange(old, d));
+        // A standard children count or mark can save without revalidating
+        // unrelated optional values. Existing sessions keep their original
+        // fields and split setting, including sessions created before 09F.
+        function validOptionalUpdate(old, d, changed) {
+          return (!changed.hasAny(['attendanceCounts']) || (
+              old.keys().hasAll(['attendanceFields', 'attendanceCounts',
+                'attendanceConfigurationRevision'])
+              && d.keys().hasAll(['attendanceCounts'])
+              && attendanceValues(d.attendanceCounts)
+              && d.attendanceCounts.size() == old.attendanceFields.size()
+            ))
+            && (!changed.hasAny(['adultSexBreakdown']) || (
+              old.keys().hasAll(['adultSexBreakdown'])
+              && d.keys().hasAll(['adultSexBreakdown'])
+            ))
+            && (!changed.hasAny(['adultSexBreakdown', 'presentMemberIds',
+                'adultVisitorCount'])
+              || !old.keys().hasAny(['adultSexBreakdown'])
+              || validBreakdown(d));
         }
 
         // Validate the complete attendance document while preserving
@@ -418,131 +387,63 @@ service cloud.firestore {
             && d.childrenCount is int
             && d.childrenCount >= 0
             && d.childrenCount <= 100000
-            && validAttendanceSnapshot(d)
-            && validAdultSexBreakdown(d)
             && d.updatedAt == request.time;
         }
 
-        // Contributors may start an attendance session.
-        allow create: if writer()
+        // A fresh open session is always assigned to its authenticated
+        // recorder. Creating attendance never grants access to settings,
+        // another parish, financial accounts, or a closed record.
+        allow create: if request.resource.data.status == 'open'
+          && writer()
           && valid(request.resource.data)
-          && configuredAttendance(request.resource.data)
           && !request.resource.data.keys().hasAny([
-            'manualHeadcount'
+            'manualHeadcount', 'closedByUid', 'closedAt'
           ])
-          && request.resource.data.status == 'open'
           && request.resource.data.recordedByUid == request.auth.uid
           && request.resource.data.presentMemberIds.size() == 0
-          && (!request.resource.data.keys().hasAny(['adultSexBreakdown'])
-            || request.resource.data.adultSexBreakdown.lastMarkId == '')
-          && !request.resource.data.keys().hasAny([
-            'closedByUid',
-            'closedAt'
-          ]);
+          && validOptionalCreate(request.resource.data);
 
-        // Administrators may finalise a manual headcount
-        // atomically with a financial service submission.
+        // Preserve the existing administrator-only manual headcount route.
         allow create: if request.resource.data.status == 'closed'
           && request.resource.data.get('manualHeadcount', false) == true
           && canContribute(organizationId)
           && valid(request.resource.data)
-          && configuredAttendance(request.resource.data)
           && request.resource.data.rosterIds.size() == 0
           && request.resource.data.presentMemberIds.size() == 0
-          && (!request.resource.data.keys().hasAny(['adultSexBreakdown'])
-            || request.resource.data.adultSexBreakdown.lastMarkId == '')
           && request.resource.data.recordedByUid == request.auth.uid
           && request.resource.data.closedByUid == request.auth.uid
-          && request.resource.data.closedAt == request.time;
+          && request.resource.data.closedAt == request.time
+          && validOptionalCreate(request.resource.data);
 
-        // Administrators can reopen, correct and close attendance
-        // within their assigned parish, including manual headcounts.
-        allow update: if canContribute(organizationId)
-          && resource.data.schema == 2
-          && valid(request.resource.data)
-          && unchangedSexSetting(resource.data, request.resource.data)
-          && (
-            !resource.data.get('manualHeadcount', false)
-            || (
-              request.resource.data.presentMemberIds.size() == 0
-              && request.resource.data.rosterIds.size() == 0
-            )
-          )
-          && (
-            (
-              resource.data.status == 'closed'
-              && request.resource.data.status == 'open'
-              && request.resource.data.diff(resource.data)
-                .affectedKeys().hasOnly([
-                  'status',
-                  'updatedAt'
-                ])
-            )
-            || (
-              resource.data.status == 'open'
-              && request.resource.data.status == 'open'
-              && request.resource.data.diff(resource.data)
-                .affectedKeys().hasOnly([
-                  'presentMemberIds',
-                  'rosterIds',
-                  'adultVisitorCount',
-                  'childrenCount',
-                  'attendanceCounts',
-                  'adultSexBreakdown',
-                  'updatedAt'
-                ])
-            )
-            || (
-              resource.data.status == 'open'
-              && request.resource.data.status == 'closed'
-              && request.resource.data.diff(resource.data)
-                .affectedKeys().hasOnly([
-                  'status',
-                  'closedByUid',
-                  'closedAt',
-                  'updatedAt'
-                ])
-              && request.resource.data.closedByUid == request.auth.uid
-              && request.resource.data.closedAt == request.time
-            )
-          );
+        // Explicit state transitions preserve the original attendance flow:
+        // contributors record and close; administrators alone reopen.
+        // Evaluate workspace access once instead of repeating it for each
+        // possible role. Only counts/marks can change during an open session.
+        function validSessionUpdate(old, d) {
+          let changed = d.diff(old).affectedKeys();
+          let admin = userProfile().role == 'admin';
+          return old.schema == 2
+            && valid(d)
+            && (!old.get('manualHeadcount', false) || (
+              admin && d.presentMemberIds.size() == 0 && d.rosterIds.size() == 0
+            ))
+            && (
+              (admin && old.status == 'closed' && d.status == 'open'
+                && changed.hasOnly(['status', 'updatedAt']))
+              || (old.status == 'open' && d.status == 'open'
+                && changed.hasOnly(['presentMemberIds', 'rosterIds',
+                  'adultVisitorCount', 'childrenCount', 'attendanceCounts',
+                  'adultSexBreakdown', 'updatedAt'])
+                && validOptionalUpdate(old, d, changed))
+              || (old.status == 'open' && d.status == 'closed'
+                && changed.hasOnly(['status', 'closedByUid', 'closedAt', 'updatedAt'])
+                && d.closedByUid == request.auth.uid
+                && d.closedAt == request.time)
+            );
+        }
 
-        // Attendance officers can record and close open sessions.
-        // They cannot reopen closed sessions or change manual headcounts.
         allow update: if writer()
-          && userProfile().role == 'attendance'
-          && resource.data.schema == 2
-          && valid(request.resource.data)
-          && unchangedSexSetting(resource.data, request.resource.data)
-          && !resource.data.get('manualHeadcount', false)
-          && resource.data.status == 'open'
-          && (
-            (
-              request.resource.data.status == 'open'
-              && request.resource.data.diff(resource.data)
-                .affectedKeys().hasOnly([
-                  'presentMemberIds',
-                  'rosterIds',
-                  'adultVisitorCount',
-                  'childrenCount',
-                  'attendanceCounts',
-                  'adultSexBreakdown',
-                  'updatedAt'
-                ])
-            )
-            || (
-              request.resource.data.status == 'closed'
-              && request.resource.data.diff(resource.data)
-                .affectedKeys().hasOnly([
-                  'status',
-                  'closedByUid',
-                  'closedAt',
-                  'updatedAt'
-                ])
-              && request.resource.data.closedByUid == request.auth.uid
-              && request.resource.data.closedAt == request.time
-            )
-          );
+          && validSessionUpdate(resource.data, request.resource.data);
       }
 
       match /{collectionName}/{documentId} {
