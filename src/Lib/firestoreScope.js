@@ -15,6 +15,7 @@ export const WORKSPACE_COLLECTIONS = Object.freeze([
   "account_items",
   "account_configuration",
   "assessment_configurations",
+  "assessment_charges",
   "configurations",
   "outstanding_obligations",
   "obligation_payments",

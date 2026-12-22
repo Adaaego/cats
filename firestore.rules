@@ -218,6 +218,13 @@ service cloud.firestore {
           && (values.size() < 10 || additionalCount(values[9]));
       }
 
+      // Accrued assessment charges are server-generated, not editable by clients.
+      match /assessment_charges/{chargeId} {
+        allow read: if canReadWorkspace(organizationId)
+          && userProfile().role == 'admin';
+        allow write: if false;
+      }
+
       // Assessment settings affect future financial liabilities. Only the
       // server callable can create a revision or update the configuration.
       match /assessment_configurations/{assessmentId} {
@@ -585,13 +592,18 @@ service cloud.firestore {
           && (collectionName != 'members'
             || request.resource.data.get('sex', '') in ['male', 'female'])
           && (collectionName != 'outstanding_obligations'
-            || (request.resource.data.paidAmount == 0
+            || (!documentId.matches('assessment-.*')
+              && request.resource.data.paidAmount == 0
               && request.resource.data.status == 'unpaid'
               && request.resource.data.amount > 0
               && request.resource.data.outstandingAmount == request.resource.data.amount
               && !request.resource.data.keys().hasAny([
                 'waivedAmount', 'waiverEvents', 'fundRevision',
-                'lastFundCorrectionId'
+                'lastFundCorrectionId', 'assessmentChargeId', 'assessmentId',
+                'assessmentRateBps', 'assessmentBasisAmount', 'assessmentName',
+                'assessmentConfigurationRevision', 'assessmentPeriodStart',
+                'assessmentPeriodEnd', 'assessmentCalculationRevision',
+                'overpaidAmount'
               ])))
           && !request.resource.data.keys().hasAny(protectedFields());
 
