@@ -327,6 +327,44 @@ service cloud.firestore {
             ));
         }
 
+        // A newly opened session starts empty. Reuse the definitions already
+        // validated when the administrator saved the configuration, rather
+        // than validating each field map again inside the session write.
+        // Read this parish's settings only at creation; later settings edits
+        // must never invalidate an existing session.
+        function matchesAttendanceConfig(d, config) {
+          return d.attendanceConfigurationRevision == config.revision
+            && d.attendanceFields == config.fields
+            && d.keys().hasAny(['adultSexBreakdown'])
+              == config.get('sexBreakdownEnabled', false);
+        }
+
+        function validOpenConfig(d) {
+          let configId = d.type == 'sunday'
+            ? 'sundayAttendanceForm' : 'otherAttendanceForm';
+          let configPath = /databases/$(database)/documents/organizations/$(organizationId)/configurations/$(configId);
+          return exists(configPath)
+            ? matchesAttendanceConfig(d, get(configPath).data)
+            : matchesAttendanceConfig(d, {
+                'revision': 0, 'fields': [], 'sexBreakdownEnabled': false
+              });
+        }
+
+        function validOpenSnapshot(d) {
+          return d.adultVisitorCount == 0 && d.childrenCount == 0
+            && d.attendanceFields is list && d.attendanceFields.size() <= 10
+            && d.attendanceCounts is list
+            && d.attendanceCounts.size() == d.attendanceFields.size()
+            && d.attendanceCounts.hasOnly([null])
+            && (!d.keys().hasAny(['adultSexBreakdown'])
+              || d.adultSexBreakdown == {
+                'maleMemberIds': [], 'femaleMemberIds': [],
+                'maleVisitors': 0, 'femaleVisitors': 0,
+                'unclassifiedVisitors': 0, 'lastMarkId': ''
+              })
+            && validOpenConfig(d);
+        }
+
         // A standard children count or mark can save without revalidating
         // unrelated optional values. Existing sessions keep their original
         // fields and split setting, including sessions created before 09F.
@@ -401,7 +439,7 @@ service cloud.firestore {
           ])
           && request.resource.data.recordedByUid == request.auth.uid
           && request.resource.data.presentMemberIds.size() == 0
-          && validOptionalCreate(request.resource.data);
+          && validOpenSnapshot(request.resource.data);
 
         // Preserve the existing administrator-only manual headcount route.
         allow create: if request.resource.data.status == 'closed'
