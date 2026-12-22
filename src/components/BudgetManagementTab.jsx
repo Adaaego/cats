@@ -1,12 +1,13 @@
+import { budgetAssessmentInputs, applyAssessmentBudgetActuals } from "../Lib/assessmentReporting";
 import { exportTitle, printWithTitle } from "../Lib/exportNaming";
 import { createWorkspaceScope } from "../Lib/firestoreScope";
 import { useOrganization } from "../firebase/organizationContext";
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import {
   deleteDoc,
-  getDocs,
+  getDocsFromServer,
 } from 'firebase/firestore';
 
 import {
@@ -204,6 +205,8 @@ const normalizeBudgetItem = (docSnap) => {
     itemKey:
       item.itemKey || '',
 
+    accountItemId: item.accountItemId || '',
+
     type:
       item.customItemLabel ||
       item.itemType ||
@@ -381,6 +384,9 @@ const matchesLedgerItem = (
   ledgerEntry,
   budgetItem
 ) => {
+  // Income and expense account codes can overlap; never match opposite entries.
+  if (['income', 'expense'].includes(ledgerEntry.entryType) &&
+      ledgerEntry.entryType !== budgetItem.categoryType) return false;
   const ledgerCode = normalizeText(
     ledgerEntry.budgetCode
   );
@@ -693,6 +699,10 @@ const BudgetManagementTab = () => {
 
   const [budgetList, setBudgetList] =
     useState([]);
+  const [assessmentCharges, setAssessmentCharges] = useState([]);
+  const [loadError, setLoadError] = useState("");
+  const [loadedKey, setLoadedKey] = useState("");
+  const requestId = useRef(0);
 
   const [
     yearLedgerEntries,
@@ -740,14 +750,15 @@ const BudgetManagementTab = () => {
     setSelectedMonthYear,
   ] = useState(now.getFullYear());
 
+  const loadKey = [workspace.organizationId, viewType, selectedYear,
+    selectedMonth, selectedMonthYear].join(":");
+  const budgetReady = loadedKey === loadKey && !isRefreshing && !loadError;
+
   useEffect(() => {
     loadBudgetData();
-  }, [
-    selectedYear,
-    selectedMonth,
-    selectedMonthYear,
-    viewType,
-  ]);
+    // Ignore late reads from a previous reporting period or workspace.
+    return () => { requestId.current++; };
+  }, [loadKey]);
 
   const navigatePrev = () => {
     setDisplayMotionKey(
@@ -806,7 +817,9 @@ const BudgetManagementTab = () => {
   };
 
   const loadBudgetData = async () => {
+    const request = ++requestId.current;
     setIsRefreshing(true);
+    setLoadError("");
 
     try {
       const targetYear = String(
@@ -818,15 +831,18 @@ const BudgetManagementTab = () => {
       const [
         budgetSnapshot,
         ledgerSnapshot,
+        chargeSnapshot,
       ] = await Promise.all([
-        getDocs(
+        getDocsFromServer(
           scope.collection('budget-items')
         ),
 
-        getDocs(
+        getDocsFromServer(
           scope.collection('unified_ledger')
         ),
+        getDocsFromServer(scope.collection('assessment_charges')),
       ]);
+      if (request !== requestId.current) return;
 
       const normalizedBudgetItems =
         budgetSnapshot.docs
@@ -879,10 +895,16 @@ const BudgetManagementTab = () => {
             );
           });
 
-      const normalizedAllLedgerEntries =
-        ledgerSnapshot.docs.map(
-          normalizeLedgerEntry
-        );
+      // Assessment payments are real cash movements but not new expenditure.
+      // Use server reads so a partial cached collection cannot omit charges.
+      const {cashLedger, charges} = budgetAssessmentInputs(
+        chargeSnapshot.docs.map(doc => ({...doc.data(), id: doc.id})),
+        ledgerSnapshot.docs.map(doc => ({...unwrapRecord(doc.data()), id: doc.id}))
+      );
+      const normalizedAllLedgerEntries = cashLedger.map(row =>
+        normalizeLedgerEntry({id: row.id, data: () => row})
+      );
+      setAssessmentCharges(charges);
 
       const normalizedYearLedgerEntries =
         normalizedAllLedgerEntries.filter(
@@ -915,21 +937,23 @@ const BudgetManagementTab = () => {
         normalizedMonthLedgerEntries
       );
 
+      setLoadedKey(loadKey);
       setHasLoadedOnce(true);
     } catch (error) {
+      if (request !== requestId.current) return;
       console.error(
         'Error loading budget data:',
         error
       );
 
-      setHasLoadedOnce(true);
+      setLoadError(error.message || "Unable to load budget data.");
     } finally {
-      setIsRefreshing(false);
+      if (request === requestId.current) setIsRefreshing(false);
     }
   };
 
   const handleDeleteItem = (item) => {
-    if (!workspace.can("budget.manage")) return;
+    if (!workspace.can("budget.manage") || item.assessmentOnly) return;
     setPendingDeleteItem(item);
   };
 
@@ -999,6 +1023,7 @@ const BudgetManagementTab = () => {
   }, []);
 
   const handlePrint = () => {
+    if (!budgetReady) return;
     const period = viewType === 'yearly' ? String(selectedYear)
       : new Date(selectedMonthYear, selectedMonth).toLocaleDateString('en-GB', {month: 'long', year: 'numeric'});
     printWithTitle(exportTitle(workspace, 'Budget', period));
@@ -1079,20 +1104,15 @@ const BudgetManagementTab = () => {
   );
 
   const yearlyExpenseRows = useMemo(
-    () =>
-      expenseItems.map((item) => ({
+    () => sortItems(applyAssessmentBudgetActuals(
+      expenseItems.map(item => ({
         ...item,
-
-        actualYtd:
-          getLedgerActualForItem(
-            item,
-            yearLedgerEntries
-          ),
+        actualYtd: getLedgerActualForItem(item, yearLedgerEntries),
       })),
-    [
-      expenseItems,
-      yearLedgerEntries,
-    ]
+      assessmentCharges.filter(charge =>
+        charge.incurredDate.startsWith(selectedYear + '-'))
+    )),
+    [expenseItems, yearLedgerEntries, assessmentCharges, selectedYear]
   );
 
   const totalIncome = useMemo(
@@ -1233,14 +1253,14 @@ const BudgetManagementTab = () => {
   );
 
   const monthlyExpenseRows = useMemo(
-    () =>
+    () => sortItems(applyAssessmentBudgetActuals(
       buildMonthlyRows('expense'),
-    [
-      yearlyBudgetItems,
-      monthlyOverrideItems,
-      monthLedgerEntries,
-      selectedMonthName,
-    ]
+      assessmentCharges.filter(charge =>
+        charge.incurredDate.slice(0, 7) === getMonthKeyFromParts(selectedMonthYear, selectedMonth)),
+      true
+    )),
+    [yearlyBudgetItems, monthlyOverrideItems, monthLedgerEntries,
+      selectedMonthName, selectedMonthYear, selectedMonth, assessmentCharges]
   );
 
   const monthlyProjectionTotal =
@@ -1455,14 +1475,13 @@ const BudgetManagementTab = () => {
                               className={`${tdCls} pl-7 font-medium text-foreground`}
                             >
                               {item.type}
+                              {item.assessmentLabels?.length > 0 && <p className="text-xs text-muted-foreground mt-1">{item.assessmentLabels.join(", ")}</p>}
                             </td>
 
                             <td
                               className={`${tdCls} text-center text-muted-foreground tabular-nums`}
                             >
-                              {formatCurrency(
-                                item.previousYearActual
-                              )}
+                              {item.assessmentOnly ? "—" : formatCurrency(item.previousYearActual)}
                             </td>
 
                             <td
@@ -1518,7 +1537,7 @@ const BudgetManagementTab = () => {
                               className={`${tdCls} no-print`}
                             >
                               <div className="flex items-center justify-center">
-                                <button
+                                {item.assessmentOnly ? "—" : <button
                                   disabled={!workspace.can("budget.manage")}
                                   onClick={() =>
                                     handleDeleteItem(
@@ -1529,7 +1548,7 @@ const BudgetManagementTab = () => {
                                   title="Delete"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                </button>}
                               </div>
                             </td>
                           </tr>
@@ -1700,6 +1719,8 @@ const BudgetManagementTab = () => {
                                 className={`${tdCls} pl-7 font-medium text-foreground`}
                               >
                                 {item.type}
+                                {item.assessmentLabels?.length > 0 && <p className="text-xs text-muted-foreground mt-1">{item.assessmentLabels.join(", ")}</p>}
+                                {item.assessmentOnly && <p className="text-xs text-muted-foreground mt-1">{item.reason}</p>}
                               </td>
 
                               <td
@@ -1743,7 +1764,7 @@ const BudgetManagementTab = () => {
                                 className={`${tdCls} no-print`}
                               >
                                 <div className="flex items-center justify-center">
-                                  <button
+                                  {item.assessmentOnly ? "—" : <button
                                     disabled={!workspace.can("budget.manage")}
                                   onClick={() =>
                                       handleDeleteItem(
@@ -1754,7 +1775,7 @@ const BudgetManagementTab = () => {
                                     title="Delete"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
+                                  </button>}
                                 </div>
                               </td>
                             </tr>
@@ -2025,7 +2046,8 @@ const BudgetManagementTab = () => {
 
           <button
             onClick={handlePrint}
-            className="no-print inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl font-medium text-[14px] transition-colors self-start shrink-0"
+            disabled={!budgetReady}
+            className="disabled:opacity-50 no-print inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl font-medium text-[14px] transition-colors self-start shrink-0"
           >
             <Printer
               size={15}
@@ -2090,13 +2112,15 @@ const BudgetManagementTab = () => {
           )}
         </div>
 
-        <div
-          className={`transition-opacity duration-200 ${
-            isRefreshing
-              ? 'opacity-80'
-              : 'opacity-100'
-          }`}
-        >
+        {loadError ? <div role="alert" className="surface-card p-5 space-y-2">
+          <p className="text-destructive font-medium">Unable to prepare the budget report.</p>
+          <p className="text-sm text-muted-foreground">{loadError}</p>
+          <button className="no-print text-sm text-primary underline" onClick={loadBudgetData}>Try again</button>
+        </div> : !budgetReady ? <p className="surface-card p-5 text-sm text-muted-foreground">Loading budget records...</p> : <div>
+          {assessmentCharges.some(charge => viewType === 'yearly'
+            ? charge.incurredDate.startsWith(selectedYear + '-')
+            : charge.incurredDate.slice(0, 7) === getMonthKeyFromParts(selectedMonthYear, selectedMonth)) &&
+            <p className="text-xs text-muted-foreground mb-4">Assessment actuals include posted charges, not settlement payments. Unbudgeted assessments have a zero projection.</p>}
           <div className="budget-stat-grid budget-keep grid grid-cols-1 sm:grid-cols-3 gap-4">
             {statCards.map(
               ({
@@ -2167,7 +2191,7 @@ const BudgetManagementTab = () => {
               </>
             )}
           </div>
-        </div>
+        </div>}
       </div>
 
       <DeleteConfirmModal
