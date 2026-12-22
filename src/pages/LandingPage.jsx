@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import embleLogo from "../assets/emble-logo.png";
 import "./landing.css";
 import { ArrowRight, BookOpen, CalendarCheck, ChevronDown, ChevronLeft, Church, ClipboardList, Download, FilePen, FileText, LogOut, BarChart3, Moon, PiggyBank, Plus, Settings, Sun, TrendingUp, Users, Wallet } from "lucide-react";
 
@@ -341,7 +340,7 @@ export default function LandingPage() {
       <header className="el-header">
         <div className="el-header-inner">
           <Link to="/" aria-label="Emble home" className="el-logo">
-            <img src={embleLogo} alt="Emble" width={1041} height={458} />
+            <img src="/emble-logo.png" alt="Emble" width={1041} height={458} />
           </Link>
           <nav aria-label="Primary" className="el-nav">
             <Link to="/login" className="el-signin">Sign in</Link>
