@@ -37,137 +37,184 @@ function AttendanceSummary({ record }) {
   const breakdown = record.adultBreakdown;
   const additional = Array.isArray(record.additionalAttendance)
     ? record.additionalAttendance : [];
+  const validCount = value => Number.isSafeInteger(value) && value >= 0;
+  const adultTotal = record.numberAdults;
+  const children = record.numberChildren;
+  const total = record.totalAttendance;
+  const maleColor = "#246e78";
+  const femaleColor = "#8d6b9f";
+  const childrenColor = "#b58b40";
+  const unknownColor = "#969ca4";
   const adultGroups = breakdown ? [
-    ["Male adults", breakdown.male],
-    ["Female adults", breakdown.female],
-    // Avoid an unnecessary zero-only tile. Unknown and nonzero values
-    // remain visible, and an explicitly entered zero elsewhere is preserved.
-    ...(breakdown.unclassified !== 0 ? [["Sex not recorded", breakdown.unclassified]] : []),
+    { name: "Male adults", value: breakdown.male, color: maleColor },
+    { name: "Female adults", value: breakdown.female, color: femaleColor },
+    // Do not hide unknown counts or invent a zero for an older record.
+    ...(breakdown.unclassified !== 0 ? [{ name: "Sex not recorded (adults)", value: breakdown.unclassified, color: unknownColor }] : []),
   ] : [];
+
+  // Compare every percentage to the same saved attendance total. Subgroups
+  // replace the adult segment, not add to it. An incomplete or inconsistent
+  // snapshot still displays its recorded counts, but never an invented chart.
+  const totalsReconcile = [adultTotal, children, total].every(validCount) &&
+    adultTotal + children === total;
+  const adultsReconcile = adultGroups.length > 0 &&
+    adultGroups.every(group => validCount(group.value)) &&
+    adultGroups.reduce((sum, group) => sum + group.value, 0) === adultTotal;
+  const showComposition = totalsReconcile && total > 0 &&
+    (!breakdown || adultsReconcile);
+  const groups = [
+    ...(breakdown ? adultGroups : [{ name: "Adults", value: adultTotal, color: maleColor }]),
+    { name: "Children", value: children, color: childrenColor },
+  ];
+  const headcount = value => value == null || value === "" ? "—" : Number.isFinite(Number(value))
+    ? Number(value).toLocaleString("en-GH") : show(value);
+  // Additional fields are configured headcounts. They may overlap each other
+  // or the main groups. Only valid subsets get a share, and none change total.
+  const percent = value => totalsReconcile && total > 0 &&
+    validCount(value) && value <= total
+    ? (value / total * 100).toFixed(1) + "%" : null;
+  const countWithShare = (value, showShare = true, inlineLabel = false) => <dd className="attendance-count">
+    <span>{headcount(value)}</span>
+    {showShare && percent(value) !== null &&
+      <span className="attendance-share">{percent(value)}<span className={inlineLabel ? "attendance-share-label" : "sr-only"}> of total attendance</span></span>}
+  </dd>;
 
   return <section aria-labelledby="service-attendance-heading">
     <h3 id="service-attendance-heading" className="mb-4 text-sm font-semibold">Attendance breakdown</h3>
-    {/* Scoped CSS travels with the cloned report. Theme tokens follow the
-        active dashboard theme; fallbacks match the light PDF palette.
-        Grid dividers distinguish adjacent counts without adding separate
-        cards; row-start borders reset as configured fields wrap on mobile. */}
+    {/* These styles are scoped to the attendance section, and travel with
+        the report when its DOM is cloned into the PDF print window. */}
     <style>{`
       .attendance-panel {
         --ap-border: var(--border, #dce5e3);
         --ap-muted: var(--muted-foreground, #52615f);
-        --ap-divider: color-mix(in srgb, var(--ap-border) 82%, var(--ap-muted));
         --ap-text: var(--foreground, #263b3b);
-        --ap-tint: color-mix(in srgb, var(--secondary, #e3eeeb) 48%, var(--card, #fff));
+        --ap-card: var(--card, #fff);
+        --ap-tint: color-mix(in srgb, var(--secondary, #e3eeeb) 58%, var(--ap-card));
         --ap-accent: var(--primary, #17585b);
+        --ap-divider: color-mix(in srgb, var(--ap-border) 83%, var(--ap-muted));
         border: 1px solid var(--ap-border);
-        border-radius: 10px;
+        border-radius: 12px;
+        overflow: hidden;
         color: var(--ap-text);
       }
+      .attendance-panel * { box-sizing: border-box; }
       .attendance-panel dl { display: block; margin: 0; padding: 0; }
-      .attendance-panel dt { color: var(--ap-muted); font-size: 12px; font-weight: 400; line-height: 1.45; overflow-wrap: anywhere; }
-      .attendance-panel dd { margin: 5px 0 0; color: inherit; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+      .attendance-panel dt { color: var(--ap-muted); font-size: 13px; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
+      .attendance-panel dd { margin: 5px 0 0; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.2; overflow-wrap: anywhere; }
       .attendance-main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .attendance-main.has-breakdown { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); }
-      .attendance-main > div { min-width: 0; padding: 17px 20px; }
-      .attendance-main > div + div { border-left: 1px solid var(--ap-divider); }
-      .attendance-main > div > dl > dd { font-size: 25px; line-height: 1.25; letter-spacing: -.035em; }
-      .attendance-main .attendance-total { background: var(--ap-tint); border-radius: 0 9px 9px 0; }
+      .attendance-main > div { min-width: 0; padding: 17px 22px 20px; }
+      .attendance-main > div + div { border-left: 1px solid var(--ap-border); }
+      .attendance-main > div > dl > dd { font-size: 30px; letter-spacing: -.04em; }
+      .attendance-panel .attendance-count { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 12px; row-gap: 4px; }
+      .attendance-panel .attendance-share { font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--ap-muted); }
+      .attendance-panel .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+      .attendance-main .attendance-total { background: var(--ap-tint); }
+      .attendance-main .attendance-total dt { color: var(--ap-text); font-weight: 600; }
       .attendance-main .attendance-total dd { color: var(--ap-accent); }
-      .attendance-panel.has-extras .attendance-total { border-bottom-right-radius: 0; }
-      .attendance-panel .attendance-adult-groups {
-        display: grid; grid-template-columns: repeat(var(--ap-adult-cols), minmax(0, 1fr));
-        gap: 0; margin-top: 13px; padding-top: 11px;
-        border-top: 1px solid var(--ap-border);
+      .attendance-panel .attendance-subsection { padding: 16px 22px 19px; border-top: 1px solid var(--ap-border); }
+      .attendance-panel .attendance-subtitle { margin: 0 0 10px; font-size: 13px; font-weight: 650; line-height: 1.45; }
+      .attendance-subtitle span { display: block; color: var(--ap-muted); font-size: 12px; font-weight: 400; margin-top: 2px; }
+      .attendance-composition { display: flex; width: 100%; height: 9px; overflow: hidden; border-radius: 999px; margin-bottom: 16px; background: var(--ap-tint); }
+      .attendance-composition span { flex-shrink: 0; }
+      .attendance-panel .attendance-groups {
+        display: grid; grid-template-columns: repeat(var(--ap-group-cols), minmax(0, 1fr));
+        gap: 0;
       }
-      .attendance-adult-groups > div { min-width: 0; padding-inline: 14px; }
-      .attendance-adult-groups > div:first-child { padding-left: 0; }
-      .attendance-adult-groups > div + div { border-left: 1px solid var(--ap-divider); }
-      .attendance-adult-groups > div:last-child { padding-right: 0; }
-      .attendance-adult-groups dd { font-size: 16px; line-height: 1.3; }
-      .attendance-panel .attendance-extras { border-top: 1px solid var(--ap-border); padding: 15px 20px 17px; }
-      .attendance-panel .attendance-extras-title { margin: 0 0 12px; font-size: 12px; font-weight: 600; }
-      .attendance-extras-title span { display: block; color: var(--ap-muted); font-size: 11px; font-weight: 400; margin-top: 2px; }
-      .attendance-panel .attendance-extra-grid { display: grid; grid-template-columns: repeat(var(--ap-extra-cols), minmax(0, 1fr)); gap: 0; }
+      .attendance-groups > div { min-width: 0; padding: 2px 18px; }
+      .attendance-groups > div:first-child { padding-left: 0; }
+      .attendance-groups > div + div { border-left: 1px solid var(--ap-divider); }
+      .attendance-groups dd { font-size: 23px; }
+      .attendance-group-label { display: flex; align-items: baseline; gap: 6px; }
+      .attendance-group-dot { display: inline-block; flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; }
+      .attendance-panel .attendance-extra-grid {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+        gap: 9px;
+      }
       .attendance-extra-grid > div {
-        min-width: 0; border-top: 1px solid var(--ap-divider);
-        padding: 10px 14px; border-left: 1px solid var(--ap-divider);
+        min-width: 0; padding: 12px 14px;
+        background: color-mix(in srgb, var(--ap-tint) 40%, var(--ap-card));
+        border: 1px solid var(--ap-border); border-radius: 8px;
       }
-      .attendance-extra-grid > div:nth-child(4n + 1) { border-left: 0; padding-left: 0; }
-      .attendance-extra-grid dd { font-size: 18px; line-height: 1.3; }
+      .attendance-extra-grid dd { font-size: 23px; letter-spacing: -.025em; }
+      .attendance-panel .attendance-share-label { font-weight: 400; font-size: 11px; }
+      .attendance-extra-grid .attendance-share { overflow-wrap: anywhere; }
       @media screen {
         .attendance-panel { container-type: inline-size; }
-        @container (max-width: 560px) {
-          .attendance-main.has-breakdown { grid-template-columns: repeat(2,minmax(0,1fr)); }
-          .attendance-main.has-breakdown .attendance-adults { grid-column: 1 / -1; border-bottom: 1px solid var(--ap-border); }
-          .attendance-main.has-breakdown .attendance-children { border-left: 0; }
+        @container (max-width: 580px) {
           .attendance-main > div { padding: 14px 12px; }
-          .attendance-main .attendance-total { border-radius: 0 9px 0 0; }
-          .attendance-main.has-breakdown .attendance-total { border-radius: 0 0 9px 0; }
-          .attendance-panel.has-extras .attendance-main.has-breakdown .attendance-total { border-radius: 0; }
-          .attendance-main > div > dl > dd { font-size: 22px; }
-          .attendance-panel .attendance-extras { padding: 13px 12px; }
-          .attendance-panel .attendance-extra-grid { grid-template-columns: repeat(var(--ap-extra-cols-mobile), minmax(0, 1fr)); gap: 0; }
-          .attendance-extra-grid > div:nth-child(even) { border-left: 1px solid var(--ap-divider); padding-left: 12px; }
-          .attendance-extra-grid > div:nth-child(odd) { border-left: 0; padding-left: 0; }
-          .attendance-extra-grid > div:nth-child(odd):last-child { grid-column: 1 / -1; }
+          .attendance-main > div > dl > dd { font-size: 25px; }
+          .attendance-panel .attendance-subsection { padding: 14px 12px; }
+          .attendance-panel .attendance-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          .attendance-groups > div { padding: 10px 12px; }
+          .attendance-groups > div:nth-child(odd) { padding-left: 0; border-left: 0; }
+          .attendance-groups > div:nth-child(n+3) { border-top: 1px solid var(--ap-border); }
+          .attendance-groups > div:nth-child(even) { padding-right: 0; }
+          .attendance-groups dd, .attendance-extra-grid dd { font-size: 21px; }
+          .attendance-panel .attendance-extra-grid { grid-template-columns: repeat(var(--ap-extra-cols-mobile), minmax(0, 1fr)); }
         }
-        @container (max-width: 400px) {
-          .attendance-adult-groups.has-three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-          .attendance-adult-groups.has-three > div:last-child {
-            grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--ap-divider);
-            padding: 10px 0 0; margin-top: 10px;
-          }
-        }
-        @container (max-width: 360px) {
-          .attendance-main:not(.has-breakdown) { grid-template-columns: repeat(2,minmax(0,1fr)); }
-          .attendance-main:not(.has-breakdown) .attendance-total {
+        @container (max-width: 420px) {
+          .attendance-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          .attendance-main .attendance-total {
             grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--ap-border);
-            border-radius: 0 0 9px 9px;
           }
-          .attendance-panel.has-extras .attendance-main:not(.has-breakdown) .attendance-total { border-radius: 0; }
+        }
+        @container (max-width: 300px) {
+          .attendance-panel .attendance-extra-grid { grid-template-columns: minmax(0, 1fr); }
         }
       }
       @media print {
-        .attendance-panel { break-inside: auto; }
-        .attendance-main { break-inside: avoid; page-break-inside: avoid; }
+        .attendance-panel { overflow: visible; break-inside: auto; }
+        .attendance-main, .attendance-adults-breakdown { break-inside: avoid; page-break-inside: avoid; }
         .attendance-main > div { padding: 9px 12px; }
-        .attendance-main > div > dl > dd { font-size: 20px; }
-        .attendance-panel .attendance-adult-groups { margin-top: 8px; padding-top: 7px; }
-        .attendance-panel .attendance-extras { padding: 9px 12px; }
-        .attendance-panel .attendance-extras-title { margin-bottom: 7px; break-after: avoid; }
-        .attendance-panel .attendance-extra-grid { gap: 0; }
-        .attendance-extra-grid > div { padding-top: 5px; padding-bottom: 5px; break-inside: avoid; }
-        .attendance-extra-grid dd { font-size: 14px; }
-        .attendance-panel dt { font-size: 10px; }
+        .attendance-main > div > dl > dd { font-size: 23px; }
+        .attendance-panel .attendance-subsection { padding: 9px 12px; }
+        .attendance-panel .attendance-share { font-size: 10px; }
+        .attendance-panel .attendance-subtitle { margin-bottom: 7px; break-after: avoid; font-size: 11px; }
+        .attendance-subtitle span, .attendance-panel dt { font-size: 10px; }
+        .attendance-composition { height: 6px; margin-bottom: 9px; }
+        .attendance-panel .attendance-extra-grid { grid-template-columns: repeat(var(--ap-extra-cols-print), minmax(0, 1fr)); gap: 6px; }
+        .attendance-extra-grid > div { padding: 6px 8px; break-inside: avoid; }
+        .attendance-groups dd, .attendance-extra-grid dd { font-size: 17px; }
       }
     `}</style>
-    <div className={`attendance-panel${additional.length ? " has-extras" : ""}`}>
-      <div className={`attendance-main${adultGroups.length ? " has-breakdown" : ""}`}>
-        <div className="attendance-adults">
-          <dl><dt>Adults</dt><dd>{show(record.numberAdults)}</dd></dl>
-          {adultGroups.length > 0 && <dl
-            className={`attendance-adult-groups${adultGroups.length === 3 ? " has-three" : ""}`}
-            style={{ "--ap-adult-cols": adultGroups.length }}
-            aria-label="Included in adults"
-          >
-            {adultGroups.map(([name, value]) => <div key={name}>
-              <dt>{name}</dt><dd>{show(value)}</dd>
-            </div>)}
-          </dl>}
-        </div>
-        <div className="attendance-children"><dl><dt>Children</dt><dd>{show(record.numberChildren)}</dd></dl></div>
-        <div className="attendance-total"><dl><dt>Total attendance</dt><dd>{show(record.totalAttendance)}</dd></dl></div>
+    <div className="attendance-panel">
+      <div className="attendance-main">
+        <div className="attendance-adults"><dl><dt>Adults</dt>{countWithShare(adultTotal, true, true)}</dl></div>
+        <div className="attendance-children"><dl><dt>Children</dt>{countWithShare(children, true, true)}</dl></div>
+        <div className="attendance-total"><dl><dt>Total attendance</dt>{countWithShare(total, false)}</dl></div>
       </div>
-      {additional.length > 0 && <div className="attendance-extras">
-        <p className="attendance-extras-title">Additional counts<span>Not added to total attendance.</span></p>
-        {/* Read field names and values from the session snapshot so a parish
-            can add, rename or archive fields without changing older reports.
-            Unknown values remain dashes, and are never converted to zero. */}
+      {(showComposition || adultGroups.length > 0) && <div className="attendance-subsection attendance-adults-breakdown">
+        <p className="attendance-subtitle">Attendance composition<span>Share of total attendance{breakdown && !adultsReconcile ? " · Adult breakdown incomplete" : ""}.</span></p>
+        {showComposition && <div className="attendance-composition" aria-hidden="true">
+          {groups.map(group => <span key={group.name} style={{ width: `${group.value / total * 100}%`, backgroundColor: group.color }}/>)}
+        </div>}
+        <dl
+          className="attendance-groups"
+          style={{ "--ap-group-cols": groups.length }}
+          aria-label="Attendance composition"
+        >
+          {groups.map(group => <div key={group.name}>
+            <dt className="attendance-group-label">
+              <span className="attendance-group-dot" aria-hidden="true" style={{backgroundColor: group.color}}/>
+              <span>{group.name}</span>
+            </dt>
+            {countWithShare(group.value, !breakdown || adultsReconcile || group.name === "Children")}
+          </div>)}
+        </dl>
+      </div>}
+      {additional.length > 0 && <div className="attendance-subsection attendance-extras">
+        <p className="attendance-subtitle">Additional counts<span>Share of total attendance, where available. Not added to total attendance.</span></p>
+        {/* Read field names and values from the service snapshot. Renaming or
+            archiving a configuration field must not alter historical reports.
+            Show each count's share independently; categories may overlap. */}
         <dl className="attendance-extra-grid" style={{
-          "--ap-extra-cols": Math.min(4, additional.length),
+          "--ap-extra-cols-print": Math.min(4, additional.length),
           "--ap-extra-cols-mobile": Math.min(2, additional.length),
         }}>
-          {additional.map((row, i) => <div key={row.id ?? i}><dt>{show(row.name)}</dt><dd>{show(row.value)}</dd></div>)}
+          {additional.map((row, i) => <div key={row.id ?? i}>
+            <dt>{show(row.name)}</dt>
+            {countWithShare(row.value, true, true)}
+          </div>)}
         </dl>
       </div>}
     </div>
