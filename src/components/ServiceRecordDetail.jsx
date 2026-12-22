@@ -1,4 +1,3 @@
-import { AdultSexBreakdown } from "./AttendanceSexBreakdown";
 import { useRef } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { ArrowLeft, Download } from "lucide-react";
@@ -26,6 +25,129 @@ function collectionRows(record) {
 function recordedDate(value) {
   const date = value?.toDate ? value.toDate() : value ? new Date(value) : null;
   return date && !Number.isNaN(date.getTime()) ? date.toLocaleString("en-GB") : "—";
+}
+
+/**
+ * The attendance panel is a read-only summary of the service's saved counts.
+ * Adult subgroups belong to the adult figure; other configured counts (e.g.
+ * communion) are observations, not extra people. Keep the same markup and
+ * scoped styles in the PDF, which clones this report into a print window.
+ */
+function AttendanceSummary({ record }) {
+  const breakdown = record.adultBreakdown;
+  const additional = Array.isArray(record.additionalAttendance)
+    ? record.additionalAttendance : [];
+  const adultGroups = breakdown ? [
+    ["Male adults", breakdown.male],
+    ["Female adults", breakdown.female],
+    // Avoid an unnecessary zero-only tile. Unknown and nonzero values
+    // remain visible, and an explicitly entered zero elsewhere is preserved.
+    ...(breakdown.unclassified !== 0 ? [["Sex not recorded", breakdown.unclassified]] : []),
+  ] : [];
+
+  return <section aria-labelledby="service-attendance-heading">
+    <h3 id="service-attendance-heading" className="mb-4 text-sm font-semibold">Attendance breakdown</h3>
+    {/* Scoped CSS travels with the cloned report. Theme tokens follow the
+        active dashboard theme; fallbacks match the light PDF palette. */}
+    <style>{`
+      .attendance-panel {
+        --ap-border: var(--border, #dce5e3);
+        --ap-muted: var(--muted-foreground, #52615f);
+        --ap-text: var(--foreground, #263b3b);
+        --ap-tint: color-mix(in srgb, var(--secondary, #e3eeeb) 48%, var(--card, #fff));
+        --ap-accent: var(--primary, #17585b);
+        border: 1px solid var(--ap-border);
+        border-radius: 10px;
+        color: var(--ap-text);
+      }
+      .attendance-panel dl { display: block; margin: 0; padding: 0; }
+      .attendance-panel dt { color: var(--ap-muted); font-size: 12px; font-weight: 400; line-height: 1.45; overflow-wrap: anywhere; }
+      .attendance-panel dd { margin: 5px 0 0; color: inherit; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+      .attendance-main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .attendance-main.has-breakdown { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); }
+      .attendance-main > div { min-width: 0; padding: 17px 20px; }
+      .attendance-main > div + div { border-left: 1px solid var(--ap-border); }
+      .attendance-main > div > dl > dd { font-size: 25px; line-height: 1.25; letter-spacing: -.035em; }
+      .attendance-main .attendance-total { background: var(--ap-tint); border-radius: 0 9px 9px 0; }
+      .attendance-main .attendance-total dd { color: var(--ap-accent); }
+      .attendance-panel.has-extras .attendance-total { border-bottom-right-radius: 0; }
+      .attendance-panel .attendance-adult-groups {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 90px), 1fr));
+        gap: 10px 16px; margin-top: 13px; padding-top: 11px;
+        border-top: 1px solid var(--ap-border);
+      }
+      .attendance-adult-groups > div { min-width: 0; }
+      .attendance-adult-groups dd { font-size: 16px; line-height: 1.3; }
+      .attendance-panel .attendance-extras { border-top: 1px solid var(--ap-border); padding: 15px 20px 17px; }
+      .attendance-panel .attendance-extras-title { margin: 0 0 12px; font-size: 12px; font-weight: 600; }
+      .attendance-extras-title span { display: block; color: var(--ap-muted); font-size: 11px; font-weight: 400; margin-top: 2px; }
+      .attendance-panel .attendance-extra-grid { display: grid; grid-template-columns: repeat(var(--ap-extra-cols), minmax(0, 1fr)); gap: 12px 20px; }
+      .attendance-extra-grid > div { min-width: 0; border-top: 1px solid var(--ap-border); padding-top: 10px; }
+      .attendance-extra-grid dd { font-size: 18px; line-height: 1.3; }
+      @media screen {
+        .attendance-panel { container-type: inline-size; }
+        @container (max-width: 560px) {
+          .attendance-main.has-breakdown { grid-template-columns: repeat(2,minmax(0,1fr)); }
+          .attendance-main.has-breakdown .attendance-adults { grid-column: 1 / -1; border-bottom: 1px solid var(--ap-border); }
+          .attendance-main.has-breakdown .attendance-children { border-left: 0; }
+          .attendance-main > div { padding: 14px 12px; }
+          .attendance-main .attendance-total { border-radius: 0 9px 0 0; }
+          .attendance-main.has-breakdown .attendance-total { border-radius: 0 0 9px 0; }
+          .attendance-panel.has-extras .attendance-main.has-breakdown .attendance-total { border-radius: 0; }
+          .attendance-main > div > dl > dd { font-size: 22px; }
+          .attendance-panel .attendance-extras { padding: 13px 12px; }
+          .attendance-panel .attendance-extra-grid { grid-template-columns: repeat(var(--ap-extra-cols-mobile), minmax(0, 1fr)); gap: 10px 16px; }
+        }
+        @container (max-width: 360px) {
+          .attendance-main:not(.has-breakdown) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+          .attendance-main:not(.has-breakdown) .attendance-total {
+            grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--ap-border);
+            border-radius: 0 0 9px 9px;
+          }
+          .attendance-panel.has-extras .attendance-main:not(.has-breakdown) .attendance-total { border-radius: 0; }
+        }
+      }
+      @media print {
+        .attendance-panel { break-inside: auto; }
+        .attendance-main { break-inside: avoid; page-break-inside: avoid; }
+        .attendance-main > div { padding: 9px 12px; }
+        .attendance-main > div > dl > dd { font-size: 20px; }
+        .attendance-panel .attendance-adult-groups { margin-top: 8px; padding-top: 7px; }
+        .attendance-panel .attendance-extras { padding: 9px 12px; }
+        .attendance-panel .attendance-extras-title { margin-bottom: 7px; break-after: avoid; }
+        .attendance-panel .attendance-extra-grid { gap: 8px 12px; }
+        .attendance-extra-grid > div { padding-top: 5px; break-inside: avoid; }
+        .attendance-extra-grid dd { font-size: 14px; }
+        .attendance-panel dt { font-size: 10px; }
+      }
+    `}</style>
+    <div className={`attendance-panel${additional.length ? " has-extras" : ""}`}>
+      <div className={`attendance-main${adultGroups.length ? " has-breakdown" : ""}`}>
+        <div className="attendance-adults">
+          <dl><dt>Adults</dt><dd>{show(record.numberAdults)}</dd></dl>
+          {adultGroups.length > 0 && <dl className="attendance-adult-groups" aria-label="Included in adults">
+            {adultGroups.map(([name, value]) => <div key={name}>
+              <dt>{name}</dt><dd>{show(value)}</dd>
+            </div>)}
+          </dl>}
+        </div>
+        <div className="attendance-children"><dl><dt>Children</dt><dd>{show(record.numberChildren)}</dd></dl></div>
+        <div className="attendance-total"><dl><dt>Total attendance</dt><dd>{show(record.totalAttendance)}</dd></dl></div>
+      </div>
+      {additional.length > 0 && <div className="attendance-extras">
+        <p className="attendance-extras-title">Additional counts<span>Not added to total attendance.</span></p>
+        {/* Read field names and values from the session snapshot so a parish
+            can add, rename or archive fields without changing older reports.
+            Unknown values remain dashes, and are never converted to zero. */}
+        <dl className="attendance-extra-grid" style={{
+          "--ap-extra-cols": Math.min(4, additional.length),
+          "--ap-extra-cols-mobile": Math.min(2, additional.length),
+        }}>
+          {additional.map((row, i) => <div key={row.id ?? i}><dt>{show(row.name)}</dt><dd>{show(row.value)}</dd></div>)}
+        </dl>
+      </div>}
+    </div>
+  </section>;
 }
 
 export default function ServiceRecordDetail({ record, workspace, onBack, label }) {
@@ -95,9 +217,7 @@ export default function ServiceRecordDetail({ record, workspace, onBack, label }
         <div className="rounded-lg border border-border bg-secondary/50 p-5"><p className="text-sm text-muted-foreground">Total attendance</p><strong className="mt-1 block text-2xl font-semibold tracking-tight tabular-nums">{show(record.totalAttendance)}</strong></div>
       </div>
       <section><h3 className="mb-4 text-sm font-semibold">Service information</h3><dl className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2">{info.map(([name,value]) => <div key={name} className="border-b border-border/60 pb-3"><dt className="text-xs font-medium text-muted-foreground">{name}</dt><dd className="mt-1 text-sm font-medium">{show(value)}</dd></div>)}</dl></section>
-      <section><h3 className="mb-4 text-sm font-semibold">Attendance breakdown</h3><dl className="grid grid-cols-3 gap-2 sm:gap-4">{[["Adults",record.numberAdults],["Children",record.numberChildren],["Total",record.totalAttendance]].map(([name,value]) => <div key={name} className="rounded-lg border border-border p-3 sm:p-4"><dt className="text-xs font-medium text-muted-foreground">{name}</dt><dd className="mt-1 text-xl font-semibold tracking-tight tabular-nums">{show(value)}</dd></div>)}</dl></section>
-      {!!record.adultBreakdown && <section><AdultSexBreakdown breakdown={record.adultBreakdown} /></section>}
-      {!!record.additionalAttendance?.length && <section><h3 className="mb-4 text-sm font-semibold">Additional attendance counts</h3><dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-4">{record.additionalAttendance.map(row => <div key={row.id} className="rounded-lg border border-border p-3 sm:p-4"><dt className="text-xs font-medium text-muted-foreground">{row.name}</dt><dd className="mt-1 text-xl font-semibold tabular-nums">{show(row.value)}</dd></div>)}</dl><p className="mt-2 text-xs text-muted-foreground">These counts are not added to total attendance.</p></section>}
+      <AttendanceSummary record={record}/>
       <section>
         <h3 className="mb-4 text-sm font-semibold">Financial collections</h3>
         {total > 0 && rows.some(row => Number(row.amount) > 0) && <div className="mb-4 space-y-2">
