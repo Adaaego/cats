@@ -78,9 +78,14 @@ function configurationInput(data) {
 }
 
 /**
- * Match the existing operational authorization contract. Server privileges
- * bypass Firestore rules, so verify every membership and organization pointer
- * in the same transaction that writes the immutable revision.
+ * Validates parish membership and administrator permissions before
+ * allowing assessment configurations to be saved.
+ *
+ * @param {Object} tx Firestore transaction.
+ * @param {Object} db Firestore database instance.
+ * @param {Object} request Authenticated callable request.
+ * @param {string} organizationId Parish organization ID.
+ * @return {Promise<Object>} Authorized parish and recorder details.
  */
 async function authorize(tx, db, request, organizationId) {
   if (!request.auth || request.auth.token.email_verified !== true) deny();
