@@ -38,3 +38,13 @@ export async function loadAssessmentHistory(workspace, assessmentId) {
   const snapshot = await getDocsFromServer(collection(scope.doc("assessment_configurations", assessmentId), "revisions"));
   return snapshot.docs.map(doc => doc.data()).sort((a,b) => b.revision - a.revision);
 }
+
+// A manual refresh uses the same server-side period calculation as the
+// nightly scheduled job. Only the parish reference is sent by the browser.
+export async function synchronizeAssessments(workspace) {
+  if (!workspace.can("accounts.manage")) throw new Error("Assessment management permission is required.");
+  const scope = createWorkspaceScope(workspace);
+  const callable = httpsCallable(functions, "synchronizeAssessments", {timeout: 120000});
+  const result = await callable({organizationId: scope.organizationId});
+  return result.data;
+}

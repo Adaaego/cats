@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useRef, useState} from "react";
-import {Plus, Pencil, Search, History, ChevronDown, Calculator, CheckCircle2} from "lucide-react";
+import {Plus, Pencil, Search, History, ChevronDown, Calculator, CheckCircle2, RefreshCw} from "lucide-react";
 import {useOrganization} from "../firebase/organizationContext";
 import {
   ASSESSMENT_BASES, ASSESSMENT_FREQUENCIES, assessmentAccountOptions,
@@ -9,7 +9,7 @@ import {
 } from "../Lib/assessmentConfiguration";
 import {
   subscribeToAssessments, createAssessmentId, saveAssessmentConfiguration,
-  loadAssessmentHistory,
+  loadAssessmentHistory, synchronizeAssessments,
 } from "../Lib/assessmentService";
 
 const field = "w-full min-h-11 px-3 py-2 rounded-xl border border-border bg-card text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60";
@@ -218,11 +218,17 @@ export default function AssessmentConfigurationTab({accounts, accountsLoading, a
   const [retry,setRetry] = useState(0);
   const [draft,setDraft] = useState(null);
   const [notice,setNotice] = useState("");
+  const [syncBusy,setSyncBusy] = useState(false);
+  const [syncError,setSyncError] = useState("");
+  const [syncResult,setSyncResult] = useState(null);
+  const syncIdentity = useRef(0);
   const options = useMemo(() => assessmentAccountOptions(accounts || {}),[accounts]);
   const canEdit = workspace.can("accounts.manage") && !loading && !cache && !error && !accountsLoading && !accountsError;
   useEffect(() => {
     // Never continue showing another parish's configuration during a switch.
+    syncIdentity.current++;
     setRecords([]);setDraft(null);setLoading(true);setCache(true);setError("");setNotice("");
+    setSyncResult(null);setSyncError("");setSyncBusy(false);
     if (!workspace.authorized) return;
     let alive = true;
     const onError = err => {if (alive) {setError(errorText(err));setLoading(false);}};
@@ -238,18 +244,45 @@ export default function AssessmentConfigurationTab({accounts, accountsLoading, a
   },[workspace.organizationId,workspace.authorized,retry]);
 
   const openEditor = record => {setNotice("");setDraft(createDraft(workspace,record));};
+  async function refreshAssessments() {
+    if (!canEdit || syncBusy || draft) return;
+    const identity = ++syncIdentity.current;
+    setSyncBusy(true);setSyncError("");setSyncResult(null);
+    try {
+      const result = await synchronizeAssessments(workspace);
+      if (identity === syncIdentity.current) setSyncResult(result);
+    } catch (err) {
+      if (identity === syncIdentity.current) setSyncError(errorText(err));
+    } finally {
+      if (identity === syncIdentity.current) setSyncBusy(false);
+    }
+  }
   return <section className="space-y-4">
     <div className="flex flex-wrap justify-between items-center gap-3">
       <div><h2 className="section-heading">Assessments</h2><p className="page-description mt-1">Configure the share of parish income payable to another authority.</p></div>
-      {workspace.can("accounts.manage") && <button className={primary} type="button" disabled={!canEdit || !!draft} onClick={() => openEditor(null)}><Plus size={16}/> Add assessment</button>}
+      {workspace.can("accounts.manage") && <div className="flex flex-wrap gap-2">
+        <button className={secondary} type="button" disabled={!canEdit || !!draft || syncBusy || !records.length} onClick={refreshAssessments}><RefreshCw size={15} className={syncBusy ? "animate-spin motion-reduce:animate-none" : ""}/> {syncBusy ? "Calculating…" : "Refresh assessments"}</button>
+        <button className={primary} type="button" disabled={!canEdit || !!draft || syncBusy} onClick={() => openEditor(null)}><Plus size={16}/> Add assessment</button>
+      </div>}
     </div>
-    <p className="text-sm text-muted-foreground rounded-xl border border-border bg-card px-4 py-3">Configuration only. Automatic charges and obligations will be enabled in the next batch.</p>
+    <p className="text-sm text-muted-foreground rounded-xl border border-border bg-card px-4 py-3">Completed assessment periods generate obligations automatically each night. Refresh after correcting income or to see the current period estimate.</p>
+    {syncError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{syncError}</p>}
+    {syncResult && <section className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-4">
+      <div role="status" className="flex flex-wrap items-start gap-2">
+        <CheckCircle2 className="text-primary mt-0.5 shrink-0" size={18}/>
+        <div><h3 className="font-semibold">Assessment refresh complete</h3><p className="text-sm text-muted-foreground">{syncResult.created} generated · {syncResult.revised} revised. No wallet balances changed.</p>
+          {syncResult.remainingChanges > 0 && <p className="text-sm text-warning mt-1">{syncResult.remainingChanges} changes remaining. Refresh again to finish.</p>}</div>
+      </div>
+      {!!syncResult.preview?.length && <div className="space-y-2"><h4 className="text-sm font-semibold">Current period estimates</h4><p className="text-xs text-muted-foreground">Not yet owed. Amounts become obligations when the period ends.</p>
+        <div className="overflow-x-auto rounded-xl border border-border"><table className="w-full text-sm"><thead className="bg-secondary text-muted-foreground"><tr><th className="text-left p-3 font-medium">Assessment / period</th><th className="text-right p-3 font-medium whitespace-nowrap">Eligible income</th><th className="text-right p-3 font-medium whitespace-nowrap">Estimated charge</th></tr></thead><tbody className="divide-y divide-border">{syncResult.preview.map(row => <tr key={row.id}><td className="p-3"><p className="font-medium">{row.label}</p><p className="text-xs text-muted-foreground">{assessmentDateLabel(row.periodStart)} – {assessmentDateLabel(row.periodEnd)}</p></td><td className="p-3 text-right tabular-nums whitespace-nowrap">{money(row.basisAmount)}</td><td className="p-3 text-right tabular-nums font-semibold text-primary whitespace-nowrap">{money(row.amount)}</td></tr>)}</tbody></table></div>
+      </div>}
+    </section>}
     {notice && <p role="status" className="flex items-center gap-2 text-sm text-primary"><CheckCircle2 size={16}/>{notice}</p>}
     {loading ? <p className="text-sm text-muted-foreground">Loading assessments…</p> : error ? <div role="alert" className="rounded-xl border border-border bg-card p-4 text-sm"><p>{error}</p><button className={secondary+" mt-3"} onClick={() => setRetry(n=>n+1)}>Retry</button></div> : <>
       {cache && <p className="text-sm text-muted-foreground">Waiting for the server to confirm settings. Editing is unavailable offline.</p>}
       {accountsError && <p role="alert" className="text-sm text-red-700">Account options could not be loaded. {accountsError}</p>}
-      {draft && canEdit && <AssessmentEditor key={draft.id} workspace={workspace} draft={draft} setDraft={setDraft} options={options} onClose={()=>setDraft(null)} onSaved={message=>{setDraft(null);setNotice(message);}}/>}
-      {records.length ? <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">{records.map(record => <AssessmentCard key={record.id+"-"+record.revision} record={record} workspace={workspace} canEdit={canEdit && !draft} onEdit={openEditor}/>)}</div> : !draft && <div className="rounded-2xl border border-border bg-card p-8 text-center"><Calculator size={24} className="mx-auto text-primary mb-3"/><h3 className="font-semibold">No assessments configured</h3><p className="text-sm text-muted-foreground mt-1">Add an assessment to define its rate, income basis and payment obligation schedule.</p></div>}
+      {draft && canEdit && <AssessmentEditor key={draft.id} workspace={workspace} draft={draft} setDraft={setDraft} options={options} onClose={()=>setDraft(null)} onSaved={message=>{setDraft(null);setNotice(message);setSyncResult(null);}}/>}
+      {records.length ? <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">{records.map(record => <AssessmentCard key={record.id+"-"+record.revision} record={record} workspace={workspace} canEdit={canEdit && !draft && !syncBusy} onEdit={openEditor}/>)}</div> : !draft && <div className="rounded-2xl border border-border bg-card p-8 text-center"><Calculator size={24} className="mx-auto text-primary mb-3"/><h3 className="font-semibold">No assessments configured</h3><p className="text-sm text-muted-foreground mt-1">Add an assessment to define its rate, income basis and payment obligation schedule.</p></div>}
     </>}
   </section>;
 }
