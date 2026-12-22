@@ -218,6 +218,20 @@ service cloud.firestore {
           && (values.size() < 10 || additionalCount(values[9]));
       }
 
+      // Assessment settings affect future financial liabilities. Only the
+      // server callable can create a revision or update the configuration.
+      match /assessment_configurations/{assessmentId} {
+        allow read: if canReadWorkspace(organizationId)
+          && userProfile().role == 'admin';
+        allow write: if false;
+
+        match /revisions/{revisionId} {
+          allow read: if canReadWorkspace(organizationId)
+            && userProfile().role == 'admin';
+          allow write: if false;
+        }
+      }
+
       // Form settings are separate from operational records. Officers cannot
       // modify them; only explicitly supported settings documents are accepted.
       match /configurations/{configId} {
