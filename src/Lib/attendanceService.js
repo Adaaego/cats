@@ -142,9 +142,10 @@ export function watchSessions(workspace, callback, onError) {
 /**
  * Apply a single attendance action to the selected date/type/service number.
  * Only the session itself participates in the client transaction. Reference
- * documents are read from the server and validated by Firestore at commit.
- * If a reference changes before the save, retry the action; never relax its
- * permission or classification checks to force the write through.
+ * documents are read from the server; configuration is snapshotted once
+ * and classification is captured when each member is marked. Firestore
+ * enforces parish permissions, immutable session identity, and count
+ * consistency independently of these read-only reference documents.
  */
 export async function changeSession(workspace, selection, action, value, uid) {
   const ref = createWorkspaceScope(workspace).doc(ATTENDANCE_COLLECTION, sessionKey(selection.date, selection.type, selection.number));
@@ -158,9 +159,9 @@ export async function changeSession(workspace, selection, action, value, uid) {
       // Freeze the latest parish settings when this session is created.
       // A transaction read of a reference document adds a verify operation
       // to the commit. Officers have read-only access to configuration, so
-      // read it separately from the server instead. configuredAttendance()
-      // in firestore.rules still checks the exact revision, fields and split
-      // setting at commit, preventing stale or fabricated snapshots.
+      // read it separately from the server instead. The session carries the
+      // revision and labels used that day. The rules keep those fields fixed
+      // after creation and validate additional count values independently.
       const configRef = createWorkspaceScope(workspace).doc(
         "configurations", attendanceFormId(selection.type)
       );
@@ -185,8 +186,9 @@ export async function changeSession(workspace, selection, action, value, uid) {
         let sex;
         if (value.present) {
           // Member profiles are reference data, not attendance writes.
-          // validAddedSexMark() checks the current profile in the rules when
-          // the mark is committed, including legacy members without sex.
+          // Read the current profile only when adding a mark. Unmarking
+          // does not depend on the profile still existing. The session rules
+          // validate that the classified IDs belong to marked attendees.
           const member = await getDocFromServer(
             createWorkspaceScope(workspace).doc("members", value.id)
           );
