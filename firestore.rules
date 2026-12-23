@@ -239,6 +239,27 @@ service cloud.firestore {
         }
       }
 
+      // Reporting preferences are independent of assessment schedules.
+      match /configurations/reportingPeriods {
+        function validCalendar() {
+          let d = request.resource.data;
+          return d.keys().hasAll(['schemaVersion', 'revision',
+              'weekStartsOn', 'monthStartsOn', 'updatedAt'])
+            && d.keys().hasOnly(['schemaVersion', 'revision',
+              'weekStartsOn', 'monthStartsOn', 'updatedAt'])
+            && d.schemaVersion == 1 && d.revision is int && d.revision > 0
+            && d.weekStartsOn is int && d.weekStartsOn >= 0
+            && d.weekStartsOn <= 6
+            && d.monthStartsOn is int && d.monthStartsOn >= 1
+            && d.monthStartsOn <= 28 && d.updatedAt == request.time;
+        }
+        allow get: if canReadWorkspace(organizationId);
+        allow create: if canContribute(organizationId) && validCalendar()
+          && request.resource.data.revision == 1;
+        allow update: if canContribute(organizationId) && validCalendar()
+          && request.resource.data.revision == resource.data.revision + 1;
+      }
+
       // Form settings are separate from operational records. Officers cannot
       // modify them; only explicitly supported settings documents are accepted.
       match /configurations/{configId} {
