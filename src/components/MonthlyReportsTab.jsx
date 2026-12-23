@@ -1,3 +1,5 @@
+import ReportingPeriodsGate from "./ReportingPeriodsGate";
+import { dateKey, todayDate, localDate, addDays, reportingWeek, reportingMonth, reportingMonths, reportingMonthForDate, throughToday, splitReportingWeeks, formatReportingRange } from "../Lib/reportingPeriods";
 import { assessmentAccounting, assessmentLabel, assessmentPeriodSummary, isAssessmentSettlement, cashBridge } from "../Lib/assessmentReporting";
 import { transferMovement } from "../Lib/walletTransfers";
 import { receivablesAtDate, obligationsAtDate } from "../Lib/outstandingFundsService";
@@ -16,44 +18,30 @@ const YEARS = Array.from({ length: 41 }, (_, i) => 2000 + i);
 const money = (n) => Number(n === 0 ? 0 : n).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const dateLabel = (d) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const clean = (v) => typeof v === "string" && !["", "undefined", "null"].includes(v.trim().toLowerCase()) ? v.trim() : "";
-const parseDate = (v) => {
-  if (!v) return null;
-  if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
-    const [y,m,d] = v.split("-").map(Number);
-    const date = new Date(y,m-1,d);
-    return date.getFullYear() === y && date.getMonth() === m-1 && date.getDate() === d ? date : null;
-  }
-  const d = typeof v.toDate === "function" ? v.toDate() : new Date(v);
-  return Number.isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const parseDate = value => {
+  const key = dateKey(value);
+  return key ? localDate(key) : null;
 };
 const total = (rows, type) => rows.filter(r => r.type === type).reduce((sum,r) => sum + Math.round(r.amount*100),0)/100;
 const net = (rows) => total(rows,"income") - total(rows,"expense");
 const inRange = (rows,start,end) => rows.filter(r => r.date >= start && r.date <= end);
-// Sunday–Saturday weeks, clipped to the selected calendar month.
-const getWeeks = (year, month) => {
-  const end = new Date(year,month+1,0).getDate();
-  const weeks = [];
-  for (let day=1; day<=end;) {
-    const start = new Date(year,month,day);
-    const last = Math.min(end,day+6-start.getDay());
-    weeks.push({start,end:new Date(year,month,last)});
-    day=last+1;
-  }
-  return weeks;
-};
-const MonthlyReportsTab = () => {
+const MonthlyReportsTab = ({ reportingPeriods }) => {
   // The dashboard remounts when the authenticated workspace changes.
   const workspace = useOrganization();
   const scope = createWorkspaceScope(workspace);
   const now = new Date();
+  const today = todayDate(now);
+  const currentMonth = reportingMonthForDate(today, reportingPeriods);
+  const [weekDate,setWeekDate] = useState(today);
   const [reportView,setReportView] = useState("detailed");
   const [periodType,setPeriodType] = useState("monthly");
+  const weekly = periodType === "weekly";
   const annual = periodType === "annual";
   const quarterly = periodType === "quarterly";
-  const [selectedQuarter,setSelectedQuarter] = useState(Math.floor(now.getMonth()/3));
+  const [selectedQuarter,setSelectedQuarter] = useState(Math.floor(currentMonth.monthIndex/3));
   const parishName = workspace.organization?.name || "Parish";
-  const [selectedMonth,setSelectedMonth] = useState(now.getMonth());
-  const [selectedYear,setSelectedYear] = useState(now.getFullYear());
+  const [selectedMonth,setSelectedMonth] = useState(currentMonth.monthIndex);
+  const [selectedYear,setSelectedYear] = useState(currentMonth.year);
   const [serviceRecords,setServiceRecords] = useState([]);
   const [incomes,setIncomes] = useState([]);
   const [expenses,setExpenses] = useState([]);
@@ -167,16 +155,24 @@ const MonthlyReportsTab = () => {
   },[serviceRecords,incomes,expenses,assessmentState]);
   const startMonth = annual ? 0 : quarterly ? selectedQuarter * 3 : selectedMonth;
   const monthCount = annual ? 12 : quarterly ? 3 : 1;
-  const start = new Date(selectedYear,startMonth,1);
-  const periodEnd = new Date(selectedYear,startMonth+monthCount,0);
-  const end = new Date(Math.min(periodEnd.getTime(), parseDate(now).getTime()));
-  const previousStart = new Date(selectedYear,startMonth-monthCount,1);
-  const previousEnd = new Date(selectedYear,startMonth,0);
+  const fullRange = weekly ? reportingWeek(weekDate,reportingPeriods)
+    : reportingMonths(selectedYear,startMonth,monthCount,reportingPeriods);
+  const range = throughToday(fullRange,today);
+  const start = localDate(range.start), end = localDate(range.end);
+  const previousFull = weekly ? reportingWeek(addDays(fullRange.start,-7),reportingPeriods)
+    : reportingMonths(selectedYear,startMonth-monthCount,monthCount,reportingPeriods);
+  // Preserve the existing previous-month/quarter/year comparison. For a
+  // week in progress, compare the same elapsed weekdays as the collections report.
+  const elapsed = Math.round((end - start)/86400000);
+  const previousRange = weekly && range.end < fullRange.end && elapsed >= 0 ?
+    {start:previousFull.start,end:[addDays(previousFull.start,elapsed),previousFull.end].sort()[0]} : previousFull;
+  const previousStart = localDate(previousRange.start), previousEnd = localDate(previousRange.end);
+  const reportYear = weekly ? reportingMonthForDate(range.end,reportingPeriods).year : selectedYear;
+  const yearStart = reportingMonths(reportYear,0,12,reportingPeriods).start;
   const current = inRange(rows,start,end);
   const previous = inRange(rows,previousStart,previousEnd);
-  const ytd = inRange(rows,new Date(selectedYear,0,1),end);
-  const dateKey = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
-  const assessmentTotals = assessmentState?.data
+  const ytd = inRange(rows,localDate(yearStart),end);
+  const assessmentTotals = assessmentState?.data && start <= end
     ? assessmentPeriodSummary(assessmentState.data,dateKey(start),dateKey(end))
     : {rows:[],charged:0,paid:0,outstanding:0,overpaid:0};
   const income = total(current,"income");
@@ -222,12 +218,16 @@ const MonthlyReportsTab = () => {
   const receivables = receivablesReady && start <= end ? receivablesAtDate(positionData.outstanding_receivables, positionData.receivable_receipts, cutoff) : null;
   const expected = receivables === null ? null : receivables.reduce((sum,row)=>sum+row.balance,0);
   const showMoney = v => v===null ? "Unavailable" : money(v);
-  // Quarter and year reports group actual posted rows by calendar month.
-  // A weekly charge crossing a month boundary belongs to its closing month.
-  const weeks = annual || quarterly ? MONTHS.slice(startMonth,startMonth+monthCount).map((label,i)=>({label,start:new Date(selectedYear,startMonth+i,1),end:new Date(selectedYear,startMonth+i+1,0)})) : getWeeks(selectedYear,selectedMonth);
-  const period = annual ? String(selectedYear) : quarterly ? `Q${selectedQuarter+1} ${selectedYear}` : `${MONTHS[selectedMonth]} ${selectedYear}`;
-  const previousPeriod = annual ? String(selectedYear-1) : quarterly ? `Q${Math.floor(previousStart.getMonth()/3)+1} ${previousStart.getFullYear()}` : `${MONTHS[previousStart.getMonth()]} ${previousStart.getFullYear()}`;
-  const periodName = annual ? "Annual" : quarterly ? "Quarterly" : "Monthly";
+  // Quarter and annual reports aggregate the configured reporting months.
+  // Assessment charges still belong to their original incurred dates.
+  const weeks = (annual || quarterly ?
+    MONTHS.slice(startMonth,startMonth+monthCount).map((label,i)=>({
+      label, ...throughToday(reportingMonth(selectedYear,startMonth+i,reportingPeriods),today)
+    })).filter(part=>part.start<=part.end)
+    : splitReportingWeeks(range,reportingPeriods)).map(part=>({...part,start:localDate(part.start),end:localDate(part.end)}));
+  const period = formatReportingRange(range);
+  const previousPeriod = formatReportingRange(previousRange);
+  const periodName = weekly ? "Weekly" : annual ? "Annual" : quarterly ? "Quarterly" : "Monthly";
   const titles = {detailed:`Detailed ${periodName} Accounts`, comparative:`${periodName} Comparative Summary`, closing:"Closing Accounts"};
   const comparative = (type) => {
     const names = [...new Set([...previous,...ytd].filter(r=>r.type===type).map(r=>r.item))].sort((a,b)=>a.localeCompare(b));
@@ -274,15 +274,17 @@ const MonthlyReportsTab = () => {
         .accounts-print h3 { break-after:avoid; }
       }
     `}</style>
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow text-primary mb-2">Parish finances</p><h2 className="page-heading">Financial Reports</h2><p className="page-description mt-2">Prepare monthly, quarterly or annual accounts and comparative statements.</p></div><button type="button" disabled={invalidCount>0 || !positionReady || !receivablesReady || start>end} onClick={handlePrint} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"><Printer size={16}/>Print report</button></div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow text-primary mb-2">Parish finances</p><h2 className="page-heading">Financial Reports</h2><p className="page-description mt-2">Prepare weekly, monthly, quarterly or annual accounts and comparative statements.</p></div><button type="button" disabled={invalidCount>0 || !positionReady || !receivablesReady || start>end} onClick={handlePrint} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"><Printer size={16}/>Print report</button></div>
     <p className="text-xs text-muted-foreground print:hidden">In the print dialog, turn off headers and footers if your browser displays the page URL.</p>
     <div className="surface-card p-4 flex flex-wrap gap-4 items-end">
       <label className="flex flex-col gap-1 text-sm font-medium">Report<select aria-label="Report" className="rounded-lg border border-input bg-card p-2" value={reportView} onChange={e=>setReportView(e.target.value)}>{Object.entries(titles).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
-      <label className="flex flex-col gap-1 text-sm font-medium">Period<select aria-label="Period" className="rounded-lg border border-input bg-card p-2" value={periodType} onChange={e=>setPeriodType(e.target.value)}><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="annual">Full year</option></select></label>
-      {!annual && !quarterly && <label className="flex flex-col gap-1 text-sm font-medium">Month<select aria-label="Month" className="rounded-lg border border-input bg-card p-2" value={selectedMonth} onChange={e=>setSelectedMonth(Number(e.target.value))}>{MONTHS.map((m,i)=><option key={m} value={i}>{m}</option>)}</select></label>}
+      <label className="flex flex-col gap-1 text-sm font-medium">Period<select aria-label="Period" className="rounded-lg border border-input bg-card p-2" value={periodType} onChange={e=>setPeriodType(e.target.value)}><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="annual">Full year</option></select></label>
+      {!weekly && !annual && !quarterly && <label className="flex flex-col gap-1 text-sm font-medium">Month<select aria-label="Month" className="rounded-lg border border-input bg-card p-2" value={selectedMonth} onChange={e=>setSelectedMonth(Number(e.target.value))}>{MONTHS.map((m,i)=><option key={m} value={i}>{m}</option>)}</select></label>}
       {quarterly && <label className="flex flex-col gap-1 text-sm font-medium">Quarter<select aria-label="Quarter" className="rounded-lg border border-input bg-card p-2" value={selectedQuarter} onChange={e=>setSelectedQuarter(Number(e.target.value))}>{["Q1 (Jan–Mar)","Q2 (Apr–Jun)","Q3 (Jul–Sep)","Q4 (Oct–Dec)"].map((q,i)=><option key={q} value={i}>{q}</option>)}</select></label>}
-      <label className="flex flex-col gap-1 text-sm font-medium">Year<select aria-label="Year" className="rounded-lg border border-input bg-card p-2" value={selectedYear} onChange={e=>setSelectedYear(Number(e.target.value))}>{YEARS.map(y=><option key={y}>{y}</option>)}</select></label>
+      {weekly && <label className="flex flex-col gap-1 text-sm font-medium">Date in week<input type="date" aria-label="Date in week" value={weekDate} max={today} onChange={e=>{if(e.target.value)setWeekDate(e.target.value);}} className="rounded-lg border border-input bg-card p-2"/></label>}
+      {!weekly && <label className="flex flex-col gap-1 text-sm font-medium">Year<select aria-label="Year" className="rounded-lg border border-input bg-card p-2" value={selectedYear} onChange={e=>setSelectedYear(Number(e.target.value))}>{YEARS.map(y=><option key={y}>{y}</option>)}</select></label>}
     </div>
+    <p className="text-sm text-muted-foreground">Reporting period: {period}</p>
     {invalidCount>0 && <p role="alert" className="rounded-lg bg-warning-soft p-3 text-warning text-sm">{invalidCount} entries have invalid dates or amounts. Correct them before printing.</p>}
     {start > end ? <p className="surface-card p-5 text-sm text-muted-foreground">This reporting period has not started.</p> : <>
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{[["Total income",income,"text-success"],["Total expenditure",expense,"text-destructive"],[movement<0?"Deficit":"Surplus",movement,movement<0?"text-destructive":"text-primary"]].map(([label,value,tone])=><div key={label} className="surface-card p-4"><p className="text-sm text-muted-foreground">{label}</p><p className={`financial-value text-2xl mt-2 ${tone}`}>GH₵{money(value)}</p></div>)}</div>
@@ -320,7 +322,7 @@ const MonthlyReportsTab = () => {
           <p className="financial-value text-2xl">GH₵{money(Math.abs(movement))}</p>
         </div>
       </>}
-      {reportView==="comparative" && ["income","expense"].map(type=><section key={type} className="space-y-2"><h3 className="section-heading">{type==="income"?"Income":"Expenditure"}</h3><div className="overflow-x-auto"><table className={tableClass}><thead className="bg-secondary"><tr><th className={`${cell} text-left`}>Item</th>{[previousPeriod,period,...(annual ? [] : ["Year to date"])].map(h=><th key={h} className={numberCell}>{h}</th>)}</tr></thead><tbody>{comparative(type).map(r=><tr key={r.name}><td className={cell}>{r.name}</td>{r.values.map((v,i)=><td key={i} className={`${numberCell} ${type === "expense" ? "text-destructive" : "text-success"}`}>{money(v)}</td>)}</tr>)}<tr className="bg-secondary font-semibold"><td className={cell}>Total</td>{(annual ? [previous,current] : [previous,current,ytd]).map((g,i)=><td key={i} className={`${numberCell} ${type === "expense" ? "text-destructive" : "text-success"}`}>{money(total(g,type))}</td>)}</tr></tbody></table></div></section>)}
+      {reportView==="comparative" && ["income","expense"].map(type=><section key={type} className="space-y-2"><h3 className="section-heading">{type==="income"?"Income":"Expenditure"}</h3><div className="overflow-x-auto"><table className={tableClass}><thead className="bg-secondary"><tr><th className={`${cell} text-left`}>Item</th>{[previousPeriod,period,...(annual ? [] : [`Year to date · ${formatReportingRange({start:yearStart,end:range.end})}`])].map(h=><th key={h} className={`${cell} text-right`}>{h}</th>)}</tr></thead><tbody>{comparative(type).map(r=><tr key={r.name}><td className={cell}>{r.name}</td>{r.values.map((v,i)=><td key={i} className={`${numberCell} ${type === "expense" ? "text-destructive" : "text-success"}`}>{money(v)}</td>)}</tr>)}<tr className="bg-secondary font-semibold"><td className={cell}>Total</td>{(annual ? [previous,current] : [previous,current,ytd]).map((g,i)=><td key={i} className={`${numberCell} ${type === "expense" ? "text-destructive" : "text-success"}`}>{money(total(g,type))}</td>)}</tr></tbody></table></div></section>)}
       {hasAssessmentActivity && <section className="space-y-3">
         <h3 className="section-heading">Assessments</h3>
         <div className="overflow-x-auto"><table className={tableClass}>
@@ -389,4 +391,6 @@ function WeekRows({ week, i, group, cell, numberCell }) {
     </tr>
   </>;
 }
-export default MonthlyReportsTab;
+export default function FinancialReports() {
+  return <ReportingPeriodsGate>{reportingPeriods => <MonthlyReportsTab reportingPeriods={reportingPeriods}/>}</ReportingPeriodsGate>;
+}
