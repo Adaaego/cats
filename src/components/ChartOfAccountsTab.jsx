@@ -1,3 +1,4 @@
+import ReportingPeriodsTab from "./ReportingPeriodsTab";
 import AttendanceConfigurationTab from "./AttendanceConfigurationTab";
 import AssessmentConfigurationTab from "./AssessmentConfigurationTab";
 import { motion, useReducedMotion } from "motion/react";
@@ -117,11 +118,12 @@ export default function ChartOfAccountsTab() {
   return <div className="page-container animate-page-enter space-y-6">
     <div><p className="eyebrow text-primary mb-2">Parish settings</p><h1 className="page-heading">Configuration</h1><p className="page-description mt-2">Manage your parish's accounting structure and recording preferences.</p></div>
     <div className="flex gap-4 overflow-x-auto border-b border-border" role="tablist" aria-label="Configuration">
-      {[["accounts", "Chart of Accounts"], ["assessments", "Assessments"], ["collections", "Collection Forms"], ["history", "Service History"], ["attendance", "Attendance"]].map(([id, label]) => <button key={id} type="button" role="tab" id={`${id}-tab`} aria-selected={tab === id} aria-controls={`${id}-panel`} disabled={busy || !!editor || !!confirmation} onClick={() => setTab(id)} className={`shrink-0 border-b-2 px-2 py-3 text-sm font-semibold ${tab === id ? "border-primary text-primary" : "border-transparent text-muted-foreground"}`}>{label}</button>)}
+      {[["accounts", "Chart of Accounts"], ["assessments", "Assessments"], ["collections", "Collection Forms"], ["history", "Service History"], ["attendance", "Attendance"], ["reporting", "Reporting Periods"]].map(([id, label]) => <button key={id} type="button" role="tab" id={`${id}-tab`} aria-selected={tab === id} aria-controls={`${id}-panel`} disabled={busy || !!editor || !!confirmation} onClick={() => setTab(id)} className={`shrink-0 border-b-2 px-2 py-3 text-sm font-semibold ${tab === id ? "border-primary text-primary" : "border-transparent text-muted-foreground"}`}>{label}</button>)}
     </div>
     {tab === "assessments" && <motion.div {...panelAnimation} id="assessments-panel" role="tabpanel" aria-labelledby="assessments-tab"><AssessmentConfigurationTab accounts={accounts} accountsLoading={loading} accountsError={loadError}/></motion.div>}
     {tab === "collections" && <motion.div {...panelAnimation} id="collections-panel" role="tabpanel" aria-labelledby="collections-tab"><CollectionFormsTab accounts={accounts} accountsLoading={loading} accountsError={loadError}/></motion.div>}
     {tab === "attendance" && <motion.div {...panelAnimation} id="attendance-panel" role="tabpanel" aria-labelledby="attendance-tab"><AttendanceConfigurationTab/></motion.div>}
+    {tab === "reporting" && <motion.div {...panelAnimation} id="reporting-panel" role="tabpanel" aria-labelledby="reporting-tab"><ReportingPeriodsTab/></motion.div>}
     {tab === "history" && <motion.div {...panelAnimation} id="history-panel" role="tabpanel" aria-labelledby="history-tab"><ServiceHistoryTab/></motion.div>}
     <motion.div initial={false} animate={tab === "accounts" ? { opacity: 1, y: 0 } : { opacity: 0, y: reducedMotion ? 0 : 5 }} transition={panelAnimation.transition} hidden={tab !== "accounts"} id="accounts-panel" role="tabpanel" aria-labelledby="accounts-tab" className="space-y-6">
     <div className="flex flex-wrap items-center justify-between gap-4">
