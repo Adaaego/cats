@@ -1,3 +1,5 @@
+import ReportingPeriodsGate from "./ReportingPeriodsGate";
+import { dateKey, todayDate, reportingMonthForDate, reportingMonths, throughToday, containsDate, formatReportingRange } from "../Lib/reportingPeriods";
 import { budgetAssessmentInputs, applyAssessmentBudgetActuals } from "../Lib/assessmentReporting";
 import { exportTitle, printWithTitle } from "../Lib/exportNaming";
 import { createWorkspaceScope } from "../Lib/firestoreScope";
@@ -102,33 +104,14 @@ const getMonthKeyFromDate = (value) => {
   );
 };
 
-const getLedgerMonthKey = (record) =>
-  record.monthKey ||
-  record.month_key ||
-  getMonthKeyFromDate(record.date) ||
-  getMonthKeyFromDate(record.timestamp) ||
-  getMonthKeyFromDate(record.createdAt);
-
-const isLedgerInSelectedMonth = (
-  record,
-  monthIndex,
-  year
-) =>
-  getLedgerMonthKey(record) ===
-  getMonthKeyFromParts(year, monthIndex);
-
-const isLedgerInSelectedYear = (record, year) => {
-  const monthKey = getLedgerMonthKey(record);
-
-  if (monthKey) {
-    return String(monthKey).startsWith(`${year}-`);
-  }
-
-  const parsedDate = parseDateValue(record.date);
-
-  if (!parsedDate) return false;
-
-  return parsedDate.getFullYear() === Number(year);
+// Use the transaction date, not a stored calendar-month label. Legacy
+// month-only entries cannot reliably be allocated to custom reporting months.
+const ledgerInRange = (record, range, settings) => {
+  const key = dateKey(record.date);
+  if (key) return containsDate(range,key);
+  if (settings.monthStartsOn !== 1) return false;
+  const month = record.monthKey || dateKey(record.raw?.createdAt).slice(0,7);
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(month) && month >= range.start.slice(0,7) && month <= range.end.slice(0,7);
 };
 
 const toTitleCase = (value) =>
@@ -344,7 +327,6 @@ const normalizeLedgerEntry = (docSnap) => {
     date:
       raw.date ||
       raw.timestamp ||
-      raw.createdAt ||
       '',
 
     raw,
@@ -688,11 +670,13 @@ const EmptyTableRow = ({
   </tr>
 );
 
-const BudgetManagementTab = () => {
+const BudgetManagementTab = ({ reportingPeriods }) => {
   // The dashboard remounts when the authenticated workspace changes.
   const workspace = useOrganization();
   const scope = createWorkspaceScope(workspace);
   const now = new Date();
+  const today = todayDate(now);
+  const currentMonth = reportingMonthForDate(today,reportingPeriods);
 
   const [viewType, setViewType] =
     useState('yearly');
@@ -738,18 +722,21 @@ const BudgetManagementTab = () => {
     useState(false);
 
   const [selectedYear, setSelectedYear] =
-    useState(now.getFullYear());
+    useState(currentMonth.year);
 
   const [
     selectedMonth,
     setSelectedMonth,
-  ] = useState(now.getMonth());
+  ] = useState(currentMonth.monthIndex);
 
   const [
     selectedMonthYear,
     setSelectedMonthYear,
-  ] = useState(now.getFullYear());
+  ] = useState(currentMonth.year);
 
+  const yearRange = throughToday(reportingMonths(selectedYear,0,12,reportingPeriods),today);
+  const monthRange = throughToday(reportingMonths(selectedMonthYear,selectedMonth,1,reportingPeriods),today);
+  const visibleRange = viewType === 'yearly' ? yearRange : monthRange;
   const loadKey = [workspace.organizationId, viewType, selectedYear,
     selectedMonth, selectedMonthYear].join(":");
   const budgetReady = loadedKey === loadKey && !isRefreshing && !loadError;
@@ -906,24 +893,14 @@ const BudgetManagementTab = () => {
       );
       setAssessmentCharges(charges);
 
-      const normalizedYearLedgerEntries =
-        normalizedAllLedgerEntries.filter(
-          (entry) =>
-            isLedgerInSelectedYear(
-              entry,
-              targetYear
-            )
-        );
-
-      const normalizedMonthLedgerEntries =
-        normalizedAllLedgerEntries.filter(
-          (entry) =>
-            isLedgerInSelectedMonth(
-              entry,
-              selectedMonth,
-              selectedMonthYear
-            )
-        );
+      if (reportingPeriods.monthStartsOn !== 1 && normalizedAllLedgerEntries.some(entry => entry.amount !== 0 && !dateKey(entry.date))) {
+        throw new Error("Some ledger entries have no valid transaction date. Correct those dates before using a custom reporting month.");
+      }
+      const targetRange = throughToday(reportingMonths(Number(targetYear),0,12,reportingPeriods),today);
+      const normalizedYearLedgerEntries = normalizedAllLedgerEntries.filter(entry =>
+        targetRange.start <= targetRange.end && ledgerInRange(entry,targetRange,reportingPeriods));
+      const normalizedMonthLedgerEntries = normalizedAllLedgerEntries.filter(entry =>
+        monthRange.start <= monthRange.end && ledgerInRange(entry,monthRange,reportingPeriods));
 
       setBudgetList(
         normalizedBudgetItems
@@ -1024,8 +1001,7 @@ const BudgetManagementTab = () => {
 
   const handlePrint = () => {
     if (!budgetReady) return;
-    const period = viewType === 'yearly' ? String(selectedYear)
-      : new Date(selectedMonthYear, selectedMonth).toLocaleDateString('en-GB', {month: 'long', year: 'numeric'});
+    const period = formatReportingRange(visibleRange);
     printWithTitle(exportTitle(workspace, 'Budget', period));
   };
 
@@ -1110,7 +1086,7 @@ const BudgetManagementTab = () => {
         actualYtd: getLedgerActualForItem(item, yearLedgerEntries),
       })),
       assessmentCharges.filter(charge =>
-        charge.incurredDate.startsWith(selectedYear + '-'))
+        containsDate(yearRange,charge.incurredDate))
     )),
     [expenseItems, yearLedgerEntries, assessmentCharges, selectedYear]
   );
@@ -1256,7 +1232,7 @@ const BudgetManagementTab = () => {
     () => sortItems(applyAssessmentBudgetActuals(
       buildMonthlyRows('expense'),
       assessmentCharges.filter(charge =>
-        charge.incurredDate.slice(0, 7) === getMonthKeyFromParts(selectedMonthYear, selectedMonth)),
+        containsDate(monthRange,charge.incurredDate)),
       true
     )),
     [yearlyBudgetItems, monthlyOverrideItems, monthLedgerEntries,
@@ -2028,7 +2004,7 @@ const BudgetManagementTab = () => {
         {/* Print the same dashboard content rather than recalculating budget figures in a second template. */}
         <div className="budget-report-brand">
           {workspace.logoUrl && <img src={workspace.logoUrl} alt="Parish logo" className="h-16 w-16 object-contain" onError={e => { e.currentTarget.hidden = true; }} />}
-          <div><h1 className="text-xl font-bold text-primary">{workspace.organization?.name || 'Parish'}</h1><p className="text-sm text-muted-foreground">Budget report · Amounts in GHS</p></div>
+          <div><h1 className="text-xl font-bold text-primary">{workspace.organization?.name || 'Parish'}</h1><p className="text-sm text-muted-foreground">Budget report · Amounts in GHS</p><p className="text-sm text-muted-foreground">{formatReportingRange(visibleRange)}</p></div>
         </div>
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
           <div>
@@ -2042,6 +2018,7 @@ const BudgetManagementTab = () => {
                 ? `${selectedYear} Annual Budget — income and expense projections`
                 : `${monthLabel} — monthly performance vs projection`}
             </p>
+            <p className="text-sm text-muted-foreground mt-1">Actuals: {formatReportingRange(visibleRange)}</p>
           </div>
 
           <button
@@ -2118,8 +2095,8 @@ const BudgetManagementTab = () => {
           <button className="no-print text-sm text-primary underline" onClick={loadBudgetData}>Try again</button>
         </div> : !budgetReady ? <p className="surface-card p-5 text-sm text-muted-foreground">Loading budget records...</p> : <div>
           {assessmentCharges.some(charge => viewType === 'yearly'
-            ? charge.incurredDate.startsWith(selectedYear + '-')
-            : charge.incurredDate.slice(0, 7) === getMonthKeyFromParts(selectedMonthYear, selectedMonth)) &&
+            ? containsDate(yearRange,charge.incurredDate)
+            : containsDate(monthRange,charge.incurredDate)) &&
             <p className="text-xs text-muted-foreground mb-4">Assessment actuals include posted charges, not settlement payments. Unbudgeted assessments have a zero projection.</p>}
           <div className="budget-stat-grid budget-keep grid grid-cols-1 sm:grid-cols-3 gap-4">
             {statCards.map(
@@ -2208,4 +2185,6 @@ const BudgetManagementTab = () => {
   );
 };
 
-export default BudgetManagementTab;
+export default function BudgetManagement() {
+  return <ReportingPeriodsGate>{reportingPeriods => <BudgetManagementTab reportingPeriods={reportingPeriods}/>}</ReportingPeriodsGate>;
+}
