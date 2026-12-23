@@ -1,4 +1,6 @@
-import { exportFilename, periodDate } from "../Lib/exportNaming";
+import ReportingPeriodsGate from "./ReportingPeriodsGate";
+import { todayDate, addDays, reportingWeek, reportingMonthForDate, reportingMonth, throughToday, formatReportingRange } from "../Lib/reportingPeriods";
+import { exportFilename } from "../Lib/exportNaming";
 import AttendanceSessions from "./AttendanceSessions";
 import { useOrganization } from "../firebase/organizationContext";
 import { useEffect, useMemo, useState } from "react";
@@ -40,23 +42,7 @@ const toDateStr = (date) =>
 const parseDateStr = (dateStr) =>
   new Date(`${dateStr}T00:00:00`);
 
-/*
- * Attendance is tracked for Sunday services only.
- *
- * Any date selected by the user is therefore converted to the Sunday
- * belonging to that week before it is used as the attendance anchor.
- */
-const snapToSunday = (dateStr) => {
-  const date = parseDateStr(dateStr);
-
-  date.setDate(
-    date.getDate() - date.getDay()
-  );
-
-  return toDateStr(date);
-};
-
-function LegacyAttendanceTab({ allServices = false, compact = false }) {
+function LegacyAttendanceTab({ allServices = false, compact = false, reportingPeriods }) {
   // The dashboard remounts when the authenticated workspace changes.
   const workspace = useOrganization();
   const [members, setMembers] = useState(
@@ -74,19 +60,12 @@ function LegacyAttendanceTab({ allServices = false, compact = false }) {
     setHistoryRecords,
   ] = useState([]);
 
-  /*
-   * `anchorSunday` represents the latest Sunday displayed in the
-   * four-Sunday attendance window.
-   */
-  const [
-    anchorSunday,
-    setAnchorSunday,
-  ] = useState(() =>
-    snapToSunday(
-      toDateStr(new Date())
-    )
-  );
-
+  const today = todayDate();
+  const [anchorDate,setAnchorDate] = useState(()=>addDays(today,-parseDateStr(today).getDay()));
+  const [periodType,setPeriodType] = useState("four-weeks");
+  const [membersError,setMembersError] = useState("");
+  const [attendanceError,setAttendanceError] = useState("");
+  const [loadedRange,setLoadedRange] = useState("");
   const [
     loadingMembers,
     setLoadingMembers,
@@ -113,50 +92,22 @@ function LegacyAttendanceTab({ allServices = false, compact = false }) {
     setAbsenceFilter,
   ] = useState("all");
 
-  /*
-   * The user should never be able to navigate into a future Sunday.
-   */
-  const latestSunday = useMemo(
-    () =>
-      snapToSunday(
-        toDateStr(new Date())
-      ),
-    []
-  );
-
-  /*
-   * Build the four Sunday columns ending at the current anchor date.
-   *
-   * Example:
-   * anchor = 27 Sep
-   * columns = 6 Sep, 13 Sep, 20 Sep, 27 Sep
-   */
+  // The existing member register still represents Sunday attendance.
+  // Its query and export now use the same selected reporting boundaries.
+  const week = reportingWeek(anchorDate,reportingPeriods);
+  const month = reportingMonthForDate(anchorDate,reportingPeriods);
+  const fullRange = periodType === "monthly" ? reportingMonth(month.year,month.monthIndex,reportingPeriods)
+    : periodType === "four-weeks" ? {start:addDays(week.start,-7*(SUNDAYS_PER_PAGE-1)),end:week.end}
+    : week;
+  const range = throughToday(fullRange,today);
+  const rangeKey = range.start + ":" + range.end;
   const windowDates = useMemo(() => {
-    const anchor =
-      parseDateStr(anchorSunday);
-
-    return Array.from(
-      {
-        length: SUNDAYS_PER_PAGE,
-      },
-      (_, index) => {
-        const date =
-          new Date(anchor);
-
-        date.setDate(
-          anchor.getDate() -
-            (SUNDAYS_PER_PAGE -
-              1 -
-              index) *
-              7
-        );
-
-        return toDateStr(date);
-      }
-    );
-  }, [anchorSunday]);
-
-  // Full history uses recorded dates in the same four-week window.
+    const dates = [];
+    for (let date=range.start;date<=range.end;date=addDays(date,1)) {
+      if (parseDateStr(date).getDay() === 0) dates.push(date);
+    }
+    return dates;
+  },[range.start, range.end]);
   const sundayDates = allServices ? Object.keys(weekPresence).sort() : windowDates;
 
   /*
@@ -184,6 +135,7 @@ function LegacyAttendanceTab({ allServices = false, compact = false }) {
             error
           );
 
+          setMembersError("Unable to load the member directory.");
           setLoadingMembers(false);
         }
       );
@@ -191,46 +143,27 @@ function LegacyAttendanceTab({ allServices = false, compact = false }) {
     return () => unsubscribe();
   }, []);
 
-  /*
-   * Subscribe to the four Sundays currently visible on screen.
-   *
-   * Changing the attendance window automatically creates a new
-   * subscription for that date range.
-   */
   useEffect(() => {
+    let active = true;
     setLoadingAttendance(true);
-
-    const unsubscribe =
-      subscribeToAttendanceWindow(workspace, 
-        windowDates[0],
-
-        windowDates[SUNDAYS_PER_PAGE - 1],
-
-        ({ presenceMap }) => {
-          setWeekPresence(
-            presenceMap
-          );
-
-          setLoadingAttendance(
-            false
-          );
-        },
-
-        (error) => {
-          console.error(
-            "Error loading weekly attendance:",
-            error
-          );
-
-          setLoadingAttendance(
-            false
-          );
-        },
-        { allServices }
-      );
-
-    return () => unsubscribe();
-  }, [windowDates, allServices]);
+    setAttendanceError("");
+    const unsubscribe = subscribeToAttendanceWindow(workspace,range.start,range.end,
+      ({presenceMap}) => {
+        if (!active) return;
+        setWeekPresence(presenceMap);
+        setLoadedRange(rangeKey);
+        setLoadingAttendance(false);
+      },
+      error => {
+        if (!active) return;
+        console.error("Error loading attendance:",error);
+        setAttendanceError("Unable to load attendance for the selected period.");
+        setWeekPresence({});
+        setLoadedRange(rangeKey);
+        setLoadingAttendance(false);
+      }, {allServices});
+    return () => {active=false;unsubscribe();};
+  },[rangeKey, allServices]);
 
   /*
    * Three months of history is loaded separately because absence
@@ -264,55 +197,16 @@ function LegacyAttendanceTab({ allServices = false, compact = false }) {
     return () => unsubscribe();
   }, [allServices]);
 
-  const goToPreviousSundays = () => {
-    const date =
-      parseDateStr(anchorSunday);
-
-    date.setDate(
-      date.getDate() - 7
-    );
-
-    setAnchorSunday(
-      toDateStr(date)
-    );
-  };
-
+  const goToPreviousSundays = () => setAnchorDate(periodType === "monthly" ?
+    addDays(fullRange.start,-1) : addDays(anchorDate,-7));
   const goToNextSundays = () => {
-    const date =
-      parseDateStr(anchorSunday);
-
-    date.setDate(
-      date.getDate() + 7
-    );
-
-    const next =
-      toDateStr(date);
-
-    setAnchorSunday(
-      next > latestSunday
-        ? latestSunday
-        : next
-    );
+    const next = periodType === "monthly" ? addDays(fullRange.end,1) : addDays(anchorDate,7);
+    setAnchorDate(next > today ? today : next);
   };
-
-  const handleDateChange = (e) => {
-    const value =
-      e.target.value;
-
-    if (!value) return;
-
-    const snapped =
-      snapToSunday(value);
-
-    setAnchorSunday(
-      snapped > latestSunday
-        ? latestSunday
-        : snapped
-    );
+  const handleDateChange = e => {
+    if (e.target.value) setAnchorDate(e.target.value > today ? today : e.target.value);
   };
-
-  const isAtLatestSunday =
-    anchorSunday >= latestSunday;
+  const isAtLatestSunday = fullRange.end >= today;
 
   /*
    * Return members whose most recent recorded attendance falls
@@ -402,7 +296,7 @@ function LegacyAttendanceTab({ allServices = false, compact = false }) {
 
   const loading =
     loadingMembers ||
-    loadingAttendance;
+    loadingAttendance || loadedRange !== rangeKey;
 
   if (loading) {
     return (
@@ -412,27 +306,7 @@ function LegacyAttendanceTab({ allServices = false, compact = false }) {
     );
   }
 
-  const rangeStart =
-    parseDateStr(
-      windowDates[0]
-    );
-
-  const rangeEnd =
-    parseDateStr(
-      windowDates[SUNDAYS_PER_PAGE - 1]
-    );
-
-  const rangeLabel = `${rangeStart.toLocaleDateString(
-    "en-US",
-    {
-      month: "short",
-    }
-  )} ${rangeStart.getDate()} – ${rangeEnd.toLocaleDateString(
-    "en-US",
-    {
-      month: "short",
-    }
-  )} ${rangeEnd.getDate()}, ${rangeEnd.getFullYear()}`;
+  const rangeLabel = formatReportingRange(range);
 
   return (
     <div className="min-w-0 space-y-6 animate-page-enter">
@@ -453,6 +327,16 @@ function LegacyAttendanceTab({ allServices = false, compact = false }) {
       </div>}
 
       {/* Date navigation and export */}
+      <div className="flex flex-wrap gap-3 items-center justify-between">
+        <label className="flex items-center gap-2 text-sm font-medium">Reporting period
+          <select aria-label="Reporting period" value={periodType} onChange={e=>setPeriodType(e.target.value)} className="rounded-lg border border-border bg-card p-2">
+            <option value="four-weeks">Four reporting weeks</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
+          </select>
+        </label>
+        <span className="text-sm text-muted-foreground">{rangeLabel}</span>
+      </div>
+      {(attendanceError || membersError) && <p role="alert" className="surface-card p-3 text-sm text-destructive">{attendanceError || membersError}</p>}
+      {!sundayDates.length && <p className="surface-card p-3 text-sm text-muted-foreground">No Sunday falls within this reporting period yet.</p>}
       <div className="surface-card grid gap-3 p-4 sm:grid-cols-[1fr_auto] sm:items-center">
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -487,8 +371,8 @@ function LegacyAttendanceTab({ allServices = false, compact = false }) {
           <input
             type="date"
             aria-label="Select attendance date"
-            value={anchorSunday}
-            max={latestSunday}
+            value={anchorDate}
+            max={today}
             onChange={
               handleDateChange
             }
@@ -546,12 +430,13 @@ function LegacyAttendanceTab({ allServices = false, compact = false }) {
 
         
         <button
+          disabled={!!attendanceError || !!membersError || !sundayDates.length}
           onClick={() =>
             exportAttendanceToCSV(
               displayedMembers,
               weekPresence,
               sundayDates,
-              exportFilename(workspace, "Attendance Register", allServices ? "All Time" : [periodDate(sundayDates[0]), periodDate(sundayDates.at(-1))].filter(Boolean).join(" to "))
+              exportFilename(workspace, "Attendance Register", rangeLabel)
             )
           }
           className="
@@ -600,7 +485,7 @@ function LegacyAttendanceTab({ allServices = false, compact = false }) {
       <div className="surface-card overflow-hidden">
         <div className="border-b border-border p-4">
           <h3 className="section-heading">Attendance register</h3>
-          <p className="page-description mt-1">{displayedMembers.length} members shown · {allServices ? "Recorded service dates" : "Four Sundays"}</p>
+          <p className="page-description mt-1">{displayedMembers.length} members shown · {allServices ? "Recorded service dates" : "Sunday services"}</p>
         </div>
         <div
           className="overflow-x-auto"
@@ -869,7 +754,7 @@ function LegacyAttendanceTab({ allServices = false, compact = false }) {
 }
 // Both workspaces use the original member-by-date register.
 export function AttendanceHistory({ compact = false }) {
-  return <LegacyAttendanceTab compact={compact} />;
+  return <ReportingPeriodsGate>{reportingPeriods => <LegacyAttendanceTab compact={compact} reportingPeriods={reportingPeriods}/>}</ReportingPeriodsGate>;
 }
 export default function AttendanceTab() {
   const [take,setTake] = useState(false);

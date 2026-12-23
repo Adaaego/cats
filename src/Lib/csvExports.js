@@ -1,3 +1,4 @@
+import { dateKey, localDate } from "./reportingPeriods";
 import { memberSexLabel } from "./attendanceFields";
 import {
   defaultOptions,
@@ -66,17 +67,17 @@ function serializeCSV(rows) {
     .join("\n");
 }
 
-const formatHeaderDate = (dateValue) => {
-  const date = new Date(dateValue);
+// Reports pass a complete period-aware filename. Older callers may still
+// pass only a parish name; support both without appending a second suffix.
+const csvFilename = (name, report) => typeof name === "string" && /\.csv$/i.test(name)
+  ? name.replace(/[<>:"/\\|?*\u0000-\u001F]/g, "-")
+  : buildCSVFilename(name, report);
 
-  if (Number.isNaN(date.getTime())) return "";
-
-  const day = String(date.getDate()).padStart(2, "0");
-  const month = date.toLocaleString("en-US", {
-    month: "long",
-  });
-
-  return `${day}-${month}`;
+const formatHeaderDate = value => {
+  const key = dateKey(value);
+  return key ? localDate(key).toLocaleDateString("en-GB",{
+    weekday:"long",day:"numeric",month:"short",year:"numeric"
+  }) : "Date unavailable";
 };
 
 /**
@@ -150,7 +151,7 @@ export function exportRecordsToCSV(
   const headers = historyHeaders(columns);
 
   const rows = sortServiceRecords(records).map((record) => [
-    new Date(record.date).toLocaleDateString("en-US"),
+    dateKey(record.date) ? localDate(dateKey(record.date)).toLocaleDateString("en-US") : "",
     serviceLabel(record),
     record.numberAdults ?? "",
     record.numberChildren ?? "",
@@ -177,7 +178,7 @@ export function exportRecordsToCSV(
 
   downloadCSV(
     csvContent,
-    buildCSVFilename(organizationName, "Service Records")
+    csvFilename(organizationName, "Service Records")
   );
 }
 
@@ -215,12 +216,12 @@ export function exportMembersToCSV(
 
   downloadCSV(
     csvContent,
-    buildCSVFilename(organizationName, "Members Register")
+    csvFilename(organizationName, "Members Register")
   );
 }
 
 /**
- * Export attendance for the selected reporting week.
+ * Export attendance for the selected reporting period.
  *
  * Missing attendance records must not be treated as absences.
  * An absence is only recorded when attendance exists for that date
@@ -237,23 +238,9 @@ export function exportAttendanceToCSV(
     return;
   }
 
-  const dayNames = [
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-  ];
-
-  const headers = [
-    "Member Name",
-    ...dayNames.map(
-      (day, idx) =>
-        `${day} (${formatHeaderDate(weekDates[idx])})`
-    ),
-  ];
+  // Use exactly the dates in the visible register, including short
+  // reporting weeks and months containing five Sundays.
+  const headers = ["Member Name", ...weekDates.map(formatHeaderDate)];
 
   const rows = members.map((member) => [
     member.fullName || "",
@@ -281,9 +268,6 @@ export function exportAttendanceToCSV(
 
   downloadCSV(
     csvContent,
-    buildCSVFilename(
-      organizationName,
-      "Attendance Register"
-    )
+    csvFilename(organizationName, "Attendance Register")
   );
 }
