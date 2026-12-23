@@ -21,7 +21,7 @@ const PRINT_CSS = `
   @media print { .print-controls { display:none; } }
 `;
 
-export default function WeeklyCollectionsReport({ records, workspace, onClose, loadError }) {
+export default function WeeklyCollectionsReport({ records, workspace, onClose, loadError, reportingPeriods }) {
   const dialog = useRef(null);
   const content = useRef(null);
   const today = todayDate();
@@ -29,7 +29,7 @@ export default function WeeklyCollectionsReport({ records, workspace, onClose, l
   const [includeAttendance, setIncludeAttendance] = useState(false);
   const [includeComparison, setIncludeComparison] = useState(true);
   const [printError, setPrintError] = useState("");
-  const report = useMemo(() => buildWeeklyCollections(records, selectedDate, today), [records, selectedDate, today]);
+  const report = useMemo(() => buildWeeklyCollections(records, selectedDate, today, reportingPeriods), [records, selectedDate, today, reportingPeriods]);
   const printable = report?.serviceCount > 0 && !report.invalidAmounts && !loadError && selectedDate <= today;
 
   useEffect(() => {
@@ -59,7 +59,7 @@ export default function WeeklyCollectionsReport({ records, workspace, onClose, l
     doc.open();
     doc.write(`<!doctype html><html><head><meta charset="utf-8"><style>${PRINT_CSS}</style></head><body></body></html>`);
     doc.close();
-    doc.title = exportTitle(workspace, "Weekly Collections Report", periodLabel(report.week));
+    doc.title = exportTitle(workspace, "Weekly Collections Report", periodLabel({...report.week, end: report.through}));
     const controls = doc.createElement("div");
     controls.className = "print-controls";
     const button = doc.createElement("button");

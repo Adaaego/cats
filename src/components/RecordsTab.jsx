@@ -1,6 +1,8 @@
+import ReportingPeriodsGate from "./ReportingPeriodsGate";
+import { dateKey, todayDate, reportingWeek, reportingMonths, reportingMonthForDate, throughToday, containsDate, formatReportingRange, localDate } from "../Lib/reportingPeriods";
 import ServiceRecordDetail from "./ServiceRecordDetail";
 import WeeklyCollectionsReport from "./WeeklyCollectionsReport";
-import { exportTitle, exportFilename, periodDate } from "../Lib/exportNaming";
+import { exportTitle, exportFilename } from "../Lib/exportNaming";
 import { loadServiceHistory } from "../Lib/serviceHistoryService";
 import { resolveColumns, historyHeaders, displayCollection, collectionValue } from "../Lib/serviceHistoryColumns";
 import { useOrganization } from "../firebase/organizationContext";
@@ -54,7 +56,7 @@ const formatMoney = (value) => `GH₵ ${value.toLocaleString("en-GH", { minimumF
 const getQuarter = (monthIndex) =>
   Math.floor(monthIndex / 3) + 1;
 
-export default function RecordsTab() {
+function RecordsTabContent({ reportingPeriods }) {
   // The dashboard remounts when the authenticated workspace changes.
   const workspace = useOrganization();
   const reduceMotion = useReducedMotion();
@@ -101,17 +103,19 @@ export default function RecordsTab() {
    * the records shown on screen.
    *
    * Supported values:
-   * all, today, month, quarter, custom
+   * all, today, week, month, quarter, year, custom
    */
   const [filterType, setFilterType] = useState("all");
   const [customDate, setCustomDate] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
 
   const now = new Date();
-  const currentYear = now.getFullYear();
-  const currentMonthIndex = now.getMonth();
+  const today = todayDate(now);
+  const [weekDate, setWeekDate] = useState(today);
+  const {year: currentYear, monthIndex: currentMonthIndex} = reportingMonthForDate(today, reportingPeriods);
   const currentQuarter = getQuarter(currentMonthIndex);
 
+  const [yearValue, setYearValue] = useState(currentYear);
   const [monthYear, setMonthYear] = useState(currentYear);
   const [monthIndex, setMonthIndex] =
     useState(currentMonthIndex);
@@ -153,7 +157,7 @@ export default function RecordsTab() {
   }, [
     serviceFilter,
     filterType,
-    customDate,
+    customDate, weekDate, yearValue,
     monthYear,
     monthIndex,
     quarterYear,
@@ -163,7 +167,8 @@ export default function RecordsTab() {
   const formatDate = (dateStr) => {
     if (!dateStr) return "-";
 
-    const date = new Date(dateStr);
+    const key = dateKey(dateStr);
+    const date = key ? localDate(key) : new Date(NaN);
 
     if (Number.isNaN(date.getTime())) {
       return dateStr;
@@ -180,7 +185,8 @@ export default function RecordsTab() {
   const formatDateShort = (dateStr) => {
     if (!dateStr) return "-";
 
-    const date = new Date(dateStr);
+    const key = dateKey(dateStr);
+    const date = key ? localDate(key) : new Date(NaN);
 
     if (Number.isNaN(date.getTime())) {
       return dateStr;
@@ -213,11 +219,8 @@ export default function RecordsTab() {
     records.forEach((record) => {
       if (!record.date) return;
 
-      const date = new Date(record.date);
-
-      if (!Number.isNaN(date.getTime())) {
-        years.add(date.getFullYear());
-      }
+      const month = reportingMonthForDate(record.date, reportingPeriods);
+      if (month) years.add(month.year);
     });
 
     return Array.from(years)
@@ -256,93 +259,18 @@ export default function RecordsTab() {
    * and pagination. Everything on the page therefore reflects the
    * same filtered data set.
    */
-  const filteredRecords = useMemo(() => {
-    const today = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate()
-    );
-
-    return sortServiceRecords(records.filter((record) => {
-      if (serviceFilter !== "all" && record.serviceType !== serviceFilter) return false;
-      if (!record.date) {
-        return filterType === "all";
-      }
-
-      const recordDate = new Date(record.date);
-
-      if (Number.isNaN(recordDate.getTime())) {
-        return filterType === "all";
-      }
-
-      const recordYear = recordDate.getFullYear();
-      const recordMonth = recordDate.getMonth();
-
-      switch (filterType) {
-        case "today": {
-          const normalizedRecordDate = new Date(
-            recordYear,
-            recordMonth,
-            recordDate.getDate()
-          );
-
-          return (
-            normalizedRecordDate.getTime() ===
-            today.getTime()
-          );
-        }
-
-        case "month":
-          return (
-            recordYear === monthYear &&
-            recordMonth === monthIndex
-          );
-
-        case "quarter":
-          return (
-            recordYear === quarterYear &&
-            getQuarter(recordMonth) === quarterValue
-          );
-
-        case "custom": {
-          if (!customDate) return true;
-
-          const selectedDate = new Date(customDate);
-
-          const normalizedRecordDate = new Date(
-            recordYear,
-            recordMonth,
-            recordDate.getDate()
-          );
-
-          const normalizedSelectedDate = new Date(
-            selectedDate.getFullYear(),
-            selectedDate.getMonth(),
-            selectedDate.getDate()
-          );
-
-          return (
-            normalizedRecordDate.getTime() ===
-            normalizedSelectedDate.getTime()
-          );
-        }
-
-        default:
-          return true;
-      }
-    }));
-
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    records,
-    serviceFilter,
-    filterType,
-    customDate,
-    monthYear,
-    monthIndex,
-    quarterYear,
-    quarterValue,
-  ]);
+  const activeRange = throughToday(
+    filterType === "today" ? {start:today,end:today}
+      : filterType === "week" ? reportingWeek(weekDate, reportingPeriods)
+      : filterType === "month" ? reportingMonths(monthYear, monthIndex, 1, reportingPeriods)
+      : filterType === "quarter" ? reportingMonths(quarterYear, (quarterValue-1)*3, 3, reportingPeriods)
+      : filterType === "year" ? reportingMonths(yearValue, 0, 12, reportingPeriods)
+      : filterType === "custom" && customDate ? {start:customDate,end:customDate}
+      : null, today);
+  const filteredRecords = useMemo(() => sortServiceRecords(records.filter(record =>
+    (serviceFilter === "all" || record.serviceType === serviceFilter) &&
+    (!activeRange || containsDate(activeRange,record.date))
+  )), [records, serviceFilter, activeRange?.start, activeRange?.end]);
 
   /*
    * Summary values are calculated from filtered records rather
@@ -484,10 +412,7 @@ export default function RecordsTab() {
       ? "No service records yet."
       : "No records available for the selected period.";
 
-  const exportPeriod = filterType === "month" ? `${MONTH_NAMES[monthIndex]} ${monthYear}`
-      : filterType === "quarter" ? `Q${quarterValue} ${quarterYear}`
-      : filterType === "today" ? `Today - ${periodDate(now)}`
-      : filterType === "custom" && customDate ? periodDate(customDate) : "All Time";
+  const exportPeriod = formatReportingRange(activeRange);
 
   // Print a separate document so dashboard controls and pagination never enter the report.
   const exportPDF = async () => {
@@ -569,10 +494,11 @@ export default function RecordsTab() {
   return (
     <div className="min-w-0 space-y-7">
       {/* Use the full parish subscription, not filtered or paginated rows.
-          The weekly report has an independent calendar period and never writes data. */}
+          The weekly report uses the same parish calendar and never writes data. */}
       {weeklyReportOpen && (
         <WeeklyCollectionsReport
           records={records}
+          reportingPeriods={reportingPeriods}
           workspace={workspace}
           loadError={recordsError}
           onClose={() => setWeeklyReportOpen(false)}
@@ -597,10 +523,11 @@ export default function RecordsTab() {
         <button type="button" onClick={() => setWeeklyReportOpen(true)} disabled={!!recordsError} className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-border bg-card text-foreground text-sm font-medium hover:bg-secondary disabled:opacity-50">
           <CalendarDays size={16} /> Weekly report
         </button>
-        <button type="button" onClick={exportPDF} disabled={!filteredRecords.length} className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-border bg-card text-foreground text-sm font-medium hover:bg-secondary disabled:opacity-50">
+        <button type="button" onClick={exportPDF} disabled={!!recordsError || !filteredRecords.length} className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-border bg-card text-foreground text-sm font-medium hover:bg-secondary disabled:opacity-50">
           <FileText size={16} /> Export PDF
         </button>
         <button
+          disabled={!!recordsError || !filteredRecords.length}
           onClick={() =>
             exportRecordsToCSV(filteredRecords, exportFilename(workspace, "Service Records", exportPeriod), columns, serviceLabel)
           }
@@ -668,6 +595,15 @@ export default function RecordsTab() {
           Today
         </button>
 
+        <div className={`flex items-center h-10 rounded-xl border overflow-hidden ${filterType === "week" ? "border-primary ring-2 ring-primary/15" : "border-border"}`}>
+          <button type="button" onClick={()=>setFilterType("week")} className="h-full px-3 bg-secondary text-sm">Week</button>
+          <input type="date" aria-label="Reporting week date" value={weekDate} max={today} onChange={e=>{if(e.target.value){setWeekDate(e.target.value);setFilterType("week");}}} className="h-full px-2 bg-card text-sm"/>
+        </div>
+        <div className={`flex items-center h-10 rounded-xl border overflow-hidden ${filterType === "year" ? "border-primary ring-2 ring-primary/15" : "border-border"}`}>
+          <button type="button" onClick={()=>setFilterType("year")} className="h-full px-3 bg-secondary text-sm">Year</button>
+          <select aria-label="Reporting year" value={yearValue} onChange={e=>{setYearValue(Number(e.target.value));setFilterType("year");}} className="h-full px-2 bg-card text-sm">{yearsWithData.map(y=><option key={y} value={y}>{y}</option>)}</select>
+        </div>
+
         {/* Month filter */}
         <div
           className={`flex items-center h-10 rounded-xl border transition-all overflow-hidden ${
@@ -682,9 +618,7 @@ export default function RecordsTab() {
               strokeWidth={1.8}
             />
 
-            <span className="font-medium whitespace-nowrap hidden sm:inline">
-              Month
-            </span>
+            <button type="button" className="font-medium whitespace-nowrap" onClick={()=>setFilterType("month")}> Month </button>
           </div>
 
           <select
@@ -736,9 +670,7 @@ export default function RecordsTab() {
               strokeWidth={1.8}
             />
 
-            <span className="font-medium whitespace-nowrap hidden sm:inline">
-              Quarter
-            </span>
+            <button type="button" className="font-medium whitespace-nowrap" onClick={()=>setFilterType("quarter")}> Quarter </button>
           </div>
 
           <select
@@ -802,11 +734,7 @@ export default function RecordsTab() {
             type="date"
             aria-label="Custom date"
             value={customDate}
-            max={
-              now
-                .toISOString()
-                .split("T")[0]
-            }
+            max={today}
             onChange={
               handleCustomDateChange
             }
@@ -842,6 +770,7 @@ export default function RecordsTab() {
 
       </div>
 
+      {activeRange && <p className="text-sm text-muted-foreground">Reporting period: {exportPeriod}</p>}
       {/* Summary cards */}
       {filteredRecords.length > 0 && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -919,7 +848,7 @@ export default function RecordsTab() {
       )}
 
       <motion.div
-        key={`${filterType}-${customDate}-${monthYear}-${monthIndex}-${quarterYear}-${quarterValue}-${currentPage}`}
+        key={`${filterType}-${weekDate}-${yearValue}-${customDate}-${monthYear}-${monthIndex}-${quarterYear}-${quarterValue}-${currentPage}`}
         initial={{ opacity: reduceMotion ? 1 : 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: reduceMotion ? 0 : 0.25 }}
@@ -1244,4 +1173,7 @@ export default function RecordsTab() {
       )}
     </div>
   );
+}
+export default function RecordsTab() {
+  return <ReportingPeriodsGate>{reportingPeriods => <RecordsTabContent reportingPeriods={reportingPeriods}/>}</ReportingPeriodsGate>;
 }

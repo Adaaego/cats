@@ -1,3 +1,4 @@
+import { reportingWeek, DEFAULT_REPORTING_PERIODS } from "./reportingPeriods";
 // Aggregate existing service records for reporting only. This module never
 // creates transactions, posts income, or changes a service or its attendance.
 const GROUPS = [
@@ -41,12 +42,9 @@ export function todayDate(now = new Date()) {
   ].join("-");
 }
 
-/** Every chosen date belongs to exactly one Monday–Sunday reporting period. */
-export function weekForDate(value) {
-  const date = calendarDate(value);
-  if (!date) return null;
-  const start = addDays(date, -((date.getUTCDay() + 6) % 7));
-  return { start: isoDate(start), end: isoDate(addDays(start, 6)) };
+/** Use the parish reporting week, independently of assessment schedules. */
+export function weekForDate(value, settings = DEFAULT_REPORTING_PERIODS) {
+  return reportingWeek(value, settings);
 }
 
 export function shiftWeek(value, weeks) {
@@ -248,15 +246,15 @@ function summarize(records, week) {
 /** Compare equivalent seven-day periods using the same source and rules.
  * A missing previous week is not treated as a week of zero collections.
  */
-export function buildWeeklyCollections(records, selectedDate, asOf = null) {
-  const week = weekForDate(selectedDate);
+export function buildWeeklyCollections(records, selectedDate, asOf = null, settings = DEFAULT_REPORTING_PERIODS) {
+  const week = weekForDate(selectedDate, settings);
   if (!week) return null;
   const currentDate = calendarDate(asOf);
   const partial = currentDate && asOf >= week.start && asOf < week.end;
-  // Compare Monday through the same weekday when the selected week is still
+  // Compare the week start through the same weekday when the selected week is still
   // in progress. Comparing a partial week with seven days would be misleading.
   const current = summarize(records, partial ? { ...week, end: isoDate(currentDate) } : week);
-  const previousWeek = weekForDate(shiftWeek(week.start, -1));
+  const previousWeek = weekForDate(shiftWeek(week.start, -1), settings);
   const previous = summarize(records, partial ? { ...previousWeek, end: isoDate(addDays(currentDate, -7)) } : previousWeek);
   const comparison = current.serviceCount > 0 && previous.serviceCount > 0 && !previous.invalidAmounts && !current.invalidAmounts
     ? {
