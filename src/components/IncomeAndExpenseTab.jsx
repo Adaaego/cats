@@ -1,5 +1,7 @@
+import ReportingPeriodsGate from "./ReportingPeriodsGate";
+import { dateKey, todayDate, reportingWeek, reportingMonths, reportingMonthForDate, throughToday, containsDate, formatReportingRange, addDays, localDate } from "../Lib/reportingPeriods";
 import FinancialTransactionDetail from "./FinancialTransactionDetail";
-import { exportFilename, periodDate } from "../Lib/exportNaming";
+import { exportFilename } from "../Lib/exportNaming";
 import { createWorkspaceScope } from "../Lib/firestoreScope";
 import { useOrganization } from "../firebase/organizationContext";
 import { disposeSubscriptions } from "../Lib/disposeSubscriptions";
@@ -43,7 +45,7 @@ const MONTH_NAMES = [
   "December",
 ];
 
-const IncomeAndExpenseTab = () => {
+const IncomeAndExpenseTab = ({ reportingPeriods }) => {
   // The dashboard remounts when the authenticated workspace changes.
   const workspace = useOrganization();
   const scope = createWorkspaceScope(workspace);
@@ -51,6 +53,7 @@ const IncomeAndExpenseTab = () => {
   const [incomes, setIncomes] = useState([]);
   const [expenses, setExpenses] = useState([]);
 
+  const [loadError,setLoadError] = useState("");
   const [servicesLoading, setServicesLoading] = useState(true);
   const [incomesLoading, setIncomesLoading] = useState(true);
   const [expensesLoading, setExpensesLoading] = useState(true);
@@ -73,21 +76,25 @@ const IncomeAndExpenseTab = () => {
     .find(row => row.id === selectedTransaction.id);
 
   const now = new Date();
+  const today = todayDate(now);
+  const current = reportingMonthForDate(today,reportingPeriods);
+  const [weekDate,setWeekDate] = useState(today);
+  const [annualYear,setAnnualYear] = useState(current.year);
 
   const [selectedMonth, setSelectedMonth] = useState(
-    now.getMonth()
+    current.monthIndex
   );
 
   const [selectedYear, setSelectedYear] = useState(
-    now.getFullYear()
+    current.year
   );
 
   const [selectedQuarter, setSelectedQuarter] = useState(
-    Math.floor(now.getMonth() / 3) + 1
+    Math.floor(current.monthIndex / 3) + 1
   );
 
   const [selectedQYear, setSelectedQYear] = useState(
-    now.getFullYear()
+    current.year
   );
 
   /*
@@ -107,6 +114,7 @@ const IncomeAndExpenseTab = () => {
           "Error loading service records:",
           error
         );
+        setLoadError("Unable to load service records. Reload before exporting financial records.");
 
         setServicesLoading(false);
       }
@@ -128,6 +136,7 @@ const IncomeAndExpenseTab = () => {
           "Error loading incomes:",
           error
         );
+        setLoadError("Unable to load income. Reload before exporting financial records.");
 
         setIncomesLoading(false);
       }
@@ -149,6 +158,7 @@ const IncomeAndExpenseTab = () => {
           "Error loading expenses:",
           error
         );
+        setLoadError("Unable to load expenses. Reload before exporting financial records.");
 
         setExpensesLoading(false);
       }
@@ -169,7 +179,7 @@ const IncomeAndExpenseTab = () => {
     setCurrentPage(1);
   }, [
     search, transactionType, category, wallet,
-    filterType,
+    filterType, weekDate, annualYear,
     selectedMonth,
     selectedYear,
     selectedQuarter,
@@ -205,20 +215,9 @@ const IncomeAndExpenseTab = () => {
     return Number.isNaN(parsed) ? 0 : parsed;
   };
 
-  const parseDate = (dateStr) => {
-    if (!dateStr) return null;
-
-    const parsed = new Date(dateStr);
-
-    if (Number.isNaN(parsed.getTime())) {
-      return null;
-    }
-
-    return new Date(
-      parsed.getFullYear(),
-      parsed.getMonth(),
-      parsed.getDate()
-    );
+  const parseDate = value => {
+    const key = dateKey(value);
+    return key ? localDate(key) : null;
   };
 
   const formatDate = (dateStr) => {
@@ -369,104 +368,24 @@ const IncomeAndExpenseTab = () => {
    */
   const categories = [...new Set(allTransactions.map(t => t.category))].sort();
   const wallets = [...new Set(allTransactions.map(t => t.wallet).filter(Boolean))].sort();
+  const activeRange = throughToday(
+    filterType === "today" ? {start:today,end:today}
+      : filterType === "week" ? {start:addDays(today,-6),end:today}
+      : filterType === "month" ? {start:addDays(today,-29),end:today}
+      : filterType === "reporting-week" ? reportingWeek(weekDate, reportingPeriods)
+      : filterType === "monthly" ? reportingMonths(selectedYear,selectedMonth,1,reportingPeriods)
+      : filterType === "quarterly" ? reportingMonths(selectedQYear,(selectedQuarter-1)*3,3,reportingPeriods)
+      : filterType === "annual" ? reportingMonths(annualYear,0,12,reportingPeriods)
+      : null, today);
   const filteredTransactions = useMemo(() => {
-    const today = new Date();
-
-    const normalizedToday = new Date(
-      today.getFullYear(),
-      today.getMonth(),
-      today.getDate()
-    );
-
     return allTransactions.filter((transaction) => {
       if (transactionType !== "all" && transaction.type !== transactionType) return false;
       if (category && transaction.category !== category) return false;
       if (wallet && transaction.wallet !== wallet) return false;
       if (search.trim() && ![transaction.description, transaction.category, transaction.wallet, transaction.approvedBy].join(" ").toLowerCase().includes(search.trim().toLowerCase())) return false;
-      const transDate = parseDate(transaction.date);
-
-      if (!transDate) {
-        return filterType === "all";
-      }
-
-      switch (filterType) {
-        case "today":
-          return (
-            transDate.getTime() ===
-            normalizedToday.getTime()
-          );
-
-        case "week": {
-          const weekAgo = new Date(normalizedToday);
-          weekAgo.setDate(weekAgo.getDate() - 6);
-
-          return (
-            transDate >= weekAgo &&
-            transDate <= normalizedToday
-          );
-        }
-
-        case "month": {
-          const monthAgo = new Date(normalizedToday);
-          monthAgo.setDate(monthAgo.getDate() - 29);
-
-          return (
-            transDate >= monthAgo &&
-            transDate <= normalizedToday
-          );
-        }
-
-        case "monthly": {
-          const monthStart = new Date(
-            selectedYear,
-            selectedMonth,
-            1
-          );
-
-          const monthEnd = new Date(
-            selectedYear,
-            selectedMonth + 1,
-            0
-          );
-
-          return (
-            transDate >= monthStart &&
-            transDate <= monthEnd
-          );
-        }
-
-        case "quarterly": {
-          const quarterStart = new Date(
-            selectedQYear,
-            (selectedQuarter - 1) * 3,
-            1
-          );
-
-          const quarterEnd = new Date(
-            selectedQYear,
-            selectedQuarter * 3,
-            0
-          );
-
-          return (
-            transDate >= quarterStart &&
-            transDate <= quarterEnd
-          );
-        }
-
-        default:
-          return true;
-      }
+      return !activeRange || containsDate(activeRange,transaction.date);
     });
-  }, [
-    allTransactions,
-    search, transactionType, category, wallet,
-    filterType,
-    selectedMonth,
-    selectedYear,
-    selectedQuarter,
-    selectedQYear,
-  ]);
+  }, [allTransactions, search, transactionType, category, wallet, activeRange?.start, activeRange?.end]);
 
   /*
    * Current Balance represents all-time financial activity.
@@ -550,6 +469,7 @@ const IncomeAndExpenseTab = () => {
    * Export only the transactions matching the current filter.
    */
   const exportTransactionsToCSV = (transactions) => {
+    if (loadError || !transactions.length) return;
     const headers = ["Date", "Description", "Category", "Wallet", "Approved / Recorded by", "Income (GHS)", "Expense (GHS)"];
     const escapeCSV = value => `"${String(value ?? "").replace(/"/g, '""')}"`;
     const rows = transactions.map(t => [t.date, t.description, t.category, t.wallet, t.approvedBy, t.type === "income" ? t.amount.toFixed(2) : "", t.type === "expense" ? t.amount.toFixed(2) : ""]);
@@ -562,12 +482,7 @@ const IncomeAndExpenseTab = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
 
-    const start = new Date(now);
-    start.setDate(start.getDate() - (filterType === "week" ? 6 : 29));
-    const period = filterType === "today" ? `Today - ${periodDate(now)}`
-      : filterType === "week" || filterType === "month" ? `${periodDate(start)} to ${periodDate(now)}`
-      : filterType === "monthly" ? new Date(selectedYear, selectedMonth).toLocaleDateString("en-GB", {month: "long", year: "numeric"})
-      : filterType === "quarterly" ? `Q${selectedQuarter} ${selectedQYear}` : "All Time";
+    const period = formatReportingRange(activeRange);
     link.href = url;
     link.download = exportFilename(workspace, "Income and Expenses", period);
 
@@ -591,7 +506,9 @@ const IncomeAndExpenseTab = () => {
     { id: "today", label: "Today" },
     { id: "week", label: "Last 7 Days" },
     { id: "month", label: "Last 30 Days" },
+    { id: "reporting-week", label: "By Week" },
     { id: "monthly", label: "By Month" },
+    { id: "annual", label: "By Year" },
     {
       id: "quarterly",
       label: "By Quarter",
@@ -614,6 +531,7 @@ const IncomeAndExpenseTab = () => {
         </div>
 
         <button
+          disabled={!!loadError || !filteredTransactions.length}
           onClick={() =>
             exportTransactionsToCSV(
               filteredTransactions
@@ -651,6 +569,7 @@ const IncomeAndExpenseTab = () => {
         </button>
       </div>
 
+      {loadError && <p role="alert" className="surface-card p-3 text-sm text-destructive">{loadError}</p>}
       {/* Period filters */}
       <div className="rounded-2xl border border-border bg-card p-4 sm:p-5">
         <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground"><CalendarDays size={16} className="text-primary" />Reporting period</div>
@@ -676,6 +595,8 @@ const IncomeAndExpenseTab = () => {
 
       </div>
 
+      {filterType === "reporting-week" && <label className="surface-card p-3 flex flex-wrap items-center gap-3 text-sm">Select any date in the week <input type="date" aria-label="Reporting week date" max={today} value={weekDate} onChange={e=>{if(e.target.value)setWeekDate(e.target.value);}} className="rounded-lg border border-border bg-card p-2"/></label>}
+      {filterType === "annual" && <div className="surface-card p-3 flex items-center justify-between"><button onClick={()=>setAnnualYear(y=>y-1)} className="rounded-lg border border-border px-3 py-2 text-sm">Previous</button><span className="font-semibold">{annualYear}</span><button disabled={annualYear >= current.year} onClick={()=>setAnnualYear(y=>y+1)} className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-40">Next</button></div>}
       {/* Month navigation */}
       {filterType === "monthly" && (
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
@@ -818,6 +739,7 @@ const IncomeAndExpenseTab = () => {
         </div>
       )}
 
+      {activeRange && <p className="text-sm text-muted-foreground">Reporting period: {formatReportingRange(activeRange)}</p>}
       {/* Financial summary */}
       {allTransactions.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
@@ -1047,4 +969,6 @@ const IncomeAndExpenseTab = () => {
   );
 };
 
-export default IncomeAndExpenseTab;
+export default function FinancialLedger() {
+  return <ReportingPeriodsGate>{reportingPeriods => <IncomeAndExpenseTab reportingPeriods={reportingPeriods}/>}</ReportingPeriodsGate>;
+}
