@@ -1,0 +1,214 @@
+/**
+ * ECharts adapters for already-calculated parish analytics. They present
+ * recorded values only; balances and headcounts stay in parishAnalytics.js.
+ */
+import { useMemo } from "react";
+import EmbleChart from "./EmbleChart";
+import { chartColors, sourceColors, valueAxis, escapeChartText } from "../Lib/embleChartTheme";
+
+export { sourceColors };
+
+const compact = (value, unit) => (unit === "money" ? "GH₵ " : "") +
+  Intl.NumberFormat("en-GH", { notation: "compact", maximumFractionDigits: 1 }).format(value);
+const exact = (value, unit) => value == null ? "Not recorded" : (unit === "money" ? "GH₵ " : "") +
+  Intl.NumberFormat("en-GH", {
+    minimumFractionDigits: unit === "money" ? 2 : 0,
+    maximumFractionDigits: unit === "money" ? 2 : 1,
+  }).format(value);
+const date = key => new Date(key + "T00:00:00Z").toLocaleDateString("en-GB", {
+  day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
+});
+const periodLabel = row => row?.start ? date(row.start) +
+  (row.end !== row.start ? " – " + date(row.end) : "") : row?.label || "";
+const serviceLabels = { sunday: "Sunday", midweek: "Midweek", special: "Special", unknown: "Other" };
+
+function tooltip(title, rows) {
+  const e = escapeChartText;
+  return '<div class="an-echart-tooltip"><strong>' + e(title) + "</strong>" +
+    rows.map(row => '<div><span>' + e(row.label) + '</span><b>' + e(row.value) + "</b></div>").join("") + "</div>";
+}
+
+function gradient(color) {
+  // Subtle area fill supports the trend without obscuring the exact line.
+  return { type: "linear", x: 0, y: 0, x2: 0, y2: 1,
+    colorStops: [{ offset: 0, color: color + "30" }, { offset: 1, color: color + "03" }] };
+}
+
+function categoryAxis(rows, theme, width, isArea) {
+  return {
+    type: "category",
+    data: rows.map(row => row.label),
+    boundaryGap: !isArea || rows.length === 1,
+    axisLine: { lineStyle: { color: theme.colors.line } },
+    axisTick: { show: false },
+    axisLabel: {
+      color: theme.colors.muted, fontSize: 11, margin: 12,
+      hideOverlap: true, interval: "auto", showMinLabel: true, showMaxLabel: true,
+      // On narrow screens a weekly range can be longer than its tick slot.
+      formatter: label => width < 420 && label.includes("–") ? label.split("–").join("–\n") : label,
+    },
+  };
+}
+
+/** Missing attendance remains a gap, even between otherwise valid services.
+ * Show symbols at actual observations, including a single service in a week.
+ */
+export function TrendChart({ rows, series, unit, missing, style = "bar", title }) {
+  const description = title + ". Exact values are available in the figures table.";
+  const buildOption = useMemo(() => (theme, width) => {
+    const area = style === "area";
+    const values = series.map(s => rows.map(row =>
+      missing?.(row) || !Number.isFinite(row[s.key]) ? null : row[s.key]));
+    const negative = values.some(list => list.some(v => v !== null && v < 0));
+    return {
+      grid: { left: 6, right: 12, top: 16, bottom: width < 420 ? 15 : 10, containLabel: true },
+      xAxis: categoryAxis(rows, theme, width, area),
+      yAxis: valueAxis(theme, v => compact(v, unit), unit === "count",
+        negative ? ({ min }) => Math.min(0, min) : 0),
+      tooltip: {
+        trigger: "axis",
+        axisPointer: { type: area ? "line" : "shadow",
+          lineStyle: { color: theme.colors.muted, type: "dashed" },
+          shadowStyle: { color: theme.colors.soft, opacity: .8 } },
+        formatter: params => {
+          const index = params[0]?.dataIndex;
+          return tooltip(periodLabel(rows[index]), series.map((s, i) => ({
+            label: s.label, value: exact(values[i][index], unit),
+          })));
+        },
+      },
+      series: series.map((s, i) => area ? {
+        id: s.key, name: s.label, type: "line", data: values[i],
+        smooth: .2, smoothMonotone: "x", connectNulls: false,
+        symbol: "circle", symbolSize: 6, showSymbol: rows.length <= 12,
+        lineStyle: { color: s.color, width: 2.5 },
+        itemStyle: { color: s.color, borderColor: theme.colors.surface, borderWidth: 1.5 },
+        areaStyle: { color: gradient(s.color) },
+        emphasis: { focus: "series", scale: true },
+      } : {
+        id: s.key, name: s.label, type: "bar",
+        data: values[i].map(value => value === null ? null : ({
+          value, itemStyle: {
+            color: value < 0 ? chartColors.negative : s.color,
+            borderRadius: value < 0 ? [0, 0, 5, 5] : [5, 5, 0, 0],
+          },
+        })),
+        barMaxWidth: width < 420 ? 25 : 38,
+        barGap: "25%", barCategoryGap: "33%",
+        emphasis: { focus: "series" },
+      }),
+    };
+  }, [rows, series, unit, missing, style]);
+  return <EmbleChart className="an-chart-frame" description={description} buildOption={buildOption}/>;
+}
+
+/** The visual donut can combine small sources. Exact individual amounts stay
+ * in the adjacent list, so aggregation never hides any financial entry. */
+export function SourceDonut({ rows, total, unit = "money" }) {
+  const buildOption = useMemo(() => (theme) => {
+    const shown = rows.length <= 5 ? rows : [
+      ...rows.slice(0, 4),
+      { id: "other", label: "Other (" + (rows.length - 4) + ")",
+        amount: rows.slice(4).reduce((n, r) => n + r.amount, 0) },
+    ];
+    return {
+      tooltip: {
+        trigger: "item",
+        formatter: p => tooltip(p.name, [
+          { label: "Amount", value: exact(p.value, unit) },
+          { label: "Share", value: total > 0 ? (p.value / total * 100).toFixed(1) + "%" : "—" },
+        ]),
+      },
+      series: [{
+        id: "sources", type: "pie", radius: ["65%", "93%"], center: ["50%", "50%"],
+        startAngle: 90, clockwise: true, minAngle: 0,
+        label: { show: false }, labelLine: { show: false },
+        itemStyle: { borderWidth: 2, borderColor: theme.colors.surface, borderRadius: 3 },
+        emphasis: { scale: false, focus: "self" },
+        data: shown.map((row, i) => ({
+          name: row.label, value: row.amount, itemStyle: { color: sourceColors[i] },
+        })),
+      }],
+    };
+  }, [rows, total, unit]);
+  if (!rows.length || total <= 0) return null;
+  return <div className="an-donut">
+    <EmbleChart className="an-donut-canvas" description={"Share of total by source. Total " + exact(total, unit) + ". Exact source amounts appear beside the chart."}
+      buildOption={buildOption}/>
+    <div className="an-donut-center" aria-hidden="true"><span>Total</span><strong>{compact(total, unit)}</strong></div>
+  </div>;
+}
+
+export function BudgetChart({ budget }) {
+  const rows = useMemo(() => ["income", "expense"].map(type => ({
+    label: type === "income" ? "Income" : "Expenditure",
+    planned: budget[type].budget, actual: budget[type].actual,
+  })), [budget]);
+  return <div className="an-budget-chart">
+    <div className="an-legend">
+      <span><i style={{ background: chartColors.planned }}/>Planned</span>
+      <span><i style={{ background: chartColors.income }}/>Actual</span>
+    </div>
+    <TrendChart rows={rows} title="Budget versus actual" unit="money"
+      series={[{ key: "planned", label: "Planned", color: chartColors.planned },
+        { key: "actual", label: "Actual", color: chartColors.income }]}/>
+  </div>;
+}
+
+/** Compare paired service records, not individual giving. Distinct symbols
+ * identify service types. A zoom slider is useful only for longer histories.
+ */
+export function GivingScatter({ rows }) {
+  const groups = useMemo(() => ["sunday", "midweek", "special", "unknown"]
+    .map(type => ({
+      type, label: serviceLabels[type], color: chartColors[type] || chartColors.unknown,
+      symbol: type === "midweek" ? "diamond" : type === "special" ? "triangle" : type === "unknown" ? "rect" : "circle",
+      rows: rows.filter(row => row.type === type),
+    })).filter(group => group.rows.length > 0), [rows]);
+  const zoom = rows.length > 24;
+  const buildOption = useMemo(() => (theme, width) => ({
+    grid: { left: 8, right: 14, top: 20, bottom: zoom ? 86 : 37, containLabel: true },
+    xAxis: {
+      ...valueAxis(theme, v => compact(v, "count"), true),
+      name: "Attendance", nameLocation: "middle", nameGap: 29,
+      nameTextStyle: { color: theme.colors.muted, fontSize: 12 },
+    },
+    yAxis: valueAxis(theme, v => compact(v, "money")),
+    dataZoom: zoom ? [{
+      type: "slider", xAxisIndex: 0, bottom: 7, height: 20, start: 0, end: 100,
+      borderColor: theme.colors.line, fillerColor: "#217A8020", brushSelect: false,
+      showDataShadow: false, showDetail: false, handleSize: 14,
+      handleStyle: { color: theme.colors.surface, borderColor: chartColors.income },
+      textStyle: { color: theme.colors.muted },
+      filterMode: "none",
+    }] : [],
+    tooltip: {
+      trigger: "item",
+      formatter: p => {
+        const row = p.data.service;
+        return tooltip(date(row.date) + " · " + (serviceLabels[row.type] || "Service") + " " + row.number, [
+          { label: "Attendance", value: exact(row.total, "count") },
+          { label: "Collections", value: exact(row.collections, "money") },
+          { label: "Per attendee", value: exact(row.perAttendee, "money") },
+        ]);
+      },
+    },
+    series: groups.map(group => ({
+      id: group.type, type: "scatter", name: group.label,
+      symbol: group.symbol, symbolSize: width < 420 ? 10 : 12,
+      itemStyle: { color: group.color, opacity: .85, borderWidth: 1.5,
+        borderColor: theme.colors.surface },
+      emphasis: { scale: 1.35, focus: "self" },
+      data: group.rows.map(row => ({ value: [row.total, row.collections], service: row })),
+    })),
+  }), [groups, zoom]);
+  return <>
+    <div className="an-legend">{groups.map(group => <span key={group.type}>
+      <i className={"an-symbol-" + group.symbol} style={{ background: group.color }}/>{group.label}
+    </span>)}</div>
+    <EmbleChart className={"an-chart-frame an-chart-scatter" + (zoom ? " an-chart-zoom" : "")}
+      description="Each point is a matched service. Horizontal axis: attendance. Vertical axis: collections in Ghana cedis. Exact values are in the service comparison table."
+      buildOption={buildOption}/>
+    {zoom && <p className="an-note">Drag the slider handles to focus on a range of attendance figures.</p>}
+  </>;
+}
