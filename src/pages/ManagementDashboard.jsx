@@ -9,6 +9,8 @@ import {
 } from "motion/react";
 
 import Sidebar from "../components/Sidebar";
+import AnalyticsTab from "../components/AnalyticsTab";
+import { canReadAnalytics } from "../Lib/useParishAnalytics";
 import AttendanceTab from "../components/AttendanceTab";
 import MembersTab from "../components/MembersTab";
 import NewEntriesTab from "../components/NewEntriesTab";
@@ -31,6 +33,7 @@ const DASHBOARD_TABS = {
   "income-expense": IncomeAndExpenseTab,
   "budget-management": BudgetManagementTab,
   "monthly-reports": MonthlyReportsTab,
+  analytics: AnalyticsTab,
   "chart-of-accounts": ChartOfAccountsTab,
   "outstanding-obligations": OutstandingObligationsTab,
   members: MembersTab,
@@ -66,10 +69,10 @@ export default function Dashboard() {
   if (!workspace.authorized) return null;
   // Remount all tab state and listeners when the account or permissions change.
   const key = JSON.stringify([authUser?.uid, workspace.organizationId, workspace.tenantId, workspace.permissions]);
-  return <DashboardContent key={key} canCreate={workspace.can("finance.create")} />;
+  return <DashboardContent key={key} canCreate={workspace.can("finance.create")} canAnalytics={canReadAnalytics(workspace)} />;
 }
 
-function DashboardContent({ canCreate }) {
+function DashboardContent({ canCreate, canAnalytics }) {
   const [navigation, setNavigation] = useState({
     activeTab: canCreate ? "entries" : "records",
     direction: 1,
@@ -97,7 +100,7 @@ function DashboardContent({ canCreate }) {
   // or unnecessarily restart its Firestore subscriptions.
 
   const handleTabChange = (nextTab) => {
-    if (!Object.hasOwn(DASHBOARD_TABS, nextTab) || (nextTab === "entries" && !canCreate)) return;
+    if (!Object.hasOwn(DASHBOARD_TABS, nextTab) || (nextTab === "entries" && !canCreate) || (nextTab === "analytics" && !canAnalytics)) return;
 
     const currentIndex = TAB_ORDER.indexOf(displayedTab.current);
     const nextIndex = TAB_ORDER.indexOf(nextTab);

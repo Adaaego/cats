@@ -1,4 +1,5 @@
 import { useOrganization } from "../firebase/organizationContext";
+import { canReadAnalytics } from "../Lib/useParishAnalytics";
 import {
   FilePen,
   FileText,
@@ -10,6 +11,7 @@ import {
   X,
   Wallet,
   BarChart3,
+  ChartNoAxesCombined,
   PiggyBank,
   ChevronLeft,
   BookOpen,
@@ -45,6 +47,7 @@ const navigationGroups = [
       { id: "income-expense", label: "Financial Ledger", Icon: BookOpen },
       { id: "budget-management", label: "Budget Management", Icon: PiggyBank },
       { id: "monthly-reports", label: "Financial Reports", Icon: BarChart3 },
+      { id: "analytics", label: "Analytics", Icon: ChartNoAxesCombined },
       { id: "outstanding-obligations", label: "Outstanding Funds", Icon: ClipboardList },
     ],
   },
@@ -91,7 +94,7 @@ export default function Sidebar({
   const handleSignOut = async () => {
     try {
       await doSignOut();
-      navigate("/login");
+      navigate("/");
     } catch (error) {
       console.error("Sign out failed:", error);
     }
@@ -230,7 +233,7 @@ export default function Sidebar({
                   <span aria-hidden="true" className="absolute inset-x-2 top-1/2 border-t border-sidebar-border" />
                 )}
               </motion.div>
-              {group.items.filter(item => item.id !== "entries" || workspace.can("finance.create")).map(({ id, label, Icon, badge }) => {
+              {group.items.filter(item => (item.id !== "entries" || workspace.can("finance.create")) && (item.id !== "analytics" || canReadAnalytics(workspace))).map(({ id, label, Icon, badge }) => {
             const isActive = activeTab === id;
 
             return (
