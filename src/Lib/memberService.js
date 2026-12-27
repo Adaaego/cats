@@ -109,8 +109,9 @@ export const members = {
   async update(workspace, id, data) {
     if (!workspace.can?.("members.edit")) throw new Error("Member edit permission is required.");
     const fullName = data.fullName.trim();
-    const phoneNumber = data.phoneNumber.trim();
-    if (!fullName || !phoneNumber) throw new Error("Name and phone number are required.");
+    // Imported members may not yet have contact details.
+    const phoneNumber = data.phoneNumber?.trim() || "";
+    if (!fullName) throw new Error("Name is required.");
     if (!["active", "inactive"].includes(data.status)) throw new Error("Invalid member status.");
     if (data.sex && !validMemberSex(data.sex)) throw new Error("Select a valid sex.");
     // Update only editable fields so the member ID and attendance links remain intact.
