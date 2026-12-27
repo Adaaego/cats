@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 
 import { members as memberService } from "../Lib/memberService";
+import MemberImport from "./MemberImport";
 import { birthdayMonths, formatBirthday } from "../Lib/birthday";
 import { exportMembersToCSV } from "../Lib/csvExports";
 
@@ -138,7 +139,7 @@ export default function MembersTab() {
 
     if (
       !formData.fullName.trim() ||
-      !formData.phoneNumber.trim() || (!editingId && !validMemberSex(formData.sex))
+      (!editingId && !validMemberSex(formData.sex))
     ) {
       return;
     }
@@ -212,7 +213,7 @@ export default function MembersTab() {
   };
 
   const handleCallMember = (phone) => {
-    window.location.href = `tel:${phone}`;
+    if (phone?.trim()) window.location.href = `tel:${phone}`;
   };
 
   const handleDeleteMember = async (id) => {
@@ -259,6 +260,7 @@ export default function MembersTab() {
           <p className="page-description mt-2">Manage your congregation directory.</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <MemberImport workspace={workspace} disabled={loading || showForm || isSubmitting} />
           <button type="button" onClick={() => exportMembersToCSV(members, exportFilename(workspace, "Members Register", ""))} className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-semibold text-foreground transition-colors hover:bg-secondary">
             <Download size={16} /> Export CSV
           </button>
@@ -363,7 +365,7 @@ export default function MembersTab() {
 
               <div>
                 <label className="block text-[14px] font-medium text-foreground mb-2" htmlFor="member-phone">
-                  Phone Number
+                  Phone Number (optional)
                 </label>
 
                 <input
@@ -382,7 +384,6 @@ export default function MembersTab() {
                     )
                   }
                   placeholder="Enter phone number"
-                  required
                   disabled={isSubmitting}
                   className="
                     w-full
@@ -582,7 +583,7 @@ export default function MembersTab() {
                   </td>
 
                   <td className="px-6 py-4 text-muted-foreground text-[14px]">
-                    {member.phoneNumber}
+                    {member.phoneNumber || "—"}
                   </td>
 
                   <td className="px-6 py-4 text-center text-sm text-muted-foreground">{memberSexLabel(member.sex)}</td>
@@ -636,6 +637,7 @@ export default function MembersTab() {
                       {workspace.can("members.edit") && <button type="button" disabled={isSubmitting} onClick={() => openEdit(member)} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm text-primary hover:bg-secondary" aria-label={`Edit ${member.fullName}`}><Pencil size={14} /> Edit</button>}
                       
                       <button
+                        disabled={!member.phoneNumber?.trim()} title={member.phoneNumber?.trim() ? "Call member" : "No phone number recorded"}
                         onClick={() =>
                           handleCallMember(
                             member.phoneNumber
@@ -656,7 +658,7 @@ export default function MembersTab() {
                           rounded-lg
                           hover:bg-background
                           transition-colors
-                        "
+                         disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <Phone
                           size={13}
@@ -745,7 +747,7 @@ export default function MembersTab() {
                   </p>
 
                   <p className="text-[13px] text-muted-foreground mt-1">
-                    {member.phoneNumber}
+                    {member.phoneNumber || "—"}
                   </p>
                 </div>
 
@@ -791,7 +793,8 @@ export default function MembersTab() {
               <div className="flex gap-2 pt-3 border-t border-border">
                       {workspace.can("members.edit") && <button type="button" disabled={isSubmitting} onClick={() => openEdit(member)} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm text-primary hover:bg-secondary" aria-label={`Edit ${member.fullName}`}><Pencil size={14} /> Edit</button>}
                 <button
-                  onClick={() =>
+                  disabled={!member.phoneNumber?.trim()} title={member.phoneNumber?.trim() ? "Call member" : "No phone number recorded"}
+                        onClick={() =>
                     handleCallMember(
                       member.phoneNumber
                     )
@@ -813,7 +816,7 @@ export default function MembersTab() {
                     rounded-xl
                     hover:bg-background
                     transition-colors
-                  "
+                   disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <Phone
                     size={13}
