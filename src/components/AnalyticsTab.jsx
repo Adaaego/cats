@@ -11,7 +11,7 @@ import { todayDate, reportingMonthForDate } from "../Lib/reportingPeriods";
 import { exportFilename } from "../Lib/exportNaming";
 import { TrendChart, SourceDonut, BudgetChart, sourceColors, serviceLabel } from "./AnalyticsCharts";
 import { chartColors as palette } from "../Lib/embleChartTheme";
-import { ServiceExplorer, ServiceHistoryInsights, MajorityInsights } from "./ServiceAnalyticsInsights";
+import { ServiceExplorer, ServiceHistoryInsights } from "./ServiceAnalyticsInsights";
 import { exportAnalyticsReport } from "../Lib/analyticsReport";
 import "./analytics.css";
 
@@ -202,7 +202,6 @@ function GivingView({ result: r, collectionLabel }) {
     <p className="an-note"><strong>Collections included:</strong> {collectionLabel}. Only services with both the selected collection and an attendance count are compared. A recorded zero is included; a missing amount is not.</p>
     <ServiceHistoryInsights rows={r.serviceDetails} giving/>
     <ServiceExplorer rows={r.serviceDetails} giving/>
-    <MajorityInsights groups={r.majorityGroups} giving/>
     <Panel title="Records included in this comparison">
       <div className="an-inline-metrics">
         <div><span>Recorded collections</span><strong>{currency(r.totalCollections)}</strong></div>
@@ -236,13 +235,12 @@ function downloadAnalytics(workspace, tab, period, kind, r, collectionLabel) {
     push("Additional counts",["Field","Count","Services recorded","Applicable services","Attendance in captured services","Share (%)"],r.extras.map(a=>[a.name,a.captured?a.count:null,a.captured,a.configured,a.denominator,a.share]));
   } else {
     push("Summary",["Matched services","Attendance","Matched collections","Collections per attendee","Unmatched collections","Unmatched services","Services without these collections"],[[r.services,r.total,r.collections,r.perAttendee,r.unpairedCollections,r.unpairedServices,r.attendanceOnly]]);
-    push("Service comparison",["Date","Service","Number","Men","Women","Unclassified adults","Children","Attendance","Collections","Per attendee"],r.paired.map(p=>[p.date,serviceName(serviceGroup(p)),p.number,p.sex?.male,p.sex?.female,p.sex?.unknown??p.adults,p.children,p.total,p.collections,p.perAttendee]));
+    push("Service comparison",["Date","Service","Number","Men","Women","Unclassified adults","Children","Attendance","Collections","Per attendee","Previous service date","Previous service number","Attendance change","Collections change (GHS)"],r.paired.map(p=>[p.date,serviceName(serviceGroup(p)),p.showServiceNumber?p.number:null,p.sex?.male,p.sex?.female,p.sex?.unknown??p.adults,p.children,p.total,p.collections,p.perAttendee,p.previous?.date,p.previous?.showServiceNumber?p.previous.number:null,p.attendanceChange,p.collectionsChange]));
     push("Collection breakdown by service",["Date","Service","Number","Collection","GHS","Share (%)"],r.paired.flatMap(p=>p.collectionSources.map(c=>[p.date,serviceName(serviceGroup(p)),p.number,c.label,c.amount,c.share])));
     push("Trend",["From","To","Attendance","Collections"],r.trend.map(p=>[p.start,p.end,p.services?p.total:null,p.services?p.collections:null]));
   }
   if(tab!=="finance"){
     if(tab==="congregation")push("Attendance by service",["Date","Service","Number","Men","Women","Unclassified adults","Children","Total"],r.serviceDetails.map(p=>[p.date,serviceName(serviceGroup(p)),p.number,p.sex?.male,p.sex?.female,p.sex?.unknown??p.adults,p.children,p.total]));
-    if(tab==="giving")push("Giving by adult attendance balance",["Service","Service number","Adult balance","Services","Average attendance","Average collections","Collections per visit"],r.majorityGroups.map(row=>[serviceName(row.group||row.type),row.number,{female:"More women",male:"More men",equal:"Equal numbers",unknown:"Breakdown incomplete / unavailable"}[row.majority],row.services,row.average,row.averageCollections,row.perAttendee]));
     push("Additional attendance by service",["Date","Service","Number","Field","Count","Share of attendance (%)"],r.serviceDetails.flatMap(p=>p.extras.map(f=>[p.date,serviceName(serviceGroup(p)),p.number,f.name,f.value,f.value!=null&&p.total>0&&f.value<=p.total?100*f.value/p.total:null])));
   }
   const cell=value=>{
