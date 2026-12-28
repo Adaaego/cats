@@ -104,7 +104,7 @@ export function TrendChart({ rows, series, unit, missing, style = "bar", title }
 
 /** The visual donut can combine small sources. Exact individual amounts stay
  * in the adjacent list, so aggregation never hides any financial entry. */
-export function SourceDonut({ rows, total, unit = "money" }) {
+export function SourceDonut({ rows, total, unit = "money", rose = false }) {
   const buildOption = useMemo(() => (theme) => {
     const shown = rows.length <= 5 ? rows : [
       ...rows.slice(0, 4),
@@ -120,7 +120,7 @@ export function SourceDonut({ rows, total, unit = "money" }) {
         ]),
       },
       series: [{
-        id: "sources", type: "pie", radius: ["65%", "93%"], center: ["50%", "50%"],
+        id: "sources", type: "pie", roseType: rose && shown.length > 1 ? "area" : undefined, radius: rose ? ["27%", "95%"] : ["65%", "93%"], center: ["50%", "50%"],
         startAngle: 90, clockwise: true, minAngle: 0,
         label: { show: false }, labelLine: { show: false },
         itemStyle: { borderWidth: 2, borderColor: theme.colors.surface, borderRadius: 3 },
@@ -130,12 +130,12 @@ export function SourceDonut({ rows, total, unit = "money" }) {
         })),
       }],
     };
-  }, [rows, total, unit]);
+  }, [rows, total, unit, rose]);
   if (!rows.length || total <= 0) return null;
-  return <div className="an-donut">
-    <EmbleChart className="an-donut-canvas" description={"Share of total by source. Total " + exact(total, unit) + ". Exact source amounts appear beside the chart."}
+  return <div className={"an-donut" + (rose ? " an-rose" : "")}>
+    <EmbleChart className="an-donut-canvas" description={(rose ? "Nightingale chart. " : "") + "Share of total by source. Total " + exact(total, unit) + ". Exact source amounts appear beside the chart."}
       buildOption={buildOption}/>
-    <div className="an-donut-center" aria-hidden="true"><span>Total</span><strong>{compact(total, unit)}</strong></div>
+    {!rose && <div className="an-donut-center" aria-hidden="true"><span>Total</span><strong>{compact(total, unit)}</strong></div>}
   </div>;
 }
 
@@ -211,4 +211,68 @@ export function GivingScatter({ rows }) {
       buildOption={buildOption}/>
     {zoom && <p className="an-note">Drag the slider handles to focus on a range of attendance figures.</p>}
   </>;
+}
+
+// Each attendance group contributes exactly once to the same bar. A service
+// without a recorded split still shows its adult count as unclassified.
+export const attendanceGroups = [
+  { key: "male", label: "Male adults", color: chartColors.male, value: row => row.sex?.male ?? 0 },
+  { key: "female", label: "Female adults", color: chartColors.female, value: row => row.sex?.female ?? 0 },
+  { key: "unknown", label: "Adults not classified", color: chartColors.unknown, value: row => row.sex?.unknown ?? row.adults },
+  { key: "children", label: "Children", color: chartColors.child, value: row => row.children },
+];
+
+export function serviceLabel(row) {
+  return date(row.date) + " · " + (serviceLabels[row.type] || "Service") + (row.showServiceNumber || row.number !== "1" ? " · Service " + row.number : "");
+}
+
+// The two aligned panels share service dates, but never a numeric scale.
+// Ghana cedis and people are different units. Equal bar heights between
+// panels are not evidence of equal values or a causal relationship.
+export function ServiceTimelineChart({ rows, giving = false }) {
+  const shown = useMemo(() => rows.slice(-10), [rows]);
+  const buildOption = useMemo(() => (theme, width) => {
+    const labels = shown.map(row => row.date.slice(8) + "/" + row.date.slice(5,7) +
+      "\n" + (serviceLabels[row.type] || "Other").slice(0,3) + (row.showServiceNumber || row.number !== "1" ? " " + row.number : ""));
+    const x = index => ({
+      ...categoryAxis(shown.map((row,i) => ({...row,label:labels[i]})),theme,width,false),
+      gridIndex:index, axisLabel: { color:theme.colors.muted, fontSize:11, interval:"auto", hideOverlap:true,
+        show: !giving || index === 1, margin:10 },
+    });
+    return {
+      grid: giving ? [
+        {left:10,right:12,top:15,height:"36%",containLabel:true},
+        {left:10,right:12,top:"55%",bottom:8,containLabel:true},
+      ] : {left:8,right:12,top:16,bottom:8,containLabel:true},
+      xAxis: giving ? [x(0),x(1)] : x(0),
+      yAxis: giving ? [
+        {...valueAxis(theme,v=>compact(v,"count"),true),gridIndex:0},
+        {...valueAxis(theme,v=>compact(v,"money")),gridIndex:1},
+      ] : valueAxis(theme,v=>compact(v,"count"),true),
+      tooltip: {trigger:"axis",axisPointer:{type:"shadow"},formatter:params=>{
+        const row = shown[params[0]?.dataIndex];
+        if(!row)return "";
+        return tooltip(serviceLabel(row), [
+          {label:"Total attendance",value:exact(row.total,"count")},
+          ...attendanceGroups.map(group=>({label:group.label,
+            value:!row.sex && ["male","female"].includes(group.key) ? "Not recorded" : exact(group.value(row),"count")})),
+          ...(giving ? [{label:"Collections",value:exact(row.collections,"money")}] : []),
+        ]);
+      }},
+      series:[
+        ...attendanceGroups.map(group=>({id:group.key,name:group.label,type:"bar",
+          stack:"attendance",xAxisIndex:0,yAxisIndex:0,barMaxWidth:42,
+          data:shown.map(row=>group.value(row)),itemStyle:{color:group.color}})),
+        ...(giving ? [{id:"collections",name:"Collections",type:"bar",xAxisIndex:1,yAxisIndex:1,
+          barMaxWidth:42,itemStyle:{color:chartColors.giving,borderRadius:[4,4,0,0]},
+          data:shown.map(row=>row.collections)}] : []),
+      ],
+    };
+  }, [shown,giving]);
+  return <div className="an-service-chart">
+    <div className="an-legend">{attendanceGroups.map(group=><span key={group.key}><i style={{background:group.color}}/>{group.label}</span>)}
+      {giving&&<span><i style={{background:chartColors.giving}}/>Collections (GHS, lower chart)</span>}</div>
+    <EmbleChart className={"an-chart-frame "+(giving?"an-aligned-chart":"an-attendance-chart")}
+      description={"Attendance composition by service"+(giving?" and collections on a separate Ghana cedi axis.":".")+" Exact values are in the comparison table."} buildOption={buildOption}/>
+  </div>;
 }
