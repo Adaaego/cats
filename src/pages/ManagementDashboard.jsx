@@ -12,6 +12,8 @@ import ParishOverviewTab from "../components/ParishOverviewTab";
 import Sidebar from "../components/Sidebar";
 import AnalyticsTab from "../components/AnalyticsTab";
 import { canReadAnalytics } from "../Lib/useParishAnalytics";
+import { canReadAuditRegister } from "../Lib/auditRegisterService";
+import AuditActivityTab from "../components/AuditActivityTab";
 import AttendanceTab from "../components/AttendanceTab";
 import MembersTab from "../components/MembersTab";
 import NewEntriesTab from "../components/NewEntriesTab";
@@ -32,6 +34,7 @@ const DASHBOARD_TABS = {
   analytics: AnalyticsTab,
   entries: NewEntriesTab,
   records: RecordsTab,
+  "audit-activity": AuditActivityTab,
   balances: BalancesTab,
   "income-expense": IncomeAndExpenseTab,
   "budget-management": BudgetManagementTab,
@@ -71,10 +74,10 @@ export default function Dashboard() {
   if (!workspace.authorized) return null;
   // Remount all tab state and listeners when the account or permissions change.
   const key = JSON.stringify([authUser?.uid, workspace.organizationId, workspace.tenantId, workspace.permissions]);
-  return <DashboardContent key={key} canCreate={workspace.can("finance.create")} canAnalytics={canReadAnalytics(workspace)} />;
+  return <DashboardContent key={key} canCreate={workspace.can("finance.create")} canAnalytics={canReadAnalytics(workspace)} canAudit={canReadAuditRegister(workspace)} />;
 }
 
-function DashboardContent({ canCreate, canAnalytics }) {
+function DashboardContent({ canCreate, canAnalytics, canAudit }) {
   // The first page for authorized parish administrators is a summary,
   // not a transaction form. Other roles retain their existing entry point.
   const defaultTab = canAnalytics ? "overview" : canCreate ? "entries" : "records";
@@ -105,7 +108,7 @@ function DashboardContent({ canCreate, canAnalytics }) {
   // or unnecessarily restart its Firestore subscriptions.
 
   const handleTabChange = (nextTab) => {
-    if (!Object.hasOwn(DASHBOARD_TABS, nextTab) || (nextTab === "entries" && !canCreate) || (["analytics", "overview"].includes(nextTab) && !canAnalytics)) return;
+    if (!Object.hasOwn(DASHBOARD_TABS, nextTab) || (nextTab === "entries" && !canCreate) || (["analytics", "overview"].includes(nextTab) && !canAnalytics) || (nextTab === "audit-activity" && !canAudit)) return;
 
     const currentIndex = TAB_ORDER.indexOf(displayedTab.current);
     const nextIndex = TAB_ORDER.indexOf(nextTab);
