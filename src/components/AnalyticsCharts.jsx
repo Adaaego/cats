@@ -227,20 +227,20 @@ export const attendanceGroups = [
 ];
 
 export function serviceTitle(row) {
-  return serviceName(serviceGroup(row)) + (row.showServiceNumber || (row.number && row.number !== "1") ? " · Service " + row.number : "");
+  return serviceName(serviceGroup(row)) + (row.showServiceNumber ? " " + row.number : "");
 }
 export function serviceLabel(row) {
   return date(row.date) + " · " + serviceTitle(row);
 }
 
 // The two aligned panels share service dates, but never a numeric scale.
-// Ghana cedis and people are different units. Equal bar heights between
-// panels are not evidence of equal values or a causal relationship.
+// Ghana cedis and people are different units. Their movement can be
+// compared visually, without implying a shared scale or causation.
 export function ServiceTimelineChart({ rows, giving = false }) {
   const shown = useMemo(() => rows.slice(-10), [rows]);
   const buildOption = useMemo(() => (theme, width) => {
     const labels = shown.map(row => row.date.slice(8) + "/" + row.date.slice(5,7) +
-      "\n" + shortService(row) + (row.showServiceNumber || row.number !== "1" ? " " + row.number : ""));
+      "\n" + shortService(row) + (row.showServiceNumber ? " " + row.number : ""));
     const x = index => ({
       ...categoryAxis(shown.map((row,i) => ({...row,label:labels[i]})),theme,width,false),
       gridIndex:index, axisLabel: { color:theme.colors.muted, fontSize:11, interval:"auto", hideOverlap:true,
@@ -248,15 +248,15 @@ export function ServiceTimelineChart({ rows, giving = false }) {
     });
     return {
       grid: giving ? [
-        {left:10,right:12,top:15,height:"36%",containLabel:true},
-        {left:10,right:12,top:"55%",bottom:8,containLabel:true},
+        {left:width<420?73:90,right:16,top:15,height:"35%",containLabel:false},
+        {left:width<420?73:90,right:16,top:"55%",bottom:48,containLabel:false},
       ] : {left:8,right:12,top:16,bottom:8,containLabel:true},
       xAxis: giving ? [x(0),x(1)] : x(0),
       yAxis: giving ? [
         {...valueAxis(theme,v=>compact(v,"count"),true),gridIndex:0},
         {...valueAxis(theme,v=>compact(v,"money")),gridIndex:1},
       ] : valueAxis(theme,v=>compact(v,"count"),true),
-      tooltip: {trigger:"axis",axisPointer:{type:"shadow"},formatter:params=>{
+      tooltip: {trigger:"axis",axisPointer:{type:giving?"line":"shadow"},formatter:params=>{
         const row = shown[dataIndex(params)];
         if(!row)return "";
         return tooltip(serviceLabel(row), [
@@ -266,20 +266,25 @@ export function ServiceTimelineChart({ rows, giving = false }) {
           ...(giving ? [{label:"Collections",value:exact(row.collections,"money")}] : []),
         ]);
       }},
-      series:[
+      series:giving ? [
+        {id:"attendance-total",name:"Attendance (people)",type:"line",xAxisIndex:0,yAxisIndex:0,
+          data:shown.map(row=>row.total),symbol:"circle",symbolSize:7,showSymbol:true,
+          lineStyle:{width:2.5,color:chartColors.male},itemStyle:{color:chartColors.male},
+          areaStyle:{color:gradient(chartColors.male)}},
+        {id:"collections",name:"Collections (GHS)",type:"line",xAxisIndex:1,yAxisIndex:1,
+          data:shown.map(row=>row.collections),symbol:"circle",symbolSize:7,showSymbol:true,
+          lineStyle:{width:2.5,color:chartColors.giving},itemStyle:{color:chartColors.giving},
+          areaStyle:{color:gradient(chartColors.giving)}},
+      ] : [
         ...attendanceGroups.map(group=>({id:group.key,name:group.label,type:"bar",
           stack:"attendance",xAxisIndex:0,yAxisIndex:0,barMaxWidth:42,
           data:shown.map(row=>group.value(row)),itemStyle:{color:group.color}})),
-        ...(giving ? [{id:"collections",name:"Collections",type:"bar",xAxisIndex:1,yAxisIndex:1,
-          barMaxWidth:42,itemStyle:{color:chartColors.giving,borderRadius:[4,4,0,0]},
-          data:shown.map(row=>row.collections)}] : []),
       ],
     };
   }, [shown,giving]);
   return <div className="an-service-chart">
-    <div className="an-legend">{attendanceGroups.map(group=><span key={group.key}><i style={{background:group.color}}/>{group.label}</span>)}
-      {giving&&<span><i style={{background:chartColors.giving}}/>Collections (GHS, lower chart)</span>}</div>
+    <div className="an-legend">{giving?<><span><i style={{background:chartColors.male}}/>Attendance (people, upper chart)</span><span><i style={{background:chartColors.giving}}/>Collections (GHS, lower chart)</span></>:attendanceGroups.map(group=><span key={group.key}><i style={{background:group.color}}/>{group.label}</span>)}</div>
     <EmbleChart className={"an-chart-frame "+(giving?"an-aligned-chart":"an-attendance-chart")}
-      description={"Attendance composition by service"+(giving?" and collections on a separate Ghana cedi axis.":".")+" Exact values are in the comparison table."} buildOption={buildOption}/>
+      description={(giving?"Attendance and collections trend by service, on separate people and Ghana cedi axes.":"Attendance composition by service.")+" Exact values are in the comparison table."} buildOption={buildOption}/>
   </div>;
 }
