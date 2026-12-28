@@ -8,6 +8,7 @@ import {
   useReducedMotion,
 } from "motion/react";
 
+import ParishOverviewTab from "../components/ParishOverviewTab";
 import Sidebar from "../components/Sidebar";
 import AnalyticsTab from "../components/AnalyticsTab";
 import { canReadAnalytics } from "../Lib/useParishAnalytics";
@@ -27,13 +28,14 @@ import OutstandingObligationsTab from "../components/OutstandingObligationsTab";
 // Their order determines the direction of the page transition.
 
 const DASHBOARD_TABS = {
+  overview: ParishOverviewTab,
+  analytics: AnalyticsTab,
   entries: NewEntriesTab,
   records: RecordsTab,
   balances: BalancesTab,
   "income-expense": IncomeAndExpenseTab,
   "budget-management": BudgetManagementTab,
   "monthly-reports": MonthlyReportsTab,
-  analytics: AnalyticsTab,
   "chart-of-accounts": ChartOfAccountsTab,
   "outstanding-obligations": OutstandingObligationsTab,
   members: MembersTab,
@@ -73,8 +75,11 @@ export default function Dashboard() {
 }
 
 function DashboardContent({ canCreate, canAnalytics }) {
+  // The first page for authorized parish administrators is a summary,
+  // not a transaction form. Other roles retain their existing entry point.
+  const defaultTab = canAnalytics ? "overview" : canCreate ? "entries" : "records";
   const [navigation, setNavigation] = useState({
-    activeTab: canCreate ? "entries" : "records",
+    activeTab: defaultTab,
     direction: 1,
   });
 
@@ -84,7 +89,7 @@ function DashboardContent({ canCreate, canAnalytics }) {
   // This keeps transition direction consistent when users select
   // several tabs before the current exit animation finishes.
 
-  const displayedTab = useRef(canCreate ? "entries" : "records");
+  const displayedTab = useRef(defaultTab);
 
   const { activeTab, direction } = navigation;
 
@@ -100,7 +105,7 @@ function DashboardContent({ canCreate, canAnalytics }) {
   // or unnecessarily restart its Firestore subscriptions.
 
   const handleTabChange = (nextTab) => {
-    if (!Object.hasOwn(DASHBOARD_TABS, nextTab) || (nextTab === "entries" && !canCreate) || (nextTab === "analytics" && !canAnalytics)) return;
+    if (!Object.hasOwn(DASHBOARD_TABS, nextTab) || (nextTab === "entries" && !canCreate) || (["analytics", "overview"].includes(nextTab) && !canAnalytics)) return;
 
     const currentIndex = TAB_ORDER.indexOf(displayedTab.current);
     const nextIndex = TAB_ORDER.indexOf(nextTab);
@@ -163,7 +168,7 @@ function DashboardContent({ canCreate, canAnalytics }) {
                 }
               }}
             >
-              <ActiveTab />
+              <ActiveTab {...(activeTab === "overview" ? { onNavigate: handleTabChange } : {})} />
             </motion.div>
           </AnimatePresence>
         </div>
