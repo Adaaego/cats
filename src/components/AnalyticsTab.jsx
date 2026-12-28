@@ -6,7 +6,7 @@ import { useOrganization } from "../firebase/organizationContext";
 import ReportingPeriodsGate from "./ReportingPeriodsGate";
 import { canReadAnalytics, useParishAnalytics } from "../Lib/useParishAnalytics";
 import { analyticsPeriod, attendanceDataset, congregationAnalytics, financialAnalytics,
-  givingAnalytics, givingCollectionOptions, MONTHS } from "../Lib/parishAnalytics";
+  givingAnalytics, givingCollectionOptions, serviceName, serviceGroup, serviceFilterOptions, MONTHS } from "../Lib/parishAnalytics";
 import { todayDate, reportingMonthForDate } from "../Lib/reportingPeriods";
 import { exportFilename } from "../Lib/exportNaming";
 import { TrendChart, SourceDonut, BudgetChart, sourceColors, serviceLabel } from "./AnalyticsCharts";
@@ -16,7 +16,6 @@ import { exportAnalyticsReport } from "../Lib/analyticsReport";
 import "./analytics.css";
 
 const TABS = [["finance", "Finances"], ["congregation", "Attendance"], ["giving", "Attendance & Giving"]];
-const KINDS = { all: "All services", sunday: "Sunday services", midweek: "Midweek services", special: "Special services", unknown: "Other recorded services" };
 const numeric = (value, decimals = 0) => value == null ? "—" : value.toLocaleString("en-GH",{ minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 const currency = value => value == null ? "—" : (value < 0 ? "−" : "") + "GH₵ " + numeric(Math.abs(value),2);
 const readableDate = value => new Date(value+"T00:00:00Z").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"});
@@ -100,7 +99,7 @@ function FinancialView({ result: r, period }) {
     </div>
     <div className="an-grid">
       <Panel title="Collections by service" description="Share of service collections only, excluding standalone income.">
-        {r.collectionTotal>0?<div className="an-rank an-rank-unlimited">{r.collectionsByService.filter(row=>row.amount>0).map((row,i)=><div key={row.type} className="an-rank-row"><div className="an-rank-label"><span>{KINDS[row.type]}</span><strong>{currency(row.amount)}</strong><span>{pct(row.share)}</span></div><div className="an-track"><div style={{width:row.share+"%",background:sourceColors[i]}}/></div></div>)}</div>:<Empty>No service collections for this period.</Empty>}
+        {r.collectionTotal>0?<div className="an-rank an-rank-unlimited">{r.collectionServiceDays.filter(row=>row.amount>0).map((row,i)=><div key={row.id} className="an-rank-row"><div className="an-rank-label"><span>{row.label}</span><strong>{currency(row.amount)}</strong><span>{pct(row.share)}</span></div><div className="an-track"><div style={{width:row.share+"%",background:sourceColors[i%sourceColors.length]}}/></div></div>)}</div>:<Empty>No service collections for this period.</Empty>}
       </Panel>
       <Panel title="Where the church's money is held" description="Current balances, regardless of the selected reporting period.">
         {r.walletRows.length?<div className="an-table-wrap"><table><thead><tr><th>Wallet</th><th>Current balance</th></tr></thead><tbody>{r.walletRows.map(row=><tr key={row.id}><td>{row.name}</td><td>{currency(row.amount)}</td></tr>)}</tbody></table></div>:<Empty>No wallets recorded.</Empty>}
@@ -166,7 +165,7 @@ function CongregationView({ result: r, period }) {
       <Composition result={r}/>
       <Panel title="Attendance by service type">
         {r.serviceTypes.length ? <div className="an-table-wrap"><table><thead><tr><th>Service</th><th>Services</th><th>Attendance</th><th>Average</th></tr></thead><tbody>
-          {r.serviceTypes.map(row=><tr key={row.type}><td>{KINDS[row.type] || "Other services"}</td><td>{numeric(row.services)}</td><td>{numeric(row.total)}</td><td>{numeric(row.average,1)}</td></tr>)}</tbody></table></div>:<Empty>No attendance recorded.</Empty>}
+          {r.serviceTypes.map(row=><tr key={row.id}><td>{row.label}</td><td>{numeric(row.services)}</td><td>{numeric(row.total)}</td><td>{numeric(row.average,1)}</td></tr>)}</tbody></table></div>:<Empty>No attendance recorded.</Empty>}
       </Panel>
     </div>
     <ServiceExplorer key={period.label} rows={r.serviceDetails}/>
@@ -206,9 +205,9 @@ function GivingView({ result: r, collectionLabel }) {
     <MajorityInsights groups={r.majorityGroups} giving/>
     <Panel title="Records included in this comparison">
       <div className="an-inline-metrics">
-        <div><span>Recorded collections (selected types)</span><strong>{currency(r.totalCollections)}</strong></div>
+        <div><span>Recorded collections</span><strong>{currency(r.totalCollections)}</strong></div>
         <div><span>Collections without attendance recorded</span><strong>{currency(r.unpairedCollections)}</strong><small>{r.unpairedServices} services</small></div>
-        <div><span>Services without selected collections</span><strong>{numeric(r.attendanceOnly)}</strong></div>
+        <div><span>Services without these collections</span><strong>{numeric(r.attendanceOnly)}</strong></div>
       </div>
       <p className="an-note">Standalone donations, pledges and other income are not included. Services with zero attendance are left out of the giving-per-visit average. A change in attendance does not necessarily explain a change in collections.</p>
     </Panel>
@@ -218,12 +217,12 @@ function GivingView({ result: r, collectionLabel }) {
 // Export only aggregated analytics and the paired service totals (no personal
 // names or member IDs). Guard user-configured labels against CSV formulas.
 function downloadAnalytics(workspace, tab, period, kind, r, collectionLabel) {
-  const rows=[["Parish",workspace.organization?.name || "Parish"],["Analytics",TABS.find(t=>t[0]===tab)[1]],["From",period.range.start],["To",period.range.end],["Service type",tab==="finance"?"All":KINDS[kind]],...(tab==="giving"?[["Collections",collectionLabel]]:[]),[]];
+  const rows=[["Parish",workspace.organization?.name || "Parish"],["Analytics",TABS.find(t=>t[0]===tab)[1]],["From",period.range.start],["To",period.range.end],["Service type",tab==="finance"?"All":serviceName(kind)],...(tab==="giving"?[["Collections",collectionLabel]]:[]),[]];
   const push=(heading,headers,values)=>rows.push([heading],headers,...values,[]);
   if (tab==="finance") {
     push("Summary",["Metric","Selected (GHS)","Previous (GHS)"],[["Income",r.income,r.previous.income],["Expenditure",r.expense,r.previous.expense],["Surplus / deficit",r.surplus,r.previous.surplus],["Cash received less cash paid",r.cashMovement,null],["Service collections",r.collectionTotal,null],["Money still to pay",r.obligations?.balance,null],["Current wallet balance (today)",r.walletBalance,null]]);
     push("Current wallets",["Wallet","GHS"],r.walletRows.map(row=>[row.name,row.amount]));
-    push("Collections by service",["Service","GHS","Share (%)"],r.collectionsByService.map(row=>[KINDS[row.type],row.amount,row.share]));
+    push("Collections by service",["Service","GHS","Share (%)"],r.collectionServiceDays.map(row=>[row.label,row.amount,row.share]));
     push("Expenses as a share of income",["Percent"],[[r.expenseShare]]);
     push("Trend",["From","To","Income","Expenditure","Surplus"],r.trend.map(p=>[p.start,p.end,p.income,p.expense,p.surplus]));
     for (const [label,list] of [["Income sources",r.incomeSources],["Expense sources",r.expenseSources]]) push(label,["Account","GHS","Share (%)"],list.map(a=>[a.label,a.amount,a.share]));
@@ -233,18 +232,18 @@ function downloadAnalytics(workspace, tab, period, kind, r, collectionLabel) {
   } else if(tab==="congregation") {
     push("Attendance",["Metric","Count"],[["Services with headcounts",r.services],["Total attendance",r.services?r.total:null],["Adults",r.services?r.adults:null],["Men",r.services?r.male:null],["Women",r.services?r.female:null],["Adults not classified",r.services?r.unknownAdults:null],["Children",r.services?r.children:null],["Average per service",r.average],["Adult visitor visits",r.visitors],["Services recording adult visitors",r.visitorServices],["Different members who attended",r.participation.sessions?r.participation.unique:null],["Attendance among listed members (%)",r.participation.rate],["Excluded provisional/incomplete records",r.excluded.length]]);
     push("Trend",["From","To","Adults","Children","Attendance"],r.trend.map(p=>[p.start,p.end,p.services?p.adults:null,p.services?p.children:null,p.services?p.total:null]));
-    push("Attendance by service type",["Service","Services","Attendance","Average"],r.serviceTypes.map(row=>[KINDS[row.type],row.services,row.total,row.average]));
+    push("Attendance by service type",["Service","Services","Attendance","Average"],r.serviceTypes.map(row=>[row.label,row.services,row.total,row.average]));
     push("Additional counts",["Field","Count","Services recorded","Applicable services","Attendance in captured services","Share (%)"],r.extras.map(a=>[a.name,a.captured?a.count:null,a.captured,a.configured,a.denominator,a.share]));
   } else {
-    push("Summary",["Matched services","Attendance","Matched collections","Collections per attendee","Unmatched collections","Unmatched services","Services without selected collections"],[[r.services,r.total,r.collections,r.perAttendee,r.unpairedCollections,r.unpairedServices,r.attendanceOnly]]);
-    push("Service comparison",["Date","Service","Number","Men","Women","Unclassified adults","Children","Attendance","Collections","Per attendee"],r.paired.map(p=>[p.date,p.type,p.number,p.sex?.male,p.sex?.female,p.sex?.unknown??p.adults,p.children,p.total,p.collections,p.perAttendee]));
-    push("Collection breakdown by service",["Date","Service","Number","Collection","GHS","Share (%)"],r.paired.flatMap(p=>p.collectionSources.map(c=>[p.date,p.type,p.number,c.label,c.amount,c.share])));
+    push("Summary",["Matched services","Attendance","Matched collections","Collections per attendee","Unmatched collections","Unmatched services","Services without these collections"],[[r.services,r.total,r.collections,r.perAttendee,r.unpairedCollections,r.unpairedServices,r.attendanceOnly]]);
+    push("Service comparison",["Date","Service","Number","Men","Women","Unclassified adults","Children","Attendance","Collections","Per attendee"],r.paired.map(p=>[p.date,serviceName(serviceGroup(p)),p.number,p.sex?.male,p.sex?.female,p.sex?.unknown??p.adults,p.children,p.total,p.collections,p.perAttendee]));
+    push("Collection breakdown by service",["Date","Service","Number","Collection","GHS","Share (%)"],r.paired.flatMap(p=>p.collectionSources.map(c=>[p.date,serviceName(serviceGroup(p)),p.number,c.label,c.amount,c.share])));
     push("Trend",["From","To","Attendance","Collections"],r.trend.map(p=>[p.start,p.end,p.services?p.total:null,p.services?p.collections:null]));
   }
   if(tab!=="finance"){
-    if(tab==="congregation")push("Attendance by service",["Date","Service","Number","Men","Women","Unclassified adults","Children","Total"],r.serviceDetails.map(p=>[p.date,p.type,p.number,p.sex?.male,p.sex?.female,p.sex?.unknown??p.adults,p.children,p.total]));
-    if(tab==="giving")push("Giving by adult attendance balance",["Service","Service number","Adult balance","Services","Average attendance","Average collections","Collections per visit"],r.majorityGroups.map(row=>[row.type,row.number,{female:"More women",male:"More men",equal:"Equal numbers",unknown:"Breakdown incomplete / unavailable"}[row.majority],row.services,row.average,row.averageCollections,row.perAttendee]));
-    push("Additional attendance by service",["Date","Service","Number","Field","Count","Share of attendance (%)"],r.serviceDetails.flatMap(p=>p.extras.map(f=>[p.date,p.type,p.number,f.name,f.value,f.value!=null&&p.total>0&&f.value<=p.total?100*f.value/p.total:null])));
+    if(tab==="congregation")push("Attendance by service",["Date","Service","Number","Men","Women","Unclassified adults","Children","Total"],r.serviceDetails.map(p=>[p.date,serviceName(serviceGroup(p)),p.number,p.sex?.male,p.sex?.female,p.sex?.unknown??p.adults,p.children,p.total]));
+    if(tab==="giving")push("Giving by adult attendance balance",["Service","Service number","Adult balance","Services","Average attendance","Average collections","Collections per visit"],r.majorityGroups.map(row=>[serviceName(row.group||row.type),row.number,{female:"More women",male:"More men",equal:"Equal numbers",unknown:"Breakdown incomplete / unavailable"}[row.majority],row.services,row.average,row.averageCollections,row.perAttendee]));
+    push("Additional attendance by service",["Date","Service","Number","Field","Count","Share of attendance (%)"],r.serviceDetails.flatMap(p=>p.extras.map(f=>[p.date,serviceName(serviceGroup(p)),p.number,f.name,f.value,f.value!=null&&p.total>0&&f.value<=p.total?100*f.value/p.total:null])));
   }
   const cell=value=>{
     if(typeof value==="number")return Number.isFinite(value)?String(Math.round(value*100)/100):"";
@@ -275,11 +274,15 @@ function AnalyticsContent({ settings }) {
     try { return attendanceDataset(data.attendanceRecords,data["service-records"]); }
     catch (e) { return {error:e.message}; }
   },[data,tab]);
+  const serviceOptions=useMemo(()=>serviceFilterOptions(attendance && !attendance.error
+    ? attendance : {events:[],groups:[]}),[attendance]);
+  // If a parish or available records change, do not retain a hidden weekday filter.
+  const visibleKind=serviceOptions.some(row=>row.id===kind)?kind:"all";
   const options=useMemo(()=>{
     if(!attendance||attendance.error||!period||tab!=="giving")return [];
-    try { return givingCollectionOptions(attendance,period,kind); }
+    try { return givingCollectionOptions(attendance,period,visibleKind); }
     catch { return []; } // The calculation below reports malformed records.
-  },[attendance,period,kind,tab]);
+  },[attendance,period,visibleKind,tab]);
   const selectedCollection=options.some(row=>row.id===collection)?collection:"all";
   const collectionLabel=options.find(row=>row.id===selectedCollection)?.label||"All collections";
   const result=useMemo(()=>{
@@ -287,21 +290,21 @@ function AnalyticsContent({ settings }) {
     try {
       if(tab==="finance")return {value:financialAnalytics(data,period)};
       if(attendance?.error)throw new Error(attendance.error);
-      return {value:tab==="congregation"?congregationAnalytics(attendance,data.members,period,kind):givingAnalytics(attendance,period,kind,selectedCollection)};
+      return {value:tab==="congregation"?congregationAnalytics(attendance,data.members,period,visibleKind):givingAnalytics(attendance,period,visibleKind,selectedCollection)};
     } catch (e) { console.error("Unable to calculate analytics:",e);return {error:e.message}; }
-  },[data,period,kind,tab,attendance,selectedCollection]);
+  },[data,period,visibleKind,tab,attendance,selectedCollection]);
   const ready=Boolean(result?.value && !error);
   async function printAnalytics(){
     setExportError("");
     if(!ready)return;
     try {
-      await exportAnalyticsReport({source:reportContent.current,workspace,title:TABS.find(t=>t[0]===tab)[1],period,serviceType:tab==="finance"?"All income and expenses":KINDS[kind]+(tab==="giving"?" · "+collectionLabel:"")});
+      await exportAnalyticsReport({source:reportContent.current,workspace,title:TABS.find(t=>t[0]===tab)[1],period,serviceType:tab==="finance"?"All income and expenses":serviceName(visibleKind)+(tab==="giving"?" · "+collectionLabel:"")});
     } catch(err){setExportError(err.message);}
   }
   const years=Array.from({length:Math.max(1,current.year-1999)},(_,i)=>current.year-i);
   return <div className="emble-analytics">
     <header className="an-header"><div><p className="eyebrow text-primary mb-2">Parish insights</p><h2 className="page-heading">Analytics</h2><p className="page-description mt-2">See how the church is doing financially, who attends and how collections change.</p></div>
-      <div className="an-actions"><button type="button" className="an-secondary" onClick={retry}><RefreshCw size={16}/>Refresh</button><button type="button" className="an-secondary" disabled={!ready} onClick={()=>downloadAnalytics(workspace,tab,period,kind,result.value,collectionLabel)}><Download size={16}/>Export CSV</button><button type="button" className="an-primary" disabled={!ready} onClick={printAnalytics}><FileText size={16}/>Export PDF</button></div></header>
+      <div className="an-actions"><button type="button" className="an-secondary" onClick={retry}><RefreshCw size={16}/>Refresh</button><button type="button" className="an-secondary" disabled={!ready} onClick={()=>downloadAnalytics(workspace,tab,period,visibleKind,result.value,collectionLabel)}><Download size={16}/>Export CSV</button><button type="button" className="an-primary" disabled={!ready} onClick={printAnalytics}><FileText size={16}/>Export PDF</button></div></header>
     {exportError&&<p className="an-note an-negative" role="alert">{exportError}</p>}
     <nav aria-label="Analytics sections" className="an-tabs">{TABS.map(([id,label])=><button key={id} type="button" aria-current={id===tab?"page":undefined} onClick={()=>setTab(id)}>{label}</button>)}</nav>
     <div className="an-card an-filter">
@@ -311,7 +314,7 @@ function AnalyticsContent({ settings }) {
         {selection.type==="weekly"?<label>Date in week<input type="date" max={today} value={selection.weekDate} onChange={e=>update("weekDate",e.target.value)}/></label>:<><label>Year<select value={selection.year} onChange={e=>update("year",Number(e.target.value))}>{years.map(year=><option key={year}>{year}</option>)}</select></label>
           {selection.type==="monthly"&&<label>Month<select value={selection.month} onChange={e=>update("month",Number(e.target.value))}>{MONTHS.map((name,i)=><option key={name} value={i}>{name}</option>)}</select></label>}
           {selection.type==="quarterly"&&<label>Quarter<select value={selection.quarter} onChange={e=>update("quarter",Number(e.target.value))}>{[0,1,2,3].map(i=><option key={i} value={i}>Q{i+1} ({MONTHS[i*3].slice(0,3)}–{MONTHS[i*3+2].slice(0,3)})</option>)}</select></label>}</>}
-        {tab!=="finance"&&<label>Service type<select value={kind} onChange={e=>{setKind(e.target.value);setCollection("all");}}>{Object.entries(KINDS).filter(([id])=>id!=="unknown").map(([id,label])=><option value={id} key={id}>{label}</option>)}</select></label>}
+        {tab!=="finance"&&<label>Service type<select aria-label="Service type" value={visibleKind} onChange={e=>{setKind(e.target.value);setCollection("all");}}>{serviceOptions.map(({id,label})=><option value={id} key={id}>{label}</option>)}</select></label>}
         {tab==="giving"&&<label>Collections to compare<select value={selectedCollection} onChange={e=>setCollection(e.target.value)}><option value="all">All collections</option>{options.map(row=><option key={row.id} value={row.id}>{row.label}</option>)}</select></label>}
       </div>
       <p className="an-note"><strong>{period?.label || "Period has not started"}</strong>{period?.partial?" · To date":""}{period?" · Previous: "+period.previousLabel:""}</p>
