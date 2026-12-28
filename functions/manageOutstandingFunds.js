@@ -1,6 +1,7 @@
 /* eslint-disable max-len, require-jsdoc, object-curly-spacing, indent, operator-linebreak */
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
+const {queueAssessmentIncome, finishAssessmentIncome} = require("./assessmentIncomeRefresh");
 const {createHash} = require("node:crypto");
 
 const fail = (message) => {
@@ -363,7 +364,7 @@ function applySettlementCorrection(tx, org, entryRef, correction, auditId) {
       next.map((w) => w.walletName).join(", "), ...metadata});
 }
 
-async function amendFund(tx, org, p, pay, actor, uid) {
+async function amendFund(tx, db, org, p, pay, actor, uid) {
   const caseId = id(p.caseId);
   const caseRef = org.collection(pay ? "outstanding_obligations" : "outstanding_receivables").doc(caseId);
   const receiptCollection = pay ? "obligation_payments" : "receivable_receipts";
@@ -459,7 +460,9 @@ async function amendFund(tx, org, p, pay, actor, uid) {
       settlementBefore: correction.oldTotal / 100, settlementAfter: correction.total / 100,
       wallets: correction.changes.map(({walletId, walletName, delta, before, after}, i) =>
         ({walletId, walletName, delta, before, after, amountBefore: correction.old[i].amount, amountAfter: correction.next[i].amount}))} : {})});
-  return {caseId, revision: nextRevision, auditId: auditRef.id};
+  const assessmentQueued = !pay && !!correction &&
+    queueAssessmentIncome(tx, db, p.organizationId, [entry.date]);
+  return {caseId, revision: nextRevision, auditId: auditRef.id, assessmentQueued};
 }
 
 exports.manageOutstandingFunds = onCall(async (request) => {
@@ -470,7 +473,7 @@ exports.manageOutstandingFunds = onCall(async (request) => {
     fail("Unknown outstanding funds action.");
   }
   const db = getFirestore();
-  return db.runTransaction(async (tx) => {
+  const result = await db.runTransaction(async (tx) => {
     const {org, uid, actor, role} = await authorize(tx, db, request, p.organizationId);
     if (amendment && role !== "admin") {
       denied();
@@ -506,7 +509,7 @@ exports.manageOutstandingFunds = onCall(async (request) => {
     }
 
     if (amendment) {
-      const result = await amendFund(tx, org, p, pay, actor, uid);
+      const result = await amendFund(tx, db, org, p, pay, actor, uid);
       tx.create(operation, {uid, fingerprint, result, createdAt: stamp()});
       return result;
     }
@@ -616,7 +619,10 @@ exports.manageOutstandingFunds = onCall(async (request) => {
     } else {
       tx.update(caseRef, update);
     }
+    result.assessmentQueued = !pay && amount > 0 &&
+      queueAssessmentIncome(tx, db, p.organizationId, [date]);
     tx.create(operation, {uid, fingerprint, result, createdAt: stamp()});
     return result;
   });
+  return finishAssessmentIncome(db, p.organizationId, result);
 });
