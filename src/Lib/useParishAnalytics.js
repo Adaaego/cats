@@ -8,7 +8,7 @@ import { disposeSubscriptions } from "./disposeSubscriptions";
 const sources = {
   finance: ["service-records", "incomes", "expenses", "assessment_charges",
     "outstanding_obligations", "obligation_payments", "unified_ledger",
-    "outstanding_receivables", "receivable_receipts", "budget-items"],
+    "outstanding_receivables", "receivable_receipts", "budget-items", "wallets"],
   congregation: ["attendanceRecords", "service-records", "members"],
   giving: ["attendanceRecords", "service-records"],
 };
