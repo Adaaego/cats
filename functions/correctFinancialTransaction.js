@@ -1,6 +1,7 @@
 /* eslint-disable max-len, require-jsdoc, object-curly-spacing, indent, operator-linebreak */
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
+const {queueAssessmentIncome, finishAssessmentIncome} = require("./assessmentIncomeRefresh");
 
 const invalid = (message) => {
   throw new HttpsError("invalid-argument", message);
@@ -168,7 +169,7 @@ exports.correctFinancialTransaction = onCall(async (request) => {
   const kind = p.kind;
   const collection = kind + "s";
   const db = getFirestore();
-  return db.runTransaction(async (tx) => {
+  const result = await db.runTransaction(async (tx) => {
     const profile = (await tx.get(db.collection("users").doc(uid))).data();
     if (!profile || profile.access !== true || profile.status !== "active" ||
         profile.role !== "admin" || profile.accessLevel !== "contributor" ||
@@ -301,6 +302,8 @@ exports.correctFinancialTransaction = onCall(async (request) => {
       after: snapshot(account, p.date, plan.newTotal / 100, plan.allocations),
       previousTotal: plan.oldTotal / 100, newTotal: plan.newTotal / 100,
       walletAdjustments, ledgerIds});
-    return {recordId: ref.id, revision: plan.revision, auditId: auditRef.id};
+    const assessmentQueued = kind === "income" && queueAssessmentIncome(tx, db, p.organizationId, [record.date, p.date]);
+    return {recordId: ref.id, revision: plan.revision, auditId: auditRef.id, assessmentQueued};
   });
+  return finishAssessmentIncome(db, p.organizationId, result);
 });
