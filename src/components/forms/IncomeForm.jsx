@@ -15,13 +15,6 @@ import { money, today } from "../../Lib/obligationService";
 import { transactionSplitPayload } from "../../Lib/serviceWallets";
 import { initializeAccounts, subscribeToAccounts, getAccountOptions, createCategory, createItem } from "../../Lib/accountService";
 
-const EXCLUDED_INCOME_CODES = [
-  "sunday-service",
-  "children-service",
-  "tithes",
-  "monthly-offering",
-];
-
 const normalizeWallet = (id, data) => ({
   id,
   name: data?.name || "",
@@ -69,19 +62,9 @@ const RegularIncomeForm = ({ onBack, onSettle, initialPledge }) => {
     return () => { active = false; unsubscribe?.(); };
   }, []);
 
-  const [entryYear, setEntryYear] = useState(new Date().getFullYear());
-  const incomeItems = useMemo(() => {
-    const sourceIncomeItems = getAccountOptions(accounts, entryYear).income;
-
-    return Object.fromEntries(
-      Object.entries(sourceIncomeItems)
-        .map(([category, items]) => [
-          category,
-          items.filter((item) => !EXCLUDED_INCOME_CODES.includes(item.value)),
-        ])
-
-    );
-  }, [accounts, entryYear]);
+  // The church defines its income items. Service-linked records remain
+  // separate, but an account name or code does not determine how cash was received.
+  const incomeItems = useMemo(() => getAccountOptions(accounts).income, [accounts]);
 
   const [walletList, setWalletList] = useState([]);
   const [walletSplits, setWalletSplits] = useState([]);
@@ -205,7 +188,6 @@ const RegularIncomeForm = ({ onBack, onSettle, initialPledge }) => {
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    if (name === "date" && value) setEntryYear(Number(value.slice(0, 4)));
 
     if (name === "itemCategory") {
       setFormData((prev) => ({
@@ -338,7 +320,7 @@ const RegularIncomeForm = ({ onBack, onSettle, initialPledge }) => {
         <div className="flex items-center justify-between gap-4 mb-6">
           <div><p className="eyebrow text-primary mb-2">Parish finances</p>
           <h2 className="page-heading">Record Income Entry</h2>
-          <p className="page-description mt-2">Record and allocate church income.</p></div>
+          <p className="page-description mt-2">Record income received outside an existing service record.</p></div>
           <div className="icon-container bg-success-soft text-success shrink-0"><TrendingUp size={24} /></div>
         </div>
         <div className="surface-card p-5 sm:p-8">
