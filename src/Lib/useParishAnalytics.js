@@ -13,6 +13,9 @@ const sources = {
   giving: ["attendanceRecords", "service-records"],
 };
 
+// Both summaries use the same parish-scoped server-confirmed records.
+sources.overview = [...new Set([...sources.finance, ...sources.congregation])];
+
 export function canReadAnalytics(workspace) {
   return Boolean(workspace?.authorized && workspace.workspaceType === "operational" &&
     workspace.can("finance.read") && workspace.can("statistics.read") &&
