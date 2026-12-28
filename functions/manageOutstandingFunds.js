@@ -544,9 +544,8 @@ exports.manageOutstandingFunds = onCall(async (request) => {
       const category = categorySnap.data();
       const item = itemSnap.data();
       if (!category?.isActive || !item?.isActive || category.type !== "income" ||
-          item.type !== "income" || item.categoryId !== categoryId ||
-          ["sunday-service", "children-service", "tithes", "monthly-offering"].includes(item.code)) {
-        fail("Select an active ordinary income account.");
+          item.type !== "income" || item.categoryId !== categoryId) {
+        fail("Select an active income account.");
       }
       const dueDate = p.dueDate ? validDate(p.dueDate) : "";
       if (dueDate && dueDate < date) {
