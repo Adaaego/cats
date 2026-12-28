@@ -5,8 +5,9 @@
  */
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { attendanceGroups, serviceLabel, SourceDonut, sourceColors,
+import { attendanceGroups, serviceLabel, serviceTitle, SourceDonut, sourceColors,
   ServiceTimelineChart } from "./AnalyticsCharts";
+import { serviceName } from "../Lib/parishAnalytics";
 import { chartColors } from "../Lib/embleChartTheme";
 
 const n = (value, decimals=0) => value == null ? "—" : Number(value).toLocaleString("en-GH", {
@@ -15,28 +16,27 @@ const n = (value, decimals=0) => value == null ? "—" : Number(value).toLocaleS
 const cash = value => value == null ? "—" : "GH₵ " + n(value,2);
 const share = (value,total) => total > 0 && value != null ? n(value/total*100,1)+"%" : "—";
 const majorityNames = { female:"More women", male:"More men", equal:"Equal numbers", unknown:"Breakdown incomplete / unavailable" };
-const kindNames = { sunday:"Sunday", midweek:"Midweek", special:"Special services", unknown:"Other services" };
 
-function diffText(value, previous, money=false) {
-  if (previous == null || value == null) return "No earlier similar service in these dates.";
+function diffText(value, previous, previousName, money=false) {
+  if (previous == null || value == null) return "No earlier " + previousName + " in these dates.";
   const delta = money ? Math.round((value-previous)*100)/100 : value-previous;
-  if (!delta) return "Unchanged from the previous similar service.";
+  if (!delta) return "Unchanged from the previous " + previousName + ".";
   return (money ? cash(Math.abs(delta))+(delta>0?" more":" less") : n(Math.abs(delta))+(delta>0?" more":" fewer")+" people") + (previous>0 ? " ("+share(Math.abs(delta),previous)+")" : "") +
-    " than the previous similar service.";
+    " than the previous " + previousName + ".";
 }
 
 // The denominator is every service within the filter, not just the currently
 // selected pair. Keeping it fixed during replay makes bar lengths comparable.
-function ComparisonBars({ label, value, previous, maximum, money=false }) {
+function ComparisonBars({ label, value, previous, maximum, currentLabel, previousLabel, previousName, money=false }) {
   const format = money ? cash : n;
   return <div className="an-comparison-bars">
     <h4>{label}</h4>
-    {[["Selected service",value,chartColors.giving],["Previous similar service",previous,chartColors.planned]].map(([name,amount,color])=>
+    {[[currentLabel,value,chartColors.giving],[previousLabel,previous,chartColors.planned]].map(([name,amount,color])=>
       <div key={name} className="an-compare-row">
         <div><span>{name}</span><strong>{format(amount)}</strong></div>
         <div className="an-track"><div style={{width:amount==null||maximum<=0?"0%":amount/maximum*100+"%",background:color}}/></div>
       </div>)}
-    <p className="an-note">{diffText(value,previous,money)}</p>
+    <p className="an-note">{diffText(value,previous,previousName,money)}</p>
   </div>;
 }
 
@@ -109,6 +109,9 @@ export function ServiceExplorer({ rows, giving=false }) {
   const jump=next=>setId(rows[next].id);
   if (!row) return <section className="an-card an-panel"><h3>Explore a service</h3><p className="an-empty">No finalized {giving?"matched ":""}services in this period.</p></section>;
   const previous=row.previous;
+  const previousName=serviceTitle(previous || row);
+  const comparisonLabels={currentLabel:serviceLabel(row),
+    previousLabel:previous?serviceLabel(previous):"Previous "+previousName, previousName};
   const delta=previous?row.total-previous.total:0;
   const financialDelta=previous&&giving?Math.round((row.collections-previous.collections)*100):0;
   const direction=delta>0?"Higher":delta<0?"Lower":"Unchanged";
@@ -132,12 +135,12 @@ export function ServiceExplorer({ rows, giving=false }) {
     </div>
     <ExtraCounts row={row}/>
     <div className="an-explorer-comparison">
-      <div className="an-panel-heading"><h3>Compared with the previous similar service</h3>
-        <p>{previous?serviceLabel(previous):"No earlier service of this type and service number within the selected period."}</p></div>
+      <div className="an-panel-heading"><h3>Compared with previous {previousName}</h3>
+        <p>{previous?serviceLabel(previous):"No earlier "+previousName+" with recorded figures in this period."}</p></div>
       {previous?<>
         <div className={giving?"an-grid":"an-service-split"}>
-          <ComparisonBars label="Attendance (people)" value={row.total} previous={previous.total} maximum={maxima.attendance}/>
-          {giving&&<ComparisonBars label="Collections (GHS)" value={row.collections} previous={previous.collections} maximum={maxima.collections} money/>}
+          <ComparisonBars {...comparisonLabels} label="Attendance (people)" value={row.total} previous={previous.total} maximum={maxima.attendance}/>
+          {giving&&<ComparisonBars {...comparisonLabels} label="Collections (GHS)" value={row.collections} previous={previous.collections} maximum={maxima.collections} money/>}
         </div>
         {previous.sex&&row.sex&&previous.sex.unknown===0&&row.sex.unknown===0&&<div className="an-inline-metrics">{[["Men",row.sex.male,previous.sex.male],["Women",row.sex.female,previous.sex.female],["Children",row.children,previous.children]].map(([title,now,before])=><div key={title}><span>{title}</span><strong>{n(before)} → {n(now)}</strong><small>{now===before?"No change":n(Math.abs(now-before))+(now>before?" more":" fewer")}</small></div>)}</div>}
         {giving&&<p className="an-insight-line"><strong>{direction} attendance, {moneyDirection} collections.</strong> {cash(previous.total>0?previous.collections/previous.total:null)} per attendee previously, compared with {cash(row.perAttendee)} at this service. This is a service-level comparison, not a measure of who gave more.</p>}
@@ -192,17 +195,17 @@ export function ServiceHistoryInsights({ rows, giving=false }) {
 
 /** Compare like services only. Whole-service totals cannot identify who gave. */
 export function MajorityInsights({ groups, giving=false }) {
-  const keys=[...new Set(groups.map(g=>JSON.stringify([g.type,g.number])))];
+  const keys=[...new Set(groups.map(g=>JSON.stringify([g.group || g.type,g.number])))];
   const [choice,setChoice]=useState("");
   const selected=keys.includes(choice)?choice:keys[0];
   if (!keys.length) return null;
-  const label=key=>{const [type,number]=JSON.parse(key);return (kindNames[type]||"Other services")+(number?" · Service "+number:"");};
+  const label=key=>{const [type,number]=JSON.parse(key);return serviceName(type)+(number?" · Service "+number:"");};
   return <section className="an-card an-panel">
     <div className="an-panel-heading"><h3>Giving when more women or men attend</h3>
-      <p>Compare collections at the same type and number of service.</p></div>
-    {keys.length>1&&<label className="an-majority-choice" data-print-exclude>Choose service type<select value={selected} onChange={e=>setChoice(e.target.value)}>{keys.map(key=><option key={key} value={key}>{label(key)}</option>)}</select></label>}
+      <p>See whether collections differed at services with more men or more women attending. This may help plan services or outreach; it does not tell us who donated.</p></div>
+    {keys.length>1&&<label className="an-majority-choice" data-print-exclude>Choose service<select value={selected} onChange={e=>setChoice(e.target.value)}>{keys.map(key=><option key={key} value={key}>{label(key)}</option>)}</select></label>}
     {keys.map(key=>{
-      const rows=groups.filter(g=>JSON.stringify([g.type,g.number])===key);
+      const rows=groups.filter(g=>JSON.stringify([g.group || g.type,g.number])===key);
       const women=rows.find(g=>g.majority==="female"), men=rows.find(g=>g.majority==="male");
       const comparable=women?.services>0&&men?.services>0;
       const enough=comparable&&women.services>=2&&men.services>=2;
@@ -213,10 +216,10 @@ export function MajorityInsights({ groups, giving=false }) {
           <strong>{row?.services?cash(row.averageCollections):"—"}</strong><small>Average collections per service</small>
           <dl><div><dt>Services</dt><dd>{n(row?.services??0)}</dd></div><div><dt>Average attendance</dt><dd>{n(row?.average,1)}</dd></div><div><dt>Giving per visit</dt><dd>{cash(row?.perAttendee)}</dd></div></dl>
         </div>)}</div>
-        <p className="an-insight-line">{!comparable?"Both groups need recorded services before giving can be compared.":!enough?"There are too few services to identify a reliable pattern. Compare the recorded figures above.":women.averageCollections===men.averageCollections?"Both groups received the same average collections.":<>Services with more {women.averageCollections>men.averageCollections?"women":"men"} received <strong>{cash(Math.abs(women.averageCollections-men.averageCollections))} more on average</strong> in this period. Compare attendance and the number of services as well.</>}</p>
+        <p className="an-insight-line">{!comparable?"There are not yet services in both groups to compare.":!enough?"Only a few services are available. These figures do not establish a pattern.":women.averageCollections===men.averageCollections?"Both groups received the same average collections.":<>Services with more {women.averageCollections>men.averageCollections?"women":"men"} received <strong>{cash(Math.abs(women.averageCollections-men.averageCollections))} more on average</strong> in this period. Check attendance size, special collections and the number of services before drawing conclusions.</>}</p>
         <p className="an-note">{rows.find(g=>g.majority==="equal")?.services??0} services with equal numbers · {rows.find(g=>g.majority==="unknown")?.services??0} with incomplete counts. They are not included in the two cards.</p>
       </div>;
     })}
-    <p className="an-note">These are whole-service collections. They do not show whether individual men or women gave more, or why collections changed.</p>
+    <p className="an-note">These figures describe the whole congregation, not donations by men or women. Special occasions and the number of people attending can affect collections.</p>
   </section>;
 }
