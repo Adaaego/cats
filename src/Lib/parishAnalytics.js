@@ -347,7 +347,7 @@ export function attendanceDataset(sessions, records) {
   for (const s of allSessions.values()) {
     const event = finalizedSession(s);
     if (event) events.set(event.id, event);
-    else excluded.push({ date: dateKey(s.date), type: s.type, reason: s.status === "open" ? "provisional" : "invalid" });
+    else excluded.push({ date: dateKey(s.date), type: s.type, number: s.number, reason: s.status === "open" ? "provisional" : "invalid" });
   }
   const groups = new Map();
   for (const record of records) {
@@ -366,7 +366,7 @@ export function attendanceDataset(sessions, records) {
   for (const group of groups.values()) {
     if (allSessions.has(group.id) && !group.mismatched) continue;
     if (group.mismatched || group.records.some(r => r.attendanceSessionId)) {
-      excluded.push({ date: group.date, type: group.type, reason: "missing" });
+      excluded.push({ date: group.date, type: group.type, number: group.number, reason: "missing" });
       continue;
     }
     // Pre-session records may carry complete recorded counts. Retain those
@@ -381,7 +381,7 @@ export function attendanceDataset(sessions, records) {
     if (counts[0] && counts.every(c => c && c.adults === counts[0].adults && c.children === counts[0].children)) {
       events.set(group.id, { id: group.id, date: group.date, type: group.type, number: group.number,
         ...counts[0], sex: historicalSex(group.records, counts[0].adults), extras: [], marked: null, legacy: true });
-    } else excluded.push({ date: group.date, type: group.type, reason: "missing" });
+    } else excluded.push({ date: group.date, type: group.type, number: group.number, reason: "missing" });
   }
   return { events: [...events.values()], groups: [...groups.values()], excluded };
 }
@@ -405,38 +405,33 @@ function historicalSex(records, adults) {
     v.female === first.female && v.unknown === first.unknown) ? first : null;
 }
 
-/** Group only services with a complete adult breakdown. Missing sex or
- * unclassified adults make the majority uncertain; do not silently classify
- * these services as male-majority, female-majority, or equal. */
-export function adultMajority(event) {
-  if (!event.sex || event.sex.unknown !== 0 || !event.adults) return "unknown";
-  return event.sex.male === event.sex.female ? "equal" :
-    event.sex.male > event.sex.female ? "male" : "female";
-}
-
 const chronological = (a,b) => a.date.localeCompare(b.date) ||
   a.type.localeCompare(b.type) || Number(a.number) - Number(b.number) ||
   a.id.localeCompare(b.id);
 
 /**
- * Pair services inside the chosen period by recurring weekday and service
- * number. Service number matters: the first Sunday service is not compared to the second service.
- * Keep amounts as recorded totals; gender groups describe attendance, not
- * who donated. The previous summary deliberately contains no member IDs.
+ * Compare recurring services within the selected period: same weekday,
+ * service type and number. Count distinct service numbers from all known
+ * records, even if another service on that day has no finalized attendance.
  */
-export function serviceComparisons(events) {
+export function serviceComparisons(events, knownServices = events) {
   const previousByKind = new Map();
   const dateTypes = new Map();
-  for (const event of events) {
+  for (const event of knownServices) {
+    if (!event.date || !event.type || event.number == null) continue;
     const dayKey = JSON.stringify([event.date,event.type]);
-    dateTypes.set(dayKey,(dateTypes.get(dayKey)||0)+1);
+    const numbers = dateTypes.get(dayKey) || new Set();
+    numbers.add(String(event.number));
+    dateTypes.set(dayKey,numbers);
   }
   return [...events].sort(chronological).map(event => {
-    const key = JSON.stringify([serviceGroup(event), event.number]);
+    const key = JSON.stringify([serviceGroup(event), String(event.number)]);
     const previous = previousByKind.get(key) || null;
-    const showServiceNumber = event.number !== "1" ||
-      dateTypes.get(JSON.stringify([event.date,event.type])) > 1;
-    const current = { ...event, previous, showServiceNumber, majority: adultMajority(event) };
+    const showServiceNumber = (dateTypes.get(JSON.stringify([event.date,event.type]))?.size || 0) > 1;
+    const current = { ...event, previous, showServiceNumber,
+      attendanceChange: previous ? event.total - previous.total : null,
+      collectionsChange: previous && event.collections != null && previous.collections != null
+        ? money(cents(event.collections) - cents(previous.collections)) : null };
     previousByKind.set(key, {
       date: event.date, type: event.type, number: event.number, showServiceNumber, total: event.total,
       adults: event.adults, children: event.children, sex: event.sex,
@@ -446,32 +441,17 @@ export function serviceComparisons(events) {
   });
 }
 
-/** Gender comparisons are descriptive summaries, restricted to fully
- * classified adult headcounts and separated by service type. Averages use
- * services, not individual donors; amounts cannot be attributed to sexes. */
-export function majoritySummary(events, separateServiceNumbers = false) {
-  const groups = new Map();
-  for (const event of events) {
-    const number = separateServiceNumbers ? event.number : null;
-    const key = JSON.stringify([serviceGroup(event),number]);
-    const list = groups.get(key) || [];
-    list.push(event); groups.set(key,list);
-  }
-  return [...groups.entries()].sort(([a],[b])=>a.localeCompare(b)).flatMap(([key,ofType]) => {
-    const [group,number] = JSON.parse(key);
-    const type = ofType[0].type;
-    if (!ofType.length) return [];
-    return ["female","male","equal","unknown"].map(majority => {
-      const list = ofType.filter(e => adultMajority(e) === majority);
-      const totals = attendanceTotals(list);
-      const monetary = list.filter(e => Number.isFinite(e.collections));
-      const positive = monetary.filter(e => e.total > 0);
-      const moneySum = rows => money(rows.reduce((n,e) => n + cents(e.collections), 0));
-      return { type, group, number, majority, services: list.length, average: totals.average,
-        averageCollections: monetary.length ? moneySum(monetary) / monetary.length : null,
-        perAttendee: sum(positive,"total") > 0 ? moneySum(positive) / sum(positive,"total") : null };
-    });
-  });
+function knownServiceIdentities(dataset) {
+  return [...dataset.events, ...dataset.groups, ...dataset.excluded];
+}
+
+/** Use an ordinal calendar date in comparison headings, without timezone drift. */
+export function ordinalServiceDate(key) {
+  const date = dateKey(key);
+  if (!date) return "";
+  const day = Number(date.slice(8));
+  const suffix = day >= 11 && day <= 13 ? "th" : ({1:"st",2:"nd",3:"rd"}[day % 10] || "th");
+  return day + suffix + " " + MONTHS[Number(date.slice(5,7))-1] + " " + date.slice(0,4);
 }
 
 // Collection names are distinct from linked income accounts. Keep the
@@ -544,7 +524,7 @@ export function congregationAnalytics(dataset, members, period, kind = "all") {
     ...totals, previous,
     visitors: events.some(e=>e.visitors!=null) ? events.reduce((n,e)=>n+(e.visitors??0),0) : null,
     visitorServices: events.filter(e=>e.visitors!=null).length,
-    serviceDetails: serviceComparisons(events), majorityGroups: majoritySummary(events), male, female, unknownAdults: totals.adults - male - female,
+    serviceDetails: serviceComparisons(events, knownServiceIdentities(dataset)), male, female, unknownAdults: totals.adults - male - female,
     sexServices: events.filter(e => e.sex).length, legacy: events.filter(e => e.legacy).length,
     excluded: dataset.excluded.filter(eventFilter(period, kind)),
     membership: { active: active.length, inactive: members.length - active.length, registered: registered.length,
@@ -598,12 +578,34 @@ export function givingAnalytics(dataset, period, kind = "all", collection = "all
   const previous = matchedGiving(dataset, period.previous, kind, collection);
   const paired = serviceComparisons(current.paired.map(e => ({
     ...e, collections: money(e.collections), perAttendee: e.total > 0 ? money(e.collections)/e.total : null,
-  })));
-  return { ...current, previous, serviceDetails: paired, majorityGroups: majoritySummary(paired, true),
+  })), knownServiceIdentities(dataset));
+  return { ...current, previous, serviceDetails: paired,
     trend: period.parts.map(part => {
       const group = current.paired.filter(e=>containsDate(part,e.date));
       return { ...part, ...attendanceTotals(group), collections: money(sum(group,"collections")) };
     }),
     paired: [...paired].sort((a,b) => b.date.localeCompare(a.date) || a.number.localeCompare(b.number) || a.type.localeCompare(b.type)),
   };
+}
+
+
+/**
+ * Overview is the current reporting month's summary, using the same
+ * accounting and confirmed attendance calculations as Analytics. Wallets
+ * are live balances; recent services may predate the reporting month.
+ */
+export function parishOverview(data, period) {
+  const finance = financialAnalytics(data, period);
+  const dataset = attendanceDataset(data.attendanceRecords, data["service-records"]);
+  const attendance = congregationAnalytics(dataset, data.members, period);
+  const recent = dataset.events.filter(event => event.date <= period.range.end)
+    .sort((a,b) => chronological(b,a)).slice(0,5);
+  const paired = recent.length ? matchedGiving(dataset, {
+    start: recent.at(-1).date, end: period.range.end,
+  }, "all").paired : [];
+  const amounts = new Map(paired.map(event => [event.id,money(event.collections)]));
+  const recentServices = serviceComparisons(recent.map(event => ({
+    ...event, collections: amounts.get(event.id) ?? null,
+  })), knownServiceIdentities(dataset)).reverse();
+  return { finance, attendance, recentServices };
 }
