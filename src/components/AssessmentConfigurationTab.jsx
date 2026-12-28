@@ -4,13 +4,14 @@ import {useOrganization} from "../firebase/organizationContext";
 import {
   ASSESSMENT_BASES, ASSESSMENT_FREQUENCIES, assessmentAccountOptions,
   assessmentRateBps, assessmentRateLabel, assessmentDateLabel, nextDate,
-  nextAssessmentPeriod, todayAssessmentDate, assessmentBasisLabel,
+  todayAssessmentDate, assessmentBasisLabel, assessmentCalendarLabel, effectiveAssessmentRevisionIds,
   assessmentFrequencyLabel, assessmentScheduleLabel, matchesAssessmentBasis,
 } from "../Lib/assessmentConfiguration";
 import {
   subscribeToAssessments, createAssessmentId, saveAssessmentConfiguration,
   loadAssessmentHistory, synchronizeAssessments,
 } from "../Lib/assessmentService";
+import {useReportingPeriods} from "../Lib/reportingPeriodsService";
 
 const field = "w-full min-h-11 px-3 py-2 rounded-xl border border-border bg-card text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60";
 const primary = "inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-semibold disabled:opacity-50";
@@ -33,11 +34,11 @@ function createDraft(workspace, record) {
     basis:record?.basis || "items",
     selectedIds:record?.selectedIds || [],
     frequency:record?.frequency || "weekly",
-    weekStartsOn:record?.weekStartsOn ?? 0,
     expenseAccountItemId:record?.expenseAccountItemId || "",
     status:record?.status || "active",
-    effectiveFrom:record ? (pending ? record.effectiveFrom : nextAssessmentPeriod(today, record.frequency, record.weekStartsOn)) : today,
-    dateLocked:pending,
+    timing:"current_period",
+    effectiveFrom:pending ? record.effectiveFrom : nextDate(today),
+    pending,
     previousAccounts:record?.selectedAccounts || [],
     reason:"",
   };
@@ -96,7 +97,7 @@ function IncomeSelector({draft, options, onChange}) {
   </div>;
 }
 
-function AssessmentEditor({workspace, draft, setDraft, options, onClose, onSaved}) {
+function AssessmentEditor({workspace, draft, setDraft, options, calendar, onClose, onSaved}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const attempt = useRef(null);
@@ -122,31 +123,31 @@ function AssessmentEditor({workspace, draft, setDraft, options, onClose, onSaved
     const values = {
       name:draft.name.trim(), rateBps, basis:draft.basis,
       selectedIds:draft.basis === "all_income" ? [] : [...draft.selectedIds].sort(),
-      frequency:draft.frequency, weekStartsOn:draft.weekStartsOn,
+      frequency:draft.frequency, timing:draft.timing,
       expenseAccountItemId:draft.expenseAccountItemId,
-      status:draft.status,effectiveFrom:draft.effectiveFrom,reason:draft.reason.trim(),
+      status:draft.status,effectiveFrom:draft.timing === "specific_date" ? draft.effectiveFrom : null,reason:draft.reason.trim(),
     };
     // Reuse the request identity on identical retries after network failure.
     const signature = JSON.stringify(values);
     if (attempt.current?.signature !== signature) attempt.current = {signature, id:createAssessmentId(workspace)};
     setBusy(true);
     try {
-      await saveAssessmentConfiguration(workspace,draft.id,draft.revision,values,attempt.current.id);
-      onSaved(draft.revision ? "Assessment revision saved." : "Assessment created.");
+      const result = await saveAssessmentConfiguration(workspace,draft.id,draft.revision,values,attempt.current.id);
+      onSaved((draft.revision ? "Assessment revised." : "Assessment created.") + " Effective " + assessmentDateLabel(result.effectiveFrom) + ".");
     } catch (err) {setError(errorText(err));}
     finally {setBusy(false);}
   }
 
   return <form onSubmit={save} className="rounded-2xl border border-border bg-card p-4 sm:p-6 space-y-5">
-    <div><h3 className="text-base font-semibold">{draft.revision ? "Edit assessment" : "Create assessment"}</h3>{draft.revision > 0 && <p className="text-sm text-muted-foreground mt-1">Changes take effect from the selected date; earlier revisions are retained.</p>}</div>
+    <div><h3 className="text-base font-semibold">{draft.revision ? "Edit assessment" : "Create assessment"}</h3>{draft.revision > 0 && <p className="text-sm text-muted-foreground mt-1">Completed assessment periods and payments stay unchanged when editing the rule.</p>}</div>
     <fieldset disabled={busy} className="min-w-0 space-y-5">
       {draft.revision > 0 && <Field label="Assessment status"><select className={field} value={draft.status} onChange={event => onChange({status:event.target.value})}><option value="active">Active</option><option value="inactive">Pause assessment</option></select></Field>}
-      {inactive ? <div className="rounded-xl bg-muted/40 p-4 text-sm">Pause <strong>{draft.name}</strong> from the effective date. Its saved settings and history remain available.</div> : <>
+      {inactive ? <div className="rounded-xl bg-muted/40 p-4 text-sm">Pause <strong>{draft.name}</strong> from the chosen period or date. If paused for the current period, its unposted charge may be cancelled. Completed charges and payments remain.</div> : <>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field label="Assessment name"><input className={field} required maxLength={100} value={draft.name} onChange={event => onChange({name:event.target.value})} placeholder="e.g. Diocesan assessment"/></Field>
           <Field label="Assessment rate (%)"><input className={field} required type="number" min="0.01" max="100" step="0.01" value={draft.rate} onChange={event => onChange({rate:event.target.value})} placeholder="35"/></Field>
           <Field label="Frequency"><select className={field} value={draft.frequency} onChange={event => onChange({frequency:event.target.value})}>{ASSESSMENT_FREQUENCIES.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></Field>
-          {draft.frequency === "weekly" && <Field label="Assessment week"><select className={field} value={draft.weekStartsOn} onChange={event => onChange({weekStartsOn:Number(event.target.value)})}><option value={0}>Sunday – Saturday</option><option value={1}>Monday – Sunday</option></select></Field>}
+          <div className="rounded-xl border border-border bg-muted/20 px-3 py-2.5"><p className="text-xs text-muted-foreground">Reporting calendar</p><p className="text-sm font-semibold mt-1">{assessmentCalendarLabel(draft.frequency,calendar)}</p><p className="text-xs text-muted-foreground mt-1">Change in Reporting Periods. Closes at 9 PM Ghana time.</p></div>
         </div>
         <div className="space-y-2">
           <Field label="Calculate assessment on"><select className={field} value={draft.basis} onChange={event => onChange({basis:event.target.value,selectedIds:[]})}>{ASSESSMENT_BASES.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></Field>
@@ -159,8 +160,12 @@ function AssessmentEditor({workspace, draft, setDraft, options, onClose, onSaved
           {options.categories.filter(category => category.type === "expense").map(category => <optgroup key={category.id} label={category.name}>{options.expenseItems.filter(item => item.categoryId === category.id).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</optgroup>)}
         </select></Field>
       </>}
-      <Field label="Effective from"><input className={field} type="date" required disabled={draft.dateLocked} min={draft.revision && !draft.dateLocked ? nextDate(today) : today} value={draft.effectiveFrom} onChange={event => onChange({effectiveFrom:event.target.value})}/></Field>
-      {draft.dateLocked && <p className="text-xs text-muted-foreground -mt-3">A change is already scheduled for this date. It can be revised before it takes effect.</p>}
+      <div className="space-y-2">
+        <Field label="When should this take effect?"><select className={field} value={draft.timing} onChange={event => onChange({timing:event.target.value})}><option value="current_period">Current open period</option><option value="next_period">Next period</option><option value="specific_date">Choose a future date</option></select></Field>
+        {draft.timing === "specific_date" && <Field label="Effective from"><input className={field} type="date" required min={nextDate(today)} value={draft.effectiveFrom} onChange={event => onChange({effectiveFrom:event.target.value})}/></Field>}
+        <p className="text-xs text-muted-foreground">{draft.timing === "current_period" ? "Includes eligible income already recorded in the open period. Closed periods are protected." : draft.timing === "next_period" ? "The existing rule remains until the next assessment period begins." : "The rule starts on your chosen date."} Changing the frequency or calendar may create a short transition period.</p>
+        {draft.pending && <p className="text-xs text-muted-foreground">Saving replaces unstarted scheduled changes. Changes already due in the open period are preserved unless revised for that period.</p>}
+      </div>
       {draft.revision > 0 && <Field label="Reason for change"><textarea className={field} required maxLength={250} rows={2} value={draft.reason} onChange={event => onChange({reason:event.target.value})} placeholder="Why are you changing this assessment?"/></Field>}
       {!inactive && rateBps !== null && eligible > 0 && <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 flex flex-wrap items-center justify-between gap-3"><div className="flex gap-3 items-center"><Calculator size={20} className="text-primary shrink-0"/><div><p className="text-sm font-medium">Calculation example</p><p className="text-xs text-muted-foreground">{money(1000)} eligible income × {assessmentRateLabel(rateBps)}</p></div></div><strong className="text-lg text-primary tabular-nums">{money(rateBps / 10)}</strong></div>}
     </fieldset>
@@ -174,6 +179,7 @@ function AssessmentCard({record, canEdit, onEdit, workspace}) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error,setError] = useState("");
+  const effectiveIds = effectiveAssessmentRevisionIds(history || []);
   const schedule = assessmentScheduleLabel(record);
   const active = schedule === "Active";
   async function toggleHistory() {
@@ -190,7 +196,7 @@ function AssessmentCard({record, canEdit, onEdit, workspace}) {
     </div>
     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 rounded-xl bg-muted/30 p-3">
       <div><p className="text-xs text-muted-foreground">Rate</p><p className="text-xl text-primary font-semibold tabular-nums">{assessmentRateLabel(record.rateBps)}</p></div>
-      <div><p className="text-xs text-muted-foreground">Frequency</p><p className="font-medium">{assessmentFrequencyLabel(record.frequency)}</p>{record.frequency === "weekly" && <p className="text-xs text-muted-foreground">{record.weekStartsOn === 1 ? "Mon – Sun" : "Sun – Sat"}</p>}</div>
+      <div><p className="text-xs text-muted-foreground">Frequency</p><p className="font-medium">{assessmentFrequencyLabel(record.frequency)}</p><p className="text-xs text-muted-foreground">{assessmentCalendarLabel(record.frequency,record)}</p></div>
       <div><p className="text-xs text-muted-foreground">Expense account</p><p className="text-sm font-medium break-words">{record.expenseAccount?.name || "—"}</p></div>
     </div>
     <div><p className="text-xs text-muted-foreground">Income basis</p><p className="text-sm font-medium">{assessmentBasisLabel(record.basis)}</p>{selectedLabel && <p className="text-sm text-muted-foreground mt-1 break-words">{selectedLabel}</p>}</div>
@@ -198,7 +204,7 @@ function AssessmentCard({record, canEdit, onEdit, workspace}) {
     <div className="flex flex-wrap justify-between items-center gap-2 pt-3 border-t border-border"><button className={secondary} type="button" disabled={loading} aria-expanded={open} onClick={toggleHistory}><History size={15}/> {open ? "Hide history" : "View history"} <ChevronDown size={14}/></button>{canEdit && <button className={secondary} type="button" onClick={() => onEdit(record)}><Pencil size={15}/> Edit assessment</button>}</div>
     {open && <div className="space-y-3 border-t border-border pt-3">
       {loading ? <p className="text-sm text-muted-foreground">Loading history…</p> : error ? <p role="alert" className="text-sm text-red-700">{error}</p> : history?.map(row => <div key={row.revision} className="border-b border-border last:border-b-0 pb-3 last:pb-0 space-y-1">
-        <div className="flex flex-wrap justify-between gap-2"><strong className="text-sm">Revision {row.revision} · {row.status === "active" ? assessmentRateLabel(row.rateBps) : "Paused"}</strong><span className="text-xs text-muted-foreground">Effective {assessmentDateLabel(row.effectiveFrom)}</span></div>
+        <div className="flex flex-wrap justify-between gap-2"><strong className="text-sm">Revision {row.revision} · {row.status === "active" ? assessmentRateLabel(row.rateBps) : "Paused"}</strong><span className="text-xs text-muted-foreground">{effectiveIds.has(row.revision) ? "Effective" : "Superseded · originally effective"} {assessmentDateLabel(row.effectiveFrom)}</span></div>
         <p className="text-sm">{row.name} · {assessmentFrequencyLabel(row.frequency)} · {assessmentBasisLabel(row.basis)}</p>
         {!!row.selectedAccounts?.length && <p className="text-xs text-muted-foreground break-words">{row.selectedAccounts.map(item => item.name).join(", ")}</p>}
         <p className="text-xs text-muted-foreground">Expense account: {row.expenseAccount?.name || "—"}</p>
@@ -222,8 +228,9 @@ export default function AssessmentConfigurationTab({accounts, accountsLoading, a
   const [syncError,setSyncError] = useState("");
   const [syncResult,setSyncResult] = useState(null);
   const syncIdentity = useRef(0);
+  const reporting = useReportingPeriods(workspace);
   const options = useMemo(() => assessmentAccountOptions(accounts || {}),[accounts]);
-  const canEdit = workspace.can("accounts.manage") && !loading && !cache && !error && !accountsLoading && !accountsError;
+  const canEdit = workspace.can("accounts.manage") && !loading && !cache && !error && !accountsLoading && !accountsError && !!reporting.settings && !reporting.error;
   useEffect(() => {
     // Never continue showing another parish's configuration during a switch.
     syncIdentity.current++;
@@ -265,7 +272,8 @@ export default function AssessmentConfigurationTab({accounts, accountsLoading, a
         <button className={primary} type="button" disabled={!canEdit || !!draft || syncBusy} onClick={() => openEditor(null)}><Plus size={16}/> Add assessment</button>
       </div>}
     </div>
-    <p className="text-sm text-muted-foreground rounded-xl border border-border bg-card px-4 py-3">Completed assessment periods generate obligations automatically each night. Refresh after correcting income or to see the current period estimate.</p>
+    <p className="text-sm text-muted-foreground rounded-xl border border-border bg-card px-4 py-3">Assessments follow your reporting calendar and close at 9 PM Ghana time on the last day of each period. Existing income corrections recalculate the affected completed period. Select Refresh assessments to see the latest estimate or reconcile outstanding changes.</p>
+    {reporting.error ? <p role="alert" className="text-sm text-red-700">{reporting.error} <button type="button" className="underline" onClick={reporting.retry}>Retry reporting settings</button></p> : !reporting.settings ? <p className="text-sm text-muted-foreground">Confirming reporting calendar…</p> : null}
     {syncError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{syncError}</p>}
     {syncResult && <section className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-4">
       <div role="status" className="flex flex-wrap items-start gap-2">
@@ -281,7 +289,7 @@ export default function AssessmentConfigurationTab({accounts, accountsLoading, a
     {loading ? <p className="text-sm text-muted-foreground">Loading assessments…</p> : error ? <div role="alert" className="rounded-xl border border-border bg-card p-4 text-sm"><p>{error}</p><button className={secondary+" mt-3"} onClick={() => setRetry(n=>n+1)}>Retry</button></div> : <>
       {cache && <p className="text-sm text-muted-foreground">Waiting for the server to confirm settings. Editing is unavailable offline.</p>}
       {accountsError && <p role="alert" className="text-sm text-red-700">Account options could not be loaded. {accountsError}</p>}
-      {draft && canEdit && <AssessmentEditor key={draft.id} workspace={workspace} draft={draft} setDraft={setDraft} options={options} onClose={()=>setDraft(null)} onSaved={message=>{setDraft(null);setNotice(message);setSyncResult(null);}}/>}
+      {draft && canEdit && <AssessmentEditor key={draft.id} workspace={workspace} draft={draft} setDraft={setDraft} options={options} calendar={reporting.settings} onClose={()=>setDraft(null)} onSaved={message=>{setDraft(null);setNotice(message);setSyncResult(null);}}/>}
       {records.length ? <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">{records.map(record => <AssessmentCard key={record.id+"-"+record.revision} record={record} workspace={workspace} canEdit={canEdit && !draft && !syncBusy} onEdit={openEditor}/>)}</div> : !draft && <div className="rounded-2xl border border-border bg-card p-8 text-center"><Calculator size={24} className="mx-auto text-primary mb-3"/><h3 className="font-semibold">No assessments configured</h3><p className="text-sm text-muted-foreground mt-1">Add an assessment to define its rate, income basis and payment obligation schedule.</p></div>}
     </>}
   </section>;
