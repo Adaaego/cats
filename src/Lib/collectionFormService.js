@@ -20,21 +20,43 @@ function refFor(workspace, id) {
   if (!FORM_IDS.includes(id)) throw new Error("Unknown collection form.");
   return createWorkspaceScope(workspace).doc("configurations", id);
 }
+/**
+ * Opening settings must not write default fields. For an unconfigured parish,
+ * show the primary collection and any legacy fields that have real accounts.
+ * The administrator can choose exactly what to keep before saving.
+ */
 export async function loadCollectionForm(workspace, id) {
   const ref = refFor(workspace, id);
   const snapshot = await getDocFromServer(ref);
   if (snapshot.exists()) return snapshot.data();
-  const defaults = { schemaVersion: 1, revision: 0, fields: defaultFields(id) };
-  if (!workspace.can("accounts.manage")) return defaults;
-  // Concurrent first visits must not overwrite a saved configuration.
-  return runTransaction(db, async tx => {
-    const current = await tx.get(ref);
-    if (current.exists()) return current.data();
-    const initial = { ...defaults, revision: 1 };
-    tx.set(ref, { ...initial, updatedAt: serverTimestamp() });
-    return initial;
+  const scope = createWorkspaceScope(workspace);
+  const resolved = await Promise.all(defaultFields(id).map(async field => {
+    const item = await getDocFromServer(scope.doc("account_items", field.accountItemId));
+    if (!item.exists() || !item.data().isActive || item.data().type !== "income") return null;
+    const category = await getDocFromServer(scope.doc("account_categories", item.data().categoryId));
+    return category.exists() && category.data().isActive && category.data().type === "income" ? field : null;
+  }));
+  const fields = defaultFields(id).flatMap((field, index) => {
+    if (resolved[index]) return [field];
+    return field.semanticKey === "offering" ? [{ ...field, accountItemId: "" }] : [];
   });
+  return { schemaVersion: 1, revision: 0, fields };
 }
+
+/** Confirm that every field points to a real active parish income account. */
+export async function validateCollectionAccounts(workspace, fields) {
+  const scope = createWorkspaceScope(workspace);
+  await Promise.all(fields.filter(field => field.isActive).map(async field => {
+    const fail = () => { throw new Error(`The income account for "${field.name}" is not available. Ask your administrator to update Configuration → Collection Forms.`); };
+    if (!field.accountItemId) fail();
+    const item = await getDocFromServer(scope.doc("account_items", field.accountItemId));
+    if (!item.exists() || !item.data().isActive || item.data().type !== "income") fail();
+    const category = await getDocFromServer(scope.doc("account_categories", item.data().categoryId));
+    if (!category.exists() || !category.data().isActive || category.data().type !== "income") fail();
+  }));
+}
+
+/** Save the chosen field definitions and their stable IDs as one revision. */
 export async function saveCollectionForm(workspace, id, revision, fields) {
   if (!workspace.can("accounts.manage")) throw new Error("Configuration management permission is required.");
   const ref = refFor(workspace, id);
@@ -46,6 +68,7 @@ export async function saveCollectionForm(workspace, id, revision, fields) {
   return runTransaction(db, async tx => {
     const current = await tx.get(ref);
     if ((current.exists() ? current.data().revision : 0) !== revision) throw new Error("Configuration changed in another session. Reload before saving.");
+    if (active.some(field => !field.accountItemId)) throw new Error("Link every active field to an active income account.");
     // Check account and category status at save time, not just in the dropdown.
     const items = await Promise.all(active.map(f => tx.get(scope.doc("account_items", f.accountItemId))));
     if (items.some(item => !item.exists() || item.data().type !== "income" || !item.data().isActive)) throw new Error("Link every active field to an active income account.");
