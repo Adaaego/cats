@@ -4,6 +4,7 @@
  */
 import { useMemo } from "react";
 import EmbleChart from "./EmbleChart";
+import { serviceGroup, serviceName } from "../Lib/parishAnalytics";
 import { chartColors, sourceColors, valueAxis, escapeChartText } from "../Lib/embleChartTheme";
 
 export { sourceColors };
@@ -20,7 +21,9 @@ const date = key => new Date(key + "T00:00:00Z").toLocaleDateString("en-GB", {
 });
 const periodLabel = row => row?.start ? date(row.start) +
   (row.end !== row.start ? " – " + date(row.end) : "") : row?.label || "";
-const serviceLabels = { sunday: "Sunday", midweek: "Midweek", special: "Special", unknown: "Other" };
+// ECharts may provide an object or an array depending on the trigger.
+const dataIndex = params => (Array.isArray(params) ? params[0] : params)?.dataIndex;
+const shortService = row => serviceName(serviceGroup(row)).split(" ")[0].slice(0,3);
 
 function tooltip(title, rows) {
   const e = escapeChartText;
@@ -71,7 +74,8 @@ export function TrendChart({ rows, series, unit, missing, style = "bar", title }
           lineStyle: { color: theme.colors.muted, type: "dashed" },
           shadowStyle: { color: theme.colors.soft, opacity: .8 } },
         formatter: params => {
-          const index = params[0]?.dataIndex;
+          const index = dataIndex(params);
+          if (index == null || !rows[index]) return "";
           return tooltip(periodLabel(rows[index]), series.map((s, i) => ({
             label: s.label, value: exact(values[i][index], unit),
           })));
@@ -161,7 +165,7 @@ export function BudgetChart({ budget }) {
 export function GivingScatter({ rows }) {
   const groups = useMemo(() => ["sunday", "midweek", "special", "unknown"]
     .map(type => ({
-      type, label: serviceLabels[type], color: chartColors[type] || chartColors.unknown,
+      type, label: serviceName(type), color: chartColors[type] || chartColors.unknown,
       symbol: type === "midweek" ? "diamond" : type === "special" ? "triangle" : type === "unknown" ? "rect" : "circle",
       rows: rows.filter(row => row.type === type),
     })).filter(group => group.rows.length > 0), [rows]);
@@ -186,7 +190,7 @@ export function GivingScatter({ rows }) {
       trigger: "item",
       formatter: p => {
         const row = p.data.service;
-        return tooltip(date(row.date) + " · " + (serviceLabels[row.type] || "Service") + " " + row.number, [
+        return tooltip(serviceLabel(row), [
           { label: "Attendance", value: exact(row.total, "count") },
           { label: "Collections", value: exact(row.collections, "money") },
           { label: "Per attendee", value: exact(row.perAttendee, "money") },
@@ -222,8 +226,11 @@ export const attendanceGroups = [
   { key: "children", label: "Children", color: chartColors.child, value: row => row.children },
 ];
 
+export function serviceTitle(row) {
+  return serviceName(serviceGroup(row)) + (row.showServiceNumber || (row.number && row.number !== "1") ? " · Service " + row.number : "");
+}
 export function serviceLabel(row) {
-  return date(row.date) + " · " + (serviceLabels[row.type] || "Service") + (row.showServiceNumber || row.number !== "1" ? " · Service " + row.number : "");
+  return date(row.date) + " · " + serviceTitle(row);
 }
 
 // The two aligned panels share service dates, but never a numeric scale.
@@ -233,7 +240,7 @@ export function ServiceTimelineChart({ rows, giving = false }) {
   const shown = useMemo(() => rows.slice(-10), [rows]);
   const buildOption = useMemo(() => (theme, width) => {
     const labels = shown.map(row => row.date.slice(8) + "/" + row.date.slice(5,7) +
-      "\n" + (serviceLabels[row.type] || "Other").slice(0,3) + (row.showServiceNumber || row.number !== "1" ? " " + row.number : ""));
+      "\n" + shortService(row) + (row.showServiceNumber || row.number !== "1" ? " " + row.number : ""));
     const x = index => ({
       ...categoryAxis(shown.map((row,i) => ({...row,label:labels[i]})),theme,width,false),
       gridIndex:index, axisLabel: { color:theme.colors.muted, fontSize:11, interval:"auto", hideOverlap:true,
@@ -250,7 +257,7 @@ export function ServiceTimelineChart({ rows, giving = false }) {
         {...valueAxis(theme,v=>compact(v,"money")),gridIndex:1},
       ] : valueAxis(theme,v=>compact(v,"count"),true),
       tooltip: {trigger:"axis",axisPointer:{type:"shadow"},formatter:params=>{
-        const row = shown[params[0]?.dataIndex];
+        const row = shown[dataIndex(params)];
         if(!row)return "";
         return tooltip(serviceLabel(row), [
           {label:"Total attendance",value:exact(row.total,"count")},
