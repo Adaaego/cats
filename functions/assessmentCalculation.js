@@ -46,16 +46,20 @@ function eligible(row, revision) {
  * @param {Array<Object>} configurations Assessment histories.
  * @param {Array<Object>} ledger Canonical income entries.
  * @param {Date|string} asOf Ghana-time calculation instant.
+ * @param {?Set<string>} selection Optional set of charge IDs to calculate.
  * @return {Object} Closed charges and current estimates.
  */
-function calculateAssessments(configurations, ledger, asOf) {
+function calculateAssessments(configurations, ledger, asOf, selection = null) {
   const {today, closedThrough} = clock(asOf);
   const closed = [];
   const preview = [];
   // Period totals derive from the canonical ledger, not both ledger and
   // service records. Split wallets are distinct portions of a single receipt.
   const relevant = ledger.filter((row) => row.entryType === "income")
-      .map((row) => { day(row.date); return row; })
+      .map((row) => {
+        day(row.date);
+        return row;
+      })
       .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   for (const config of configurations) {
     const revisions = effectiveRevisions(config.revisions);
@@ -72,6 +76,11 @@ function calculateAssessments(configurations, ledger, asOf) {
       const revisionEnd = next ? shift(next, -1) : "9999-12-31";
       for (let start = r.effectiveFrom; start <= today && start <= revisionEnd;) {
         const end = [endOfPeriod(start, r.frequency, r.weekStartsOn, r.monthStartsOn ?? 1), revisionEnd].sort()[0];
+        const identity = chargeId(config.id, r.revision, start);
+        if (selection && !selection.has(identity)) {
+          start = shift(end, 1);
+          continue;
+        }
         const included = relevant.filter((row) => row.date >= start && row.date <= end &&
           row.date <= today && eligible(row, r));
         const rows = included.map((row) => [row.id, row.date, moneyCents(row.amount),
@@ -83,7 +92,6 @@ function calculateAssessments(configurations, ledger, asOf) {
         if (basis > BigInt(Number.MAX_SAFE_INTEGER) || charge > 10000000000n) {
           throw new Error("Assessment amount exceeds the supported limit.");
         }
-        const identity = chargeId(config.id, r.revision, start);
         const calculation = {
           id: identity,
           assessmentId: config.id,
