@@ -222,7 +222,8 @@ exports.saveAssessmentConfiguration = onCall(async (request) => {
       tx.get(org.collection("assessment_charges").where("assessmentId", "==", assessmentId)),
       tx.get(lock),
     ]);
-    let calendar, timeline;
+    let calendar;
+    let timeline;
     try {
       calendar = readCalendar(calendarDoc.data());
       timeline = effectiveRevisions(history.docs.map((entry) => entry.data()));
@@ -247,9 +248,9 @@ exports.saveAssessmentConfiguration = onCall(async (request) => {
     // Only future unstarted revisions can be cancelled this way. A rule
     // due on openDate may already delimit a completed partial charge, so
     // preserve that boundary unless the new revision starts there too.
-    const supersedesFrom = [effectiveFrom, ...timeline.filter(row =>
+    const supersedesFrom = [effectiveFrom, ...timeline.filter((row) =>
       row.effectiveFrom > openDate)
-      .map(row => row.effectiveFrom)].sort()[0];
+      .map((row) => row.effectiveFrom)].sort()[0];
 
     // Duplicate names are easy to mistake for duplicate charges. The query
     // is read in the transaction so concurrent setup cannot claim a name.
@@ -286,7 +287,7 @@ exports.saveAssessmentConfiguration = onCall(async (request) => {
     // Recheck account dependencies on concurrent chart edits, and flag this
     // parish for an automatic refresh without posting cash or altering charges.
     tx.set(lock, {updatedAt: timestamp}, {merge: true});
-    tx.set(db.collection("assessment_dirty").doc(organizationId), {updatedAt: timestamp}, {merge: true});
+    tx.set(db.collection("assessment_dirty").doc(organizationId), {configurationChanged: true, updatedAt: timestamp}, {merge: true});
     return {id: assessmentId, revision: nextRevision, effectiveFrom};
   });
 });
