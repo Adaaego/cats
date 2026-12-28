@@ -8,7 +8,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { GripVertical } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useOrganization } from "../firebase/organizationContext";
-import { FORM_IDS, defaultFields, loadCollectionForm, saveCollectionForm } from "../Lib/collectionFormService";
+import { FORM_IDS, loadCollectionForm, saveCollectionForm } from "../Lib/collectionFormService";
 import { createItem } from "../Lib/accountService";
 
 const button = "px-3 py-2 rounded-lg border border-border text-sm disabled:opacity-50";
@@ -43,6 +43,7 @@ export default function CollectionFormsTab({ accounts, accountsLoading, accounts
   }, [id, workspace.organizationId, editable, retry]);
   const categories = accounts.categories.filter(c => c.type === "income" && c.isActive);
   const items = accounts.items.filter(i => i.type === "income" && i.isActive && categories.some(c => c.id === i.categoryId));
+  const unavailable = fields.filter(f => f.isActive && !items.some(item => item.id === f.accountItemId));
   // Patch by permanent field ID rather than position so reordering never changes identity.
   const patch = (key, changes) => setFields(old => old.map(f => f.id === key ? { ...f, ...changes } : f));
   const move = (index, delta) => setFields(old => { const next = [...old]; [next[index], next[index + delta]] = [next[index + delta], next[index]]; return next; });
@@ -85,7 +86,9 @@ export default function CollectionFormsTab({ accounts, accountsLoading, accounts
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {notice && <p role="status" className="text-sm text-primary">{notice}</p>}
     {!data ? <div>{error ? <button className={button} onClick={() => setRetry(n => n+1)}>Retry</button> : "Loading collection form…"}</div> : <motion.div key={id} {...animation} className="surface-card p-4 sm:p-5 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{titles[FORM_IDS.indexOf(id)]}</h3><div className="flex gap-2"><button className={button} onClick={() =>  { clearDrag(); setPreview(v => !v); }}>{preview ? "Back to fields" : "Preview form"}</button>{editable && !editing && <button className={primary} onClick={() => { setEditing(true); setPreview(false); setNotice(""); }}>Edit fields</button>}</div></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{titles[FORM_IDS.indexOf(id)]}</h3><div className="flex gap-2"><button className={button} onClick={() =>  { clearDrag(); setPreview(v => !v); }}>{preview ? "Back to fields" : "Preview form"}</button>{editable && !editing && <button className={primary} onClick={() => { setEditing(true); setPreview(false); setNotice(""); }}>{data.revision === 0 ? "Set up form" : "Edit fields"}</button>}</div></div>
+      {data.revision === 0 && <p className="rounded-xl bg-secondary/40 p-3 text-sm">Choose the collections your church records and save this form. No default accounts will be created automatically.</p>}
+      {!accountsLoading && !accountsError && unavailable.length > 0 && <p role="alert" className="rounded-xl bg-secondary/40 p-3 text-sm">Link these fields to an active income account or archive the fields you do not use: <strong>{unavailable.map(f => f.name).join(", ")}</strong>.</p>}
       {accountsError && <p role="alert" className="text-destructive text-sm">{accountsError}</p>}
       {/* Only the view wrapper animates; draft state stays in this editor. */}
       <motion.div key={preview ? "preview" : editing ? "edit" : "read"} {...animation}>
@@ -97,10 +100,10 @@ export default function CollectionFormsTab({ accounts, accountsLoading, accounts
           onDragOver={event => { if (editing && !busy && draggedId) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; setDropTarget(f.id); } }}
           onDrop={event => dropField(event, f.id)}
           className={`grid grid-cols-1 md:grid-cols-[2fr_2fr_1fr] gap-3 md:gap-4 items-center px-4 py-3 ${dropTarget === f.id && draggedId !== f.id ? "bg-primary/10 ring-1 ring-inset ring-primary" : ""} ${draggedId === f.id ? "opacity-50" : ""}`}>
-          
+
           <div className="min-w-0">
             {editing ? <div className="flex items-center gap-2"><span draggable={!busy} title="Drag to reorder" aria-hidden="true" className="shrink-0 cursor-grab active:cursor-grabbing text-muted-foreground" onDragStart={event => { if (busy) { event.preventDefault(); return; } event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", f.id); setDraggedId(f.id); }} onDragEnd={clearDrag}><GripVertical size={20}/></span><input aria-label={`Field ${i+1} name`} className={input} value={f.name} disabled={busy} onChange={e => patch(f.id,{name:e.target.value})}/></div> : <p className="text-sm font-medium break-words">{f.name}</p>}
-            {f.semanticKey === "offering" && <p className="text-xs text-muted-foreground mt-1">Standard offering · required</p>}
+            {f.semanticKey === "offering" && <p className="text-xs text-muted-foreground mt-1">Primary collection · name and account can be changed</p>}
           </div>
           <div className="min-w-0">
             <span className="md:hidden text-xs text-muted-foreground">Linked income account</span>
@@ -113,8 +116,8 @@ export default function CollectionFormsTab({ accounts, accountsLoading, accounts
         </motion.div>)}
       </div>}
       </motion.div>
-      {editing && !preview && <><button className={button} disabled={busy || fields.length>=40} onClick={() => setFields(old => [...old,{id:crypto.randomUUID(),name:"",accountItemId:"",semanticKey:null,isActive:true}])}>+ Add collection field</button><button className={button} disabled={busy} onClick={() => { const defaults = defaultFields(id); setFields([...defaults,...fields.filter(f => !defaults.some(d => d.id===f.id)).map(f => ({...f,isActive:false}))]); }}>Restore defaults</button><div className="border border-border rounded-xl p-3 space-y-2"><h4 className="font-medium text-sm">Create an income account if needed</h4><select className={input} value={category} onChange={e=>setCategory(e.target.value)} disabled={busy}><option value="">Select income category</option>{categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select><input className={input} placeholder="Account name" value={newAccount} onChange={e=>setNewAccount(e.target.value)} disabled={busy}/><button className={button} disabled={busy || !category || !newAccount.trim()} onClick={addAccount}>Create account</button><p className="text-xs text-muted-foreground">Account creation is saved immediately, separately from form edits.</p></div></>}
-      {editing && <div className="flex gap-2"><button className={primary} disabled={busy || accountsLoading || !!accountsError} onClick={save}>{busy ? "Saving…" : "Save changes"}</button><button className={button} disabled={busy} onClick={() => {setFields(data.fields);setEditing(false);setPreview(false);setError("");}}>Cancel</button></div>}
+      {editing && !preview && <><button className={button} disabled={busy || fields.length>=40} onClick={() => setFields(old => [...old,{id:crypto.randomUUID(),name:"",accountItemId:"",semanticKey:null,isActive:true}])}>+ Add collection field</button><button className={button} disabled={busy} onClick={() => { setFields(data.fields); }}>Reset unsaved changes</button><div className="border border-border rounded-xl p-3 space-y-2"><h4 className="font-medium text-sm">Create an income account if needed</h4><select className={input} value={category} onChange={e=>setCategory(e.target.value)} disabled={busy}><option value="">Select income category</option>{categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select><input className={input} placeholder="Account name" value={newAccount} onChange={e=>setNewAccount(e.target.value)} disabled={busy}/><button className={button} disabled={busy || !category || !newAccount.trim()} onClick={addAccount}>Create account</button><p className="text-xs text-muted-foreground">Account creation is saved immediately, separately from form edits.</p></div></>}
+      {editing && <div className="flex gap-2"><button className={primary} disabled={busy || accountsLoading || !!accountsError || unavailable.length > 0} onClick={save}>{busy ? "Saving…" : "Save changes"}</button><button className={button} disabled={busy} onClick={() => {setFields(data.fields);setEditing(false);setPreview(false);setError("");}}>Cancel</button></div>}
     </motion.div>}
   </section>;
 }
