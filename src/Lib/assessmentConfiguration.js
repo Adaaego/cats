@@ -21,8 +21,8 @@ export const nextDate = date => {
   return value.toISOString().slice(0, 10);
 };
 
-// A default at the next regular period boundary avoids accidental mid-period
-// rate changes; a user may choose another future date as needed.
+// Legacy date helper retained for callers that need calendar boundaries.
+// The server now determines assessment effective dates using the parish calendar.
 export function nextAssessmentPeriod(date, frequency, weekStartsOn = 0) {
   const value = new Date(date + "T00:00:00Z");
   if (frequency === "weekly") {
@@ -46,7 +46,7 @@ export function assessmentRateBps(value) {
 }
 
 export const assessmentRateLabel = rateBps => (rateBps / 100).toLocaleString("en-GH", {maximumFractionDigits: 2}) + "%";
-export const assessmentDateLabel = date => date ? new Date(date + "T00:00:00Z").toLocaleDateString("en-GB", {day:"numeric",month:"short",year:"numeric",timeZone:"UTC"}) : "—";
+export const assessmentDateLabel = date => date ? new Date(date + "T00:00:00Z").toLocaleDateString("en-US", {weekday:"short",day:"numeric",month:"short",year:"numeric",timeZone:"UTC"}) : "—";
 
 // Account IDs, not labels, define inclusion. Archive status controls choices
 // for future setup only. Historical transactions keep their saved references.
@@ -77,4 +77,34 @@ export const assessmentFrequencyLabel = frequency => ASSESSMENT_FREQUENCIES.find
 export function assessmentScheduleLabel(record, today = todayAssessmentDate()) {
   if (record.effectiveFrom > today) return record.status === "active" ? "Scheduled" : "Pause scheduled";
   return record.status === "active" ? "Active" : "Inactive";
+}
+
+
+// The frequency controls how often a charge is generated; this label
+// describes the closing dates inherited from the parish reporting calendar.
+export function assessmentCalendarLabel(frequency, calendar) {
+  const weekdays = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+  if (frequency === "weekly") {
+    const start = calendar.weekStartsOn ?? 1;
+    return weekdays[start] + " – " + weekdays[(start + 6) % 7];
+  }
+  const start = calendar.monthStartsOn ?? 1;
+  if (start === 1) return "Calendar " + ({monthly:"month",quarterly:"quarter",annually:"year"}[frequency] || "period");
+  const ordinal = n => n + (n >= 11 && n <= 13 ? "th" : ({1:"st",2:"nd",3:"rd"}[n % 10] || "th"));
+  return "Reporting months: " + ordinal(start) + " – " + ordinal(start - 1);
+}
+
+// Superseded settings remain visible for audit, but never look like a
+// second active schedule. Mirror the server's immutable timeline rules.
+export function effectiveAssessmentRevisionIds(history) {
+  const dates = new Map();
+  for (const row of [...history].sort((a,b) => a.revision - b.revision)) {
+    if (row.supersedesFuture) {
+      for (const date of dates.keys()) {
+        if (date >= (row.supersedesFrom ?? row.effectiveFrom)) dates.delete(date);
+      }
+    }
+    dates.set(row.effectiveFrom, row.revision);
+  }
+  return new Set(dates.values());
 }
