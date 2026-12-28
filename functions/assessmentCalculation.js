@@ -2,38 +2,10 @@
 /* eslint-disable require-jsdoc, max-len, object-curly-spacing, indent, operator-linebreak */
 const {createHash} = require("node:crypto");
 
-// Dates use Ghana calendar days (UTC). A period is closed only after its
-// inclusive end date. A change of revision ends the previous segment early.
-function day(value) {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    throw new Error("Invalid assessment date.");
-  }
-  const date = new Date(value + "T00:00:00Z");
-  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
-    throw new Error("Invalid assessment date.");
-  }
-  return date;
-}
+const {day, shift, clock, periodBounds, effectiveRevisions} = require("./assessmentSchedule");
 
-const label = (date) => date.toISOString().slice(0, 10);
-function shift(value, count) {
-  const date = day(value);
-  date.setUTCDate(date.getUTCDate() + count);
-  return label(date);
-}
-
-function endOfPeriod(start, frequency, weekStartsOn) {
-  const d = day(start);
-  if (frequency === "weekly") {
-    if (![0, 1].includes(weekStartsOn)) throw new Error("Invalid assessment week.");
-    const remaining = 6 - ((d.getUTCDay() - weekStartsOn + 7) % 7);
-    return shift(start, remaining);
-  }
-  if (frequency === "monthly") d.setUTCMonth(d.getUTCMonth() + 1, 0);
-  else if (frequency === "quarterly") d.setUTCMonth(Math.floor(d.getUTCMonth() / 3) * 3 + 3, 0);
-  else if (frequency === "annually") d.setUTCFullYear(d.getUTCFullYear(), 11, 31);
-  else throw new Error("Invalid assessment frequency.");
-  return label(d);
+function endOfPeriod(start, frequency, weekStartsOn, monthStartsOn = 1) {
+  return periodBounds(start, frequency, weekStartsOn, monthStartsOn).end;
 }
 
 function moneyCents(amount) {
@@ -68,26 +40,22 @@ function eligible(row, revision) {
   throw new Error("Invalid assessment basis.");
 }
 
-// Resolve same-date edits by highest revision; superseded scheduled settings
-// must never create a second assessment on the same receipts.
-function effectiveRevisions(revisions) {
-  const dates = new Map();
-  for (const r of revisions) {
-    day(r.effectiveFrom);
-    if (!Number.isSafeInteger(r.revision) || r.revision < 1) throw new Error("Invalid assessment revision.");
-    const previous = dates.get(r.effectiveFrom);
-    if (!previous || previous.revision < r.revision) dates.set(r.effectiveFrom, r);
-  }
-  return [...dates.values()].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
-}
-
-function calculateAssessments(configurations, ledger, today) {
-  day(today);
+/**
+ * Calculate from canonical income postings at an explicit Ghana-time cutoff.
+ * Closed periods retain the same charge IDs when receipts are corrected.
+ * @param {Array<Object>} configurations Assessment histories.
+ * @param {Array<Object>} ledger Canonical income entries.
+ * @param {Date|string} asOf Ghana-time calculation instant.
+ * @return {Object} Closed charges and current estimates.
+ */
+function calculateAssessments(configurations, ledger, asOf) {
+  const {today, closedThrough} = clock(asOf);
   const closed = [];
   const preview = [];
   // Period totals derive from the canonical ledger, not both ledger and
   // service records. Split wallets are distinct portions of a single receipt.
   const relevant = ledger.filter((row) => row.entryType === "income")
+      .map((row) => { day(row.date); return row; })
       .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   for (const config of configurations) {
     const revisions = effectiveRevisions(config.revisions);
@@ -103,7 +71,7 @@ function calculateAssessments(configurations, ledger, today) {
       const next = revisions[i + 1]?.effectiveFrom;
       const revisionEnd = next ? shift(next, -1) : "9999-12-31";
       for (let start = r.effectiveFrom; start <= today && start <= revisionEnd;) {
-        const end = [endOfPeriod(start, r.frequency, r.weekStartsOn), revisionEnd].sort()[0];
+        const end = [endOfPeriod(start, r.frequency, r.weekStartsOn, r.monthStartsOn ?? 1), revisionEnd].sort()[0];
         const included = relevant.filter((row) => row.date >= start && row.date <= end &&
           row.date <= today && eligible(row, r));
         const rows = included.map((row) => [row.id, row.date, moneyCents(row.amount),
@@ -124,6 +92,7 @@ function calculateAssessments(configurations, ledger, today) {
           label: (r.rateBps / 100) + "% " + r.name,
           frequency: r.frequency,
           weekStartsOn: r.weekStartsOn ?? null,
+          monthStartsOn: r.frequency === "weekly" ? null : r.monthStartsOn ?? 1,
           periodStart: start,
           periodEnd: end,
           rateBps: r.rateBps,
@@ -135,7 +104,7 @@ function calculateAssessments(configurations, ledger, today) {
           ledgerEntryCount: rows.length,
           sourceDigest: digest(rows),
         };
-        if (end < today) closed.push(calculation);
+        if (end <= closedThrough) closed.push(calculation);
         else preview.push(calculation);
         start = shift(end, 1);
       }
