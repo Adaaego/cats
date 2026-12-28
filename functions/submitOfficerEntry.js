@@ -160,10 +160,8 @@ exports.submitOfficerEntry = onCall(async (request) => {
           i.categoryId !== categoryId) {
         fail("Accounting item unavailable.");
       }
-      if (kind === "income" && ["sunday-service", "children-service", "tithes",
-        "monthly-offering"].includes(i.code)) {
-        fail("Use the service form.");
-      }
+      // Accounting codes describe the income account, not the entry workflow.
+      // Service receipts must be recorded once, through the appropriate form.
       const account = {categoryId, accountItemId, itemCategory: text(c.name),
         [`${kind}Type`]: text(i.name)};
       const attribution = {[kind === "expense" ? "approvedBy" : "recordedBy"]: actor};
@@ -346,7 +344,6 @@ exports.submitOfficerEntry = onCall(async (request) => {
         const amount = values.get(field.id);
         const accountItemId = id(field.accountItemId);
         const item = (await tx.get(org.collection("account_items").doc(accountItemId))).data();
-        const legacy = defaults.find(([fieldId, , code]) => fieldId === field.id && accountItemId === `income-${code}`);
         let account;
         if (item) {
           const category = (await tx.get(org.collection("account_categories").doc(id(item.categoryId)))).data();
@@ -354,10 +351,6 @@ exports.submitOfficerEntry = onCall(async (request) => {
             fail(`Income account unavailable for ${field.name}.`);
           }
           account = {accountItemId, categoryId: item.categoryId, accountName: text(item.name), itemCategory: text(category.name), budgetCode: text(item.code)};
-        } else if (legacy && (!config || (kind !== "sunday" && legacy[2] === "mid-week-service"))) {
-          // Unconfigured parishes retain their original budget codes, including
-          // the historical midweek code which was not seeded in the COA.
-          account = {accountItemId, categoryId: null, accountName: legacy[1], itemCategory: "Service income", budgetCode: legacy[2]};
         } else {
           fail(`Link ${field.name} to an active income account.`);
         }
