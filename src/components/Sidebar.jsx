@@ -1,5 +1,6 @@
 import { useOrganization } from "../firebase/organizationContext";
 import { canReadAnalytics } from "../Lib/useParishAnalytics";
+import { canReadAuditRegister } from "../Lib/auditRegisterService";
 import {
   FilePen,
   FileText,
@@ -13,6 +14,7 @@ import {
   BarChart3,
   ChartNoAxesCombined,
   LayoutDashboard,
+  History,
   PiggyBank,
   ChevronLeft,
   BookOpen,
@@ -46,6 +48,7 @@ const navigationGroups = [
     items: [
       { id: "entries", label: "New Entries", Icon: FilePen, badge: 3 },
       { id: "records", label: "Service Records", Icon: FileText },
+      { id: "audit-activity", label: "Audit & Activity", Icon: History },
     ],
   },
   {
@@ -240,7 +243,7 @@ export default function Sidebar({
                   <span aria-hidden="true" className="absolute inset-x-2 top-1/2 border-t border-sidebar-border" />
                 )}
               </motion.div>
-              {group.items.filter(item => (item.id !== "entries" || workspace.can("finance.create")) && (!["overview", "analytics"].includes(item.id) || canReadAnalytics(workspace))).map(({ id, label, Icon, badge }) => {
+              {group.items.filter(item => (item.id !== "entries" || workspace.can("finance.create")) && (!["overview", "analytics"].includes(item.id) || canReadAnalytics(workspace)) && (item.id !== "audit-activity" || canReadAuditRegister(workspace))).map(({ id, label, Icon, badge }) => {
             const isActive = activeTab === id;
 
             return (
