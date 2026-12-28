@@ -1,6 +1,7 @@
 /* eslint-disable max-len, require-jsdoc, object-curly-spacing, indent, operator-linebreak */
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
+const {queueAssessmentIncome, finishAssessmentIncome} = require("./assessmentIncomeRefresh");
 
 // Never accept a balance, ledger line, or submitter identity from the client.
 const fail = (message) => {
@@ -77,7 +78,7 @@ exports.submitOfficerEntry = onCall(async (request) => {
     fail("Invalid wallet allocation for this entry type.");
   }
   const db = getFirestore();
-  return db.runTransaction(async (tx) => {
+  const result = await db.runTransaction(async (tx) => {
     const profile = (await tx.get(db.collection("users").doc(uid))).data();
     if (!profile || profile.access !== true || profile.status !== "active" ||
         !["data_entry", "admin"].includes(profile.role) || profile.accessLevel !== "contributor" ||
@@ -450,6 +451,9 @@ exports.submitOfficerEntry = onCall(async (request) => {
       tx.update(wallet.ref, {previousBalance: balance, currentBalance: next,
         value: next, lastUpdated: stamp()});
     }
-    return {recordId: record.id};
+    const assessmentQueued = kind !== "expense" && total > 0 &&
+      queueAssessmentIncome(tx, db, p.organizationId, [date]);
+    return {recordId: record.id, assessmentQueued};
   });
+  return finishAssessmentIncome(db, p.organizationId, result);
 });
