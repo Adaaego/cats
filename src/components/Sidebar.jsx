@@ -47,7 +47,6 @@ const navigationGroups = [
       { id: "income-expense", label: "Financial Ledger", Icon: BookOpen },
       { id: "budget-management", label: "Budget Management", Icon: PiggyBank },
       { id: "monthly-reports", label: "Financial Reports", Icon: BarChart3 },
-      { id: "analytics", label: "Analytics", Icon: ChartNoAxesCombined },
       { id: "outstanding-obligations", label: "Outstanding Funds", Icon: ClipboardList },
     ],
   },
@@ -56,6 +55,12 @@ const navigationGroups = [
     items: [
       { id: "members", label: "Members", Icon: Users },
       { id: "attendance", label: "Attendance", Icon: CalendarCheck },
+    ],
+  },
+  {
+    label: "Analytics",
+    items: [
+      { id: "analytics", label: "Parish Analytics", Icon: ChartNoAxesCombined },
     ],
   },
   // Keep the existing navigation ID so dashboard routing remains unchanged.
@@ -212,7 +217,7 @@ export default function Sidebar({
           }
           className="min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-3 py-4"
         >
-          {navigationGroups.map((group, index) => (
+          {navigationGroups.filter(group => group.label !== "Analytics" || canReadAnalytics(workspace)).map((group, index) => (
             <section key={group.label} aria-label={group.label} className="space-y-1">
               <motion.div
                 initial={false}
