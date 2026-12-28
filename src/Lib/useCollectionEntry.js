@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getDocFromServer } from "firebase/firestore";
 import { createWorkspaceScope } from "./firestoreScope";
-import { defaultFields } from "./collectionFormService";
+import { defaultFields, validateCollectionAccounts } from "./collectionFormService";
 
 /** Load a fixed revision for the entry session. The server rejects stale drafts;
  * replacing fields live could otherwise discard amounts already entered. */
@@ -12,8 +12,12 @@ export function useCollectionEntry(workspace, formId) {
   useEffect(() => {
     let active = true;
     setConfig(null); setValues({}); setError("");
-    getDocFromServer(createWorkspaceScope(workspace).doc("configurations", formId)).then(snap => {
-      if (active) setConfig(snap.exists() ? snap.data() : {revision: 0, fields: defaultFields(formId)});
+    getDocFromServer(createWorkspaceScope(workspace).doc("configurations", formId)).then(async snap => {
+      // Legacy forms still work when every referenced account exists. A new
+      // parish must configure its collection form instead of posting to invented accounts.
+      const next = snap.exists() ? snap.data() : {revision: 0, fields: defaultFields(formId)};
+      await validateCollectionAccounts(workspace, next.fields);
+      if (active) setConfig(next);
     }).catch(err => { if (active) setError(err.message); });
     return () => { active = false; };
   }, [workspace.organizationId, formId]);
