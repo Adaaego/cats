@@ -1,3 +1,4 @@
+// Parish member directory: search and page the existing live list without changing import or access.
 import { memberSexLabel, validMemberSex } from "../Lib/attendanceFields";
 import { exportFilename } from "../Lib/exportNaming";
 import { useOrganization } from "../firebase/organizationContext";
@@ -13,6 +14,9 @@ import {
   Trash2,
   UserCheck,
   UserX,
+  Search,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 
 import { members as memberService } from "../Lib/memberService";
@@ -89,6 +93,31 @@ export default function MembersTab() {
   const [loading, setLoading] = useState(
     () => !memberService.hasLoaded()
   );
+
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const pageSize = 25;
+  // Search the entire parish directory, not only the current page. Missing
+  // phone numbers remain valid. Strip formatting from phone searches.
+  const filteredMembers = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    const words = query.split(/\s+/).filter(Boolean);
+    const digits = query.replace(/\D/g, "");
+    return members.filter(member => {
+      const name = String(member.fullName ?? "").toLowerCase();
+      const phone = String(member.phoneNumber ?? "").replace(/\D/g, "");
+      return words.every(word => name.includes(word)) ||
+        (digits && /^[+\d\s().-]+$/.test(query) && phone.includes(digits));
+    });
+  }, [members, search]);
+  const pages = Math.max(1, Math.ceil(filteredMembers.length / pageSize));
+  const currentPage = Math.min(page, pages);
+  const first = (currentPage - 1) * pageSize;
+  const visibleMembers = filteredMembers.slice(first, first + pageSize);
+  const changeSearch = value => { setSearch(value); setPage(1); };
+  const emptyMessage = members.length
+    ? "No matching members. Try another name or phone number."
+    : 'No members added yet. Click "Add Member" or import your register.';
 
   const [editingId, setEditingId] = useState(null);
   const [showForm, setShowForm] = useState(false);
@@ -490,9 +519,21 @@ export default function MembersTab() {
         </div>
       </div>
 
-      <div className="space-y-1">
-        <h3 className="section-heading">Member Directory</h3>
-        <p className="page-description">View and manage registered parish members.</p>
+      <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+        <div className="space-y-1">
+          <h3 className="section-heading">Member Directory</h3>
+          <p className="page-description" aria-live="polite">{loading ? "Loading members…" :
+            filteredMembers.length ? `Showing ${first+1}–${first+visibleMembers.length} of ${filteredMembers.length.toLocaleString("en-GH")} ${search.trim() ? "matching" : ""} members` : emptyMessage}</p>
+        </div>
+        <label className="relative flex min-w-0 w-full md:max-w-sm items-center rounded-xl border border-input bg-card focus-within:ring-2 focus-within:ring-ring/20">
+          <Search size={19} className="ml-3 shrink-0 text-muted-foreground" aria-hidden="true"/>
+          <input type="text" aria-label="Search members by name or phone number"
+            placeholder="Search by name or phone number" value={search}
+            onChange={event => changeSearch(event.target.value)}
+            className="w-full min-w-0 bg-transparent px-3 py-3 text-sm outline-none"/>
+          {search && <button type="button" aria-label="Clear search" onClick={() => changeSearch("")}
+            className="mr-1 rounded-lg p-3 text-muted-foreground hover:bg-secondary"><X size={17}/></button>}
+        </label>
       </div>
       {/* Members table — desktop */}
       <div className="hidden sm:block surface-card overflow-x-auto">
@@ -556,19 +597,17 @@ export default function MembersTab() {
                   </tr>
                 )
               )
-            ) : members.length === 0 ? (
+            ) : filteredMembers.length === 0 ? (
               <tr>
                 <td
                   colSpan={6}
                   className="px-6 py-16 text-center text-[14px] text-muted-foreground"
                 >
-                  No members added yet.
-                  Click "Add Member" to
-                  register someone.
+                  {emptyMessage}
                 </td>
               </tr>
             ) : (
-              members.map((member) => (
+              visibleMembers.map((member) => (
                 <tr
                   key={member.id}
                   className="border-b last:border-b-0 border-border hover:bg-secondary/40 transition-colors"
@@ -723,14 +762,12 @@ export default function MembersTab() {
               </div>
             )
           )
-        ) : members.length === 0 ? (
+        ) : filteredMembers.length === 0 ? (
           <div className="rounded-2xl border border-border bg-card px-5 py-12 text-center text-[14px] text-muted-foreground">
-            No members added yet.
-            Click "Add Member" to
-            register someone.
+            {emptyMessage}
           </div>
         ) : (
-          members.map((member) => (
+          visibleMembers.map((member) => (
             <div
               key={member.id}
               className="rounded-2xl border border-border bg-card p-5 flex flex-col gap-4"
@@ -864,6 +901,15 @@ export default function MembersTab() {
           ))
         )}
       </div>
+      {!loading && pages > 1 && <nav aria-label="Member directory pages" className="flex flex-wrap items-center justify-between gap-3">
+        <span className="text-sm text-muted-foreground">Page {currentPage} of {pages}</span>
+        <div className="flex gap-2">
+          <button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}
+            className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-4 py-2.5 text-sm disabled:opacity-40"><ChevronLeft size={17}/> Previous</button>
+          <button type="button" disabled={currentPage === pages} onClick={() => setPage(currentPage + 1)}
+            className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-4 py-2.5 text-sm disabled:opacity-40">Next <ChevronRight size={17}/></button>
+        </div>
+      </nav>}
     </div>
   );
 }
