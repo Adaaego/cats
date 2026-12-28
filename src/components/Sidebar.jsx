@@ -12,6 +12,7 @@ import {
   Wallet,
   BarChart3,
   ChartNoAxesCombined,
+  LayoutDashboard,
   PiggyBank,
   ChevronLeft,
   BookOpen,
@@ -34,6 +35,13 @@ import { doSignOut } from "../firebase/authMethods";
 
 const navigationGroups = [
   {
+    label: "Overview & Analytics",
+    items: [
+      { id: "overview", label: "Overview", Icon: LayoutDashboard },
+      { id: "analytics", label: "Parish Analytics", Icon: ChartNoAxesCombined },
+    ],
+  },
+  {
     label: "Administration",
     items: [
       { id: "entries", label: "New Entries", Icon: FilePen, badge: 3 },
@@ -55,12 +63,6 @@ const navigationGroups = [
     items: [
       { id: "members", label: "Members", Icon: Users },
       { id: "attendance", label: "Attendance", Icon: CalendarCheck },
-    ],
-  },
-  {
-    label: "Analytics",
-    items: [
-      { id: "analytics", label: "Parish Analytics", Icon: ChartNoAxesCombined },
     ],
   },
   // Keep the existing navigation ID so dashboard routing remains unchanged.
@@ -217,7 +219,7 @@ export default function Sidebar({
           }
           className="min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-3 py-4"
         >
-          {navigationGroups.filter(group => group.label !== "Analytics" || canReadAnalytics(workspace)).map((group, index) => (
+          {navigationGroups.filter(group => group.label !== "Overview & Analytics" || canReadAnalytics(workspace)).map((group, index) => (
             <section key={group.label} aria-label={group.label} className="space-y-1">
               <motion.div
                 initial={false}
@@ -238,7 +240,7 @@ export default function Sidebar({
                   <span aria-hidden="true" className="absolute inset-x-2 top-1/2 border-t border-sidebar-border" />
                 )}
               </motion.div>
-              {group.items.filter(item => (item.id !== "entries" || workspace.can("finance.create")) && (item.id !== "analytics" || canReadAnalytics(workspace))).map(({ id, label, Icon, badge }) => {
+              {group.items.filter(item => (item.id !== "entries" || workspace.can("finance.create")) && (!["overview", "analytics"].includes(item.id) || canReadAnalytics(workspace))).map(({ id, label, Icon, badge }) => {
             const isActive = activeTab === id;
 
             return (
