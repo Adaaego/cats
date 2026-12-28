@@ -109,3 +109,11 @@ exports.synchronizeAssessments =
 
 exports.generateScheduledAssessments =
   assessmentJobs.generateScheduledAssessments;
+
+// Recalculate assessments when income records change.
+exports.markAssessmentIncomeChanged =
+  require("./generateAssessments").markAssessmentIncomeChanged;
+
+// Synchronize assessments when reporting periods change.
+exports.markAssessmentReportingChanged =
+  require("./generateAssessments").markAssessmentReportingChanged;
