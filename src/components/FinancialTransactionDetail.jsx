@@ -23,7 +23,6 @@ const timestampLabel = value => {
 const control = "inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3.5 py-2 text-sm font-medium transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 disabled:cursor-not-allowed";
 const primary = "inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 disabled:cursor-not-allowed";
 const inputClass = "mt-1.5 block min-w-0 w-full rounded-lg border border-border bg-card px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-60";
-const serviceCodes = ["sunday-service", "children-service", "tithes", "monthly-offering"];
 
 // Keep the reason for a read-only transaction visible. Server validation
 // independently rejects these links, even when an API call bypasses this UI.
@@ -32,7 +31,6 @@ function readOnlyReason(record) {
   if (["receivableId", "receivableReceiptId"].some(owns)) return "This receipt is linked to a pledge. Correct it in Outstanding Funds → Funds to receive → View receipts & corrections.";
   if (["obligationId", "obligationPaymentId"].some(owns)) return "This payment is linked to an obligation. Correct it in Outstanding Funds → Funds to pay → View payments & corrections.";
   if (["serviceRecordId", "serviceId", "attendanceSessionId", "collectionFieldId"].some(owns)) return "This transaction is linked to a service. Use the Service Records page to correct collections.";
-  if (owns("transferId")) return "This expense is a transfer charge. Correct it in Wallets & Balances → Transfer history → View details.";
   if (["pendingFundId", "pendingTransactionId", "settlementId", "reconciliationId", "transferId"].some(owns)) return "This transaction is linked to another financial workflow.";
   if (!record.sourceWalletId || !record.categoryId || !record.accountItemId ||
       !record.submittedByUid || !record.timestamp || !record.date) {
@@ -163,7 +161,6 @@ function CorrectionForm({ record, kind, workspace, onCancel, onSaved, onBusy }) 
   const options = (accounts?.items || []).filter(item =>
     item.isActive === true && item.type === kind &&
     accounts.categories.some(c => c.id === item.categoryId && c.type === kind && c.isActive === true) &&
-    !(kind === "income" && serviceCodes.includes(item.code)) &&
     !(item.id === original.accountItemId && item.categoryId === original.categoryId));
   const selected = options.find(item => item.id === account);
   const parts = amounts.map(value => String(value).trim() === "" ? null : parseAllocationCents(value));
@@ -280,7 +277,7 @@ export default function FinancialTransactionDetail({ record, kind, workspace, on
       </dl>
       <section className="space-y-2"><h3 className="text-sm font-semibold">{kind === "income" ? "Destination wallets" : "Source wallets"}</h3><WalletTable rows={allocations(record)} /></section>
       {editing && canEdit && <CorrectionForm record={record} kind={kind} workspace={workspace} onBusy={setBusy} onCancel={() => setEditing(false)} onSaved={revision => { setEditing(false); setSavedRevision(revision); }} />}
-      {!["receivableId", "receivableReceiptId", "obligationId", "obligationPaymentId", "transferId"].some(key => Object.prototype.hasOwnProperty.call(record, key)) && <AuditHistory record={record} workspace={workspace} kind={kind} />}
+      {!["receivableId", "receivableReceiptId", "obligationId", "obligationPaymentId"].some(key => Object.prototype.hasOwnProperty.call(record, key)) && <AuditHistory record={record} workspace={workspace} kind={kind} />}
     </div>
   </dialog>;
 }
