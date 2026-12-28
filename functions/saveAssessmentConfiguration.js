@@ -2,6 +2,8 @@
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const {createHash} = require("node:crypto");
+const {clock, readCalendar, settingsForCalendar, effectiveRevisions,
+  revisionAt, resolveEffectiveDate} = require("./assessmentSchedule");
 
 const BASES = ["all_income", "categories", "items", "all_except"];
 const FREQUENCIES = ["weekly", "monthly", "quarterly", "annually"];
@@ -63,29 +65,25 @@ function configurationInput(data) {
       (data.basis === "all_income" ? selectedIds.length !== 0 : selectedIds.length === 0)) {
     fail("Choose the income accounts for this calculation basis.");
   }
-  if (data.frequency === "weekly" && ![0, 1].includes(data.weekStartsOn)) {
-    fail("Choose the first day of the assessment week.");
-  }
   return {
     name: requiredText(data.name, "an assessment name", 100),
     rateBps: data.rateBps,
     basis: data.basis,
     selectedIds,
     frequency: data.frequency,
-    weekStartsOn: data.frequency === "weekly" ? data.weekStartsOn : null,
     expenseAccountItemId: id(data.expenseAccountItemId),
   };
 }
 
 /**
- * Validates parish membership and administrator permissions before
- * allowing assessment configurations to be saved.
- *
+ * Match the existing operational authorization contract. Server privileges
+ * bypass Firestore rules, so verify every membership and organization pointer
+ * in the same transaction that writes the immutable revision.
  * @param {Object} tx Firestore transaction.
- * @param {Object} db Firestore database instance.
+ * @param {Object} db Firestore database.
  * @param {Object} request Authenticated callable request.
- * @param {string} organizationId Parish organization ID.
- * @return {Promise<Object>} Authorized parish and recorder details.
+ * @param {string} organizationId Parish identifier.
+ * @return {Promise<Object>} Authorized parish and actor.
  */
 async function authorize(tx, db, request, organizationId) {
   if (!request.auth || request.auth.token.email_verified !== true) deny();
@@ -181,17 +179,22 @@ exports.saveAssessmentConfiguration = onCall(async (request) => {
   if (!["active", "inactive"].includes(status) || (!expectedRevision && status === "inactive")) {
     fail("Invalid assessment status.");
   }
-  const effectiveFrom = dateValue(data.effectiveFrom);
+  // Older frontends can still request an explicit future date. The new
+  // editor sends a timing intention; the server owns the calendar cutoff.
+  const timing = data.timing ?? "specific_date";
+  if (!["current_period", "next_period", "specific_date"].includes(timing)) fail("Choose when to apply the assessment.");
+  const requestedDate = timing === "specific_date" ? dateValue(data.effectiveFrom) : null;
   const reason = expectedRevision ? requiredText(data.reason, "a reason for the change", 250) : "";
   const settings = status === "active" ? configurationInput(data) : null;
   const fingerprint = createHash("sha256").update(JSON.stringify({
-    assessmentId, expectedRevision, status, effectiveFrom, reason, settings,
+    assessmentId, expectedRevision, status, timing, requestedDate, reason, settings,
   })).digest("hex");
   // Use UTC calendar dates for the Ghana workspace. No device clock is
   // trusted for choosing past/future effective dates.
-  const today = new Date().toISOString().slice(0, 10);
   const db = getFirestore();
   return db.runTransaction(async (tx) => {
+    const asOf = new Date();
+    const {today, openDate} = clock(asOf);
     const {org, uid, actor} = await authorize(tx, db, request, organizationId);
     const collection = org.collection("assessment_configurations");
     const ref = collection.doc(assessmentId);
@@ -205,23 +208,48 @@ exports.saveAssessmentConfiguration = onCall(async (request) => {
     // Even an idempotent retry must still pass authorization.
     if (existing && existing.operationId === operationId &&
         existing.fingerprint === fingerprint && existing.changedByUid === uid) {
-      return {id: assessmentId, revision: nextRevision, effectiveFrom};
+      return {id: assessmentId, revision: nextRevision, effectiveFrom: existing.effectiveFrom};
     }
     if (existing || (old ? old.revision !== expectedRevision : expectedRevision !== 0)) {
       conflict("The assessment changed in another session. Reload its settings.");
     }
-    if (old && old.effectiveFrom > today) {
-      if (effectiveFrom !== old.effectiveFrom) {
-        conflict("Edit the scheduled revision using its existing effective date.");
-      }
-    } else if (effectiveFrom < today || (old && effectiveFrom <= today)) {
-      fail(old ? "Changes must start on a future date." : "The assessment cannot start before today.");
+    // Read the actual reporting calendar and immutable history. Reading
+    // the account name lock also coordinates with 09K1 account archiving.
+    const lock = org.collection("account_configuration").doc("name-lock");
+    const [calendarDoc, history, charges] = await Promise.all([
+      tx.get(org.collection("configurations").doc("reportingPeriods")),
+      tx.get(ref.collection("revisions")),
+      tx.get(org.collection("assessment_charges").where("assessmentId", "==", assessmentId)),
+      tx.get(lock),
+    ]);
+    let calendar, timeline;
+    try {
+      calendar = readCalendar(calendarDoc.data());
+      timeline = effectiveRevisions(history.docs.map((entry) => entry.data()));
+    } catch (error) {
+      conflict(error.message);
     }
-
-    const configuration = status === "inactive" ? retainedSettings(old) : {
+    if ((old && !timeline.some((row) => row.revision === old.revision)) ||
+        (!old && timeline.length)) conflict("The assessment configuration history is incomplete.");
+    const base = status === "inactive" ? retainedSettings(old) : {
       ...settings,
       ...await accountSnapshot(tx, org, settings),
     };
+    const configuration = {...base, ...settingsForCalendar(base.frequency, calendar)};
+    let effectiveFrom;
+    try {
+      effectiveFrom = resolveEffectiveDate({timeline, settings: configuration, asOf,
+        charges: charges.docs.map((doc) => doc.data()), timing, requestedDate});
+    } catch (error) {
+      fail(error.message);
+    }
+    // Rescheduling a pending edit must not leave its original date active.
+    // Only future unstarted revisions can be cancelled this way. A rule
+    // due on openDate may already delimit a completed partial charge, so
+    // preserve that boundary unless the new revision starts there too.
+    const supersedesFrom = [effectiveFrom, ...timeline.filter(row =>
+      row.effectiveFrom > openDate)
+      .map(row => row.effectiveFrom)].sort()[0];
 
     // Duplicate names are easy to mistake for duplicate charges. The query
     // is read in the transaction so concurrent setup cannot claim a name.
@@ -231,8 +259,9 @@ exports.saveAssessmentConfiguration = onCall(async (request) => {
       conflict("An assessment with this name already exists. Edit the existing assessment instead.");
     }
 
-    const previousEffectiveRevision = old ?
-      (old.effectiveFrom <= today ? old.revision : old.previousEffectiveRevision ?? null) : null;
+    const previousEffectiveRevision = effectiveFrom > today ?
+      revisionAt(timeline, openDate)?.revision ?? null :
+      revisionAt(timeline, effectiveFrom)?.revision ?? null;
     const timestamp = FieldValue.serverTimestamp();
     const revision = {
       schemaVersion: 1,
@@ -241,6 +270,8 @@ exports.saveAssessmentConfiguration = onCall(async (request) => {
       ...configuration,
       status,
       effectiveFrom,
+      supersedesFuture: true,
+      supersedesFrom,
       reason,
       previousEffectiveRevision,
       changedByUid: uid,
@@ -252,6 +283,10 @@ exports.saveAssessmentConfiguration = onCall(async (request) => {
     // touches ledger entries, obligations, wallets or existing assessments.
     tx.create(revisionRef, {...revision, operationId, fingerprint});
     tx.set(ref, {...revision, createdAt: old?.createdAt || timestamp});
+    // Recheck account dependencies on concurrent chart edits, and flag this
+    // parish for an automatic refresh without posting cash or altering charges.
+    tx.set(lock, {updatedAt: timestamp}, {merge: true});
+    tx.set(db.collection("assessment_dirty").doc(organizationId), {updatedAt: timestamp}, {merge: true});
     return {id: assessmentId, revision: nextRevision, effectiveFrom};
   });
 });
