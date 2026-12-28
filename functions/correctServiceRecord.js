@@ -1,6 +1,7 @@
 /* eslint-disable max-len, require-jsdoc, object-curly-spacing, indent, operator-linebreak */
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
+const {queueAssessmentIncome, finishAssessmentIncome} = require("./assessmentIncomeRefresh");
 
 const reject = (message) => {
   throw new HttpsError("invalid-argument", message);
@@ -78,6 +79,12 @@ const allocationKey = (fieldId, walletId) => JSON.stringify([fieldId, walletId])
 // Use historical field/account snapshots and per-wallet postings, not the
 // current form configuration. Never infer a missing financial link.
 function buildCorrectionPlan(record, ledgerDocs, payload) {
+  // Reconciliation movements are independent cash events. Until the combined
+  // correction workflow exists, do not change the original allocation while
+  // funds are outstanding or when a settlement reached a different wallet.
+  if ((record.pendingFundsOutstandingAmount ?? 0) !== 0 || record.pendingFundsHasRedirect === true) {
+    inconsistent("This service has linked pending funds or redirected settlements. Review its reconciliation history before correcting.");
+  }
   const revision = record.correctionRevision ?? 0;
   if (!Number.isSafeInteger(revision) || revision < 0 || revision >= Number.MAX_SAFE_INTEGER ||
       payload.expectedRevision !== revision) {
@@ -211,7 +218,7 @@ exports.correctServiceRecord = onCall(async (request) => {
   const db = getFirestore();
   // All related documents are read before writing. Firestore retries concurrent
   // wallet changes, and the expected revision prevents overwriting another edit.
-  return db.runTransaction(async (tx) => {
+  const result = await db.runTransaction(async (tx) => {
     const profile = (await tx.get(db.collection("users").doc(uid))).data();
     if (!profile || profile.access !== true || profile.status !== "active" ||
         profile.role !== "admin" || profile.accessLevel !== "contributor" ||
@@ -335,6 +342,8 @@ exports.correctServiceRecord = onCall(async (request) => {
       serviceNumber: record.serviceNumber || "1", ...walletAudit,
       previousTotal: plan.previousTotal / 100, newTotal: plan.nextTotal / 100,
       walletDelta: net / 100, changes});
-    return {recordId: ref.id, revision: plan.revision, auditId: auditRef.id};
+    const assessmentQueued = queueAssessmentIncome(tx, db, p.organizationId, [record.date]);
+    return {recordId: ref.id, revision: plan.revision, auditId: auditRef.id, assessmentQueued};
   });
+  return finishAssessmentIncome(db, p.organizationId, result);
 });
