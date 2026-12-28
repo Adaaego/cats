@@ -45,7 +45,6 @@ const linkedFields = ["receivableId", "receivableReceiptId", "obligationId",
   "reconciliationId", "transferId"];
 const isLinked = (data) => linkedFields.some((key) =>
   Object.prototype.hasOwnProperty.call(data, key));
-const serviceCodes = ["sunday-service", "children-service", "tithes", "monthly-offering"];
 
 function originalAccount(record, kind) {
   if (!validId(record.categoryId) || !validId(record.accountItemId) ||
@@ -214,8 +213,7 @@ exports.correctFinancialTransaction = onCall(async (request) => {
       const i = item.data();
       if (c?.isActive !== true || i?.isActive !== true || c.type !== kind ||
           i.type !== kind || i.categoryId !== p.categoryId ||
-          !validText(c.name) || !validText(i.name) || !validText(i.code) ||
-          (kind === "income" && serviceCodes.includes(i.code))) {
+          !validText(c.name) || !validText(i.name) || !validText(i.code)) {
         invalid("Choose an active accounting item for this type of transaction.");
       }
       account = {categoryId: p.categoryId, accountItemId: p.accountItemId,
