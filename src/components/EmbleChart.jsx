@@ -52,7 +52,27 @@ export default function EmbleChart({
         ...defaults,
         ...option,
         // Merge common tooltip styling with each chart's own formatter.
-        tooltip: { ...defaults.tooltip, ...option.tooltip },
+        tooltip: {
+          ...defaults.tooltip, ...option.tooltip,
+          confine: false,
+          // Position in chart coordinates while keeping the popup visible
+          // in the browser viewport, even for partially scrolled cards.
+          position: (point, params, dom, rect, size) => {
+            const bounds = node.getBoundingClientRect();
+            const [tw, th] = size.contentSize;
+            const margin = 8;
+            const minX = margin - bounds.left;
+            const maxX = window.innerWidth - margin - bounds.left - tw;
+            const minY = margin - bounds.top;
+            const maxY = window.innerHeight - margin - bounds.top - th;
+            const x = point[0] + 14 <= maxX
+              ? point[0] + 14 : point[0] - tw - 14;
+            const y = point[1] + 14 <= maxY
+              ? point[1] + 14 : point[1] - th - 14;
+            const clamp = (v, min, max) => Math.max(min, Math.min(v, Math.max(min, max)));
+            return [clamp(x, minX, maxX), clamp(y, minY, maxY)];
+          },
+        },
       }, { notMerge: true, lazyUpdate: false });
       width = w;
       height = h;
@@ -71,12 +91,16 @@ export default function EmbleChart({
     // Font metrics affect chart labels. Repaint if a self-hosted webfont
     // finishes loading after the chart's first render.
     document.fonts?.ready.then(() => { if (!disposed) schedule(true); });
+    // Body-mounted tooltips must not linger when a user scrolls the page.
+    const hideTooltip = () => instance.current?.dispatchAction({ type: "hideTip" });
+    window.addEventListener("scroll", hideTooltip, true);
     paint(true);
 
     return () => {
       disposed = true;
       cancelAnimationFrame(frame);
       observer.disconnect();
+      window.removeEventListener("scroll", hideTooltip, true);
       media.removeEventListener("change", motionChange);
       instance.current?.dispose();
       instance.current = null;
