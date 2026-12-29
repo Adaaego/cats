@@ -1,4 +1,4 @@
-import { dateKey, localDate } from "./reportingPeriods";
+import { formatDisplayDate } from "./displayFormats";
 import { memberSexLabel } from "./attendanceFields";
 import {
   defaultOptions,
@@ -73,12 +73,7 @@ const csvFilename = (name, report) => typeof name === "string" && /\.csv$/i.test
   ? name.replace(/[<>:"/\\|?*\u0000-\u001F]/g, "-")
   : buildCSVFilename(name, report);
 
-const formatHeaderDate = value => {
-  const key = dateKey(value);
-  return key ? localDate(key).toLocaleDateString("en-GB",{
-    weekday:"long",day:"numeric",month:"short",year:"numeric"
-  }) : "Date unavailable";
-};
+const formatHeaderDate = value => formatDisplayDate(value, "Date unavailable");
 
 /**
  * Group records before pagination so service labels remain consistent
@@ -151,7 +146,7 @@ export function exportRecordsToCSV(
   const headers = historyHeaders(columns);
 
   const rows = sortServiceRecords(records).map((record) => [
-    dateKey(record.date) ? localDate(dateKey(record.date)).toLocaleDateString("en-US") : "",
+    formatDisplayDate(record.date, ""),
     serviceLabel(record),
     record.numberAdults ?? "",
     record.numberChildren ?? "",
