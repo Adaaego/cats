@@ -1,3 +1,4 @@
+import { formatDisplayDate as formatDate, formatDisplayTimestamp } from "../Lib/displayFormats";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Plus, ClipboardList, CheckCircle2, ChevronDown, Search, History, X, Pencil, ArrowDownLeft, ArrowUpRight, AlertCircle, RotateCcw } from "lucide-react";
 import { useOrganization } from "../firebase/organizationContext";
@@ -89,18 +90,7 @@ const primaryButton =
   "inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2";
 const amountClass = "tabular-nums whitespace-nowrap";
 
-function formatDate(value) {
-  if (!value) return "—";
-  const date = new Date(value + "T12:00:00Z");
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-}
-
-function timestampLabel(value) {
-  const date = value?.toDate?.();
-  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString("en-GB") : "";
-}
+const timestampLabel = value => formatDisplayTimestamp(value, "");
 
 function paymentAmount(row, config) {
   return Number(row[config.amountField] || 0);
@@ -134,8 +124,8 @@ function Status({ item, config }) {
       {item.status === "paid" && !item.overpaid && !item.zeroCharge && <CheckCircle2 size={12} aria-hidden="true" />}
       {item.overpaid ? "Overpaid" : item.zeroCharge ? "No amount due" : config.statuses[item.status]}
     </span>
-    {item.overpaid > 0 && <span className="text-xs text-warning whitespace-nowrap">Overpaid GHS {money(item.overpaid)}</span>}
-    {item.waived > 0 && <span className="text-xs text-muted-foreground whitespace-nowrap">Cancelled GHS {money(item.waived)}</span>}
+    {item.overpaid > 0 && <span className="text-xs text-warning whitespace-nowrap">Overpaid GH₵ {money(item.overpaid)}</span>}
+    {item.waived > 0 && <span className="text-xs text-muted-foreground whitespace-nowrap">Cancelled GH₵ {money(item.waived)}</span>}
     {item.overdue && <span className="inline-flex rounded-full bg-destructive-soft px-2.5 py-1 text-xs font-medium text-destructive">Overdue</span>}
   </div>;
 }
@@ -213,15 +203,15 @@ function HistoryPanel({ row, item, entries, config, receive, ready, error, canEd
       </div>
       <div className="rounded-lg bg-secondary/40 px-3 py-2">
         <p className="text-xs text-muted-foreground">{receive ? "Total pledged" : "Total owed"}</p>
-        <p className="mt-1 font-semibold tabular-nums">GHS {money(row.amount)}</p>
+        <p className="mt-1 font-semibold tabular-nums">GH₵ {money(row.amount)}</p>
       </div>
     </header>
 
     {row.assessmentChargeId && <section className="rounded-lg border border-border bg-secondary/30 p-4 space-y-2">
       <h4 className="font-semibold">Assessment calculation</h4>
       <p className="text-xs text-muted-foreground">{formatDate(row.assessmentPeriodStart)} – {formatDate(row.assessmentPeriodEnd)} · Configuration revision {row.assessmentConfigurationRevision}</p>
-      <div className="flex flex-wrap justify-between items-center gap-2"><span>Eligible income GHS {money(row.assessmentBasisAmount)} × {row.assessmentRateBps / 100}%</span><strong className="tabular-nums">GHS {money(row.amount)}</strong></div>
-      {item.overpaid > 0 && <p className="text-sm text-warning font-medium">GHS {money(item.overpaid)} was paid above the recalculated amount. Review with the receiving authority; no refund or credit has been recorded.</p>}
+      <div className="flex flex-wrap justify-between items-center gap-2"><span>Eligible income GH₵ {money(row.assessmentBasisAmount)} × {row.assessmentRateBps / 100}%</span><strong className="tabular-nums">GH₵ {money(row.amount)}</strong></div>
+      {item.overpaid > 0 && <p className="text-sm text-warning font-medium">GH₵ {money(item.overpaid)} was paid above the recalculated amount. Review with the receiving authority; no refund or credit has been recorded.</p>}
       <p className="text-xs text-muted-foreground">To correct the charge, correct the source income and refresh assessments. The paid amount is corrected using the payment history below.</p>
     </section>}
     <section className="space-y-3">
@@ -247,7 +237,7 @@ function HistoryPanel({ row, item, entries, config, receive, ready, error, canEd
                     {entry.lastFundCorrectionId && <span className="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">Corrected</span>}</p>
                   <p className="text-sm text-muted-foreground">{formatDate(entry.date)} · {entry.walletName || "Wallet not recorded"}</p>
                   {wallets.length > 1 && <ul className="space-y-0.5 text-xs text-muted-foreground">
-                    {wallets.map((wallet, i) => <li key={wallet.walletId || i}>{wallet.walletName || "Wallet"} · GHS {money(wallet.amount)}</li>)}
+                    {wallets.map((wallet, i) => <li key={wallet.walletId || i}>{wallet.walletName || "Wallet"} · GH₵ {money(wallet.amount)}</li>)}
                   </ul>}
                   {!receive && <p className="text-xs text-muted-foreground">Paid by: {entry.paidBy || "Not recorded"} · Approved by: {entry.approvedBy || "—"}</p>}
                   <p className="text-xs text-muted-foreground">Recorded by: {(receive ? entry.receivedBy : entry.recordedBy) || "Not recorded"}</p>
@@ -255,9 +245,9 @@ function HistoryPanel({ row, item, entries, config, receive, ready, error, canEd
                 </div>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 sm:shrink-0 sm:flex-col sm:items-end">
-                <p className={`font-semibold tabular-nums text-base ${receive ? "text-success" : "text-foreground"}`}>GHS {money(entry.amount)}</p>
+                <p className={`font-semibold tabular-nums text-base ${receive ? "text-success" : "text-foreground"}`}>GH₵ {money(entry.amount)}</p>
                 {editable && <button type="button" className={controlButton}
-                  aria-label={`${config.correctAction}: ${formatDate(entry.date)}, GHS ${money(entry.amount)}`}
+                  aria-label={`${config.correctAction}: ${formatDate(entry.date)}, GH₵ ${money(entry.amount)}`}
                   onClick={() => openCorrection("correct_settlement", row, entry)}>
                   <Pencil size={15} aria-hidden="true" /> {config.correctAction}
                 </button>}
@@ -283,7 +273,7 @@ function HistoryPanel({ row, item, entries, config, receive, ready, error, canEd
           {item.balance > 0 && <div className="space-y-3">
             <div>
               <p className="font-semibold">Remaining balance no longer {receive ? "expected" : "owed"}?</p>
-              <p className="mt-1 text-sm text-muted-foreground">Cancel GHS {money(item.balance)} only if it will not be {receive ? "received" : "paid"}. This is not a settlement.</p>
+              <p className="mt-1 text-sm text-muted-foreground">Cancel GH₵ {money(item.balance)} only if it will not be {receive ? "received" : "paid"}. This is not a settlement.</p>
             </div>
             <button type="button" disabled={!editable} className={`${controlButton} border-destructive/30 text-destructive hover:bg-destructive-soft`} onClick={() => openCorrection("waive_remaining", row)}>
               <AlertCircle size={16} aria-hidden="true" /> Cancel unpaid balance
@@ -292,7 +282,7 @@ function HistoryPanel({ row, item, entries, config, receive, ready, error, canEd
           {item.waived > 0 && <div className={`space-y-3 ${item.balance > 0 ? "border-t border-border pt-3" : ""}`}>
             <div>
               <p className="font-semibold">Need to reopen a cancelled balance?</p>
-              <p className="mt-1 text-sm text-muted-foreground">Restore GHS {money(item.waived)} as outstanding, without recording any money.</p>
+              <p className="mt-1 text-sm text-muted-foreground">Restore GH₵ {money(item.waived)} as outstanding, without recording any money.</p>
             </div>
             <button type="button" disabled={!editable} className={controlButton} onClick={() => openCorrection("restore_waiver", row)}>
               <RotateCcw size={15} aria-hidden="true" /> Restore cancelled balance
@@ -394,12 +384,12 @@ function FundCorrectionDialog({ workspace, direction, config, draft, liveRow, on
         <p className="font-semibold">{isCash ? "This edits a previous transaction, not a new payment." : isAmount ? "This changes the total commitment only." : isWaive ? "No money will be recorded." : "This reopens the outstanding balance."}</p>
         <p className="mt-1">{isCash ? `Use "${config.action}" instead if more money has actually changed hands. This correction adjusts the original ledger and wallets.` :
           isAmount ? "Receipts, payments and wallet balances stay unchanged." :
-          isWaive ? `GHS ${money((committed - paid - waived) / 100)} will no longer be outstanding. Only continue if the amount will not be ${direction === "pay" ? "paid" : "received"}.` :
+          isWaive ? `GH₵ ${money((committed - paid - waived) / 100)} will no longer be outstanding. Only continue if the amount will not be ${direction === "pay" ? "paid" : "received"}.` :
           "Wallet balances and the ledger stay unchanged."}</p>
       </div>
       {isCash && <div className="rounded-lg border border-border p-3">
         <p className="text-xs text-muted-foreground">Original {direction === "pay" ? "payment" : "receipt"} · {formatDate(entry.date)}</p>
-        <p className="mt-1 text-base font-semibold tabular-nums">GHS {money(entry.amount)}</p>
+        <p className="mt-1 text-base font-semibold tabular-nums">GH₵ {money(entry.amount)}</p>
         <p className="mt-1 text-xs text-muted-foreground">Recorded by: {(direction === "pay" ? entry.recordedBy : entry.receivedBy) || "Not recorded"}</p>
       </div>}
       {isAmount && <label className="block text-sm font-medium">Corrected {config.amount.toLowerCase()} (GHS)
@@ -408,10 +398,10 @@ function FundCorrectionDialog({ workspace, direction, config, draft, liveRow, on
       {isCash && <div className="space-y-3">
         <p className="text-sm font-medium">Original wallets · {formatDate(entry.date)}</p>
         {wallets.map((wallet, i) => <label key={wallet.walletId || i} className="block rounded-lg border border-border p-3 text-sm font-medium">{wallet.walletName || "Original wallet"}
-          <span className="ml-2 text-xs font-normal text-muted-foreground">Previously GHS {money(wallet.amount)}</span>
+          <span className="ml-2 text-xs font-normal text-muted-foreground">Previously GH₵ {money(wallet.amount)}</span>
           <input required inputMode="decimal" type="text" value={parts[i]} onChange={e => setParts(old => old.map((v, j) => i === j ? e.target.value : v))} className={fieldClass} disabled={busy} aria-label={`${wallet.walletName || "Wallet"} corrected amount`} />
         </label>)}
-        <p className="flex justify-between gap-3 text-sm font-semibold"><span>Corrected {direction === "pay" ? "payment" : "receipt"}</span><span>GHS {values.every(v => v !== null) ? money(total / 100) : "—"}</span></p>
+        <p className="flex justify-between gap-3 text-sm font-semibold"><span>Corrected {direction === "pay" ? "payment" : "receipt"}</span><span>{values.every(v => v !== null) ? "GH₵ " + money(total / 100) : "—"}</span></p>
         {total === 0 && values.every(v => v !== null) && <p className="text-xs text-destructive">A zero correction removes the mistakenly recorded amount from cash totals; it does not represent a real refund.</p>}
       </div>}
       <div className="overflow-x-auto rounded-lg border border-border">
@@ -424,7 +414,7 @@ function FundCorrectionDialog({ workspace, direction, config, draft, liveRow, on
           ].map(([name, before, after]) => <tr key={name}><td className="p-2.5 font-medium">{name}</td><td className="p-2.5 text-right tabular-nums">{money(before / 100)}</td><td className="p-2.5 text-right tabular-nums">{after === null ? "—" : money(after / 100)}</td></tr>)}</tbody>
         </table>
       </div>
-      {assessment && rawBalance < 0 && <p className="text-sm text-warning">Overpayment after correction: GHS {money(-rawBalance / 100)}.{!permittedOverpayment && " A correction cannot increase an overpayment."}</p>}
+      {assessment && rawBalance < 0 && <p className="text-sm text-warning">Overpayment after correction: GH₵ {money(-rawBalance / 100)}.{!permittedOverpayment && " A correction cannot increase an overpayment."}</p>}
       {nextBalance !== null && nextBalance < 0 && <p role="alert" className="text-sm text-destructive">The corrected total cannot be less than amounts already settled and waived.</p>}
       <label className="block text-sm font-medium">Reason for {isWaive ? "cancellation" : action === "restore_waiver" ? "restoring balance" : "correction"}
         <textarea required minLength={3} maxLength={500} rows={3} value={reason} onChange={e => setReason(e.target.value)} disabled={busy} className={fieldClass} placeholder="Explain why this record needs to change…" />
@@ -624,7 +614,7 @@ function FundsRegister({ workspace, direction, onAdd, onSettle }) {
     [receive ? "Outstanding to receive" : "Outstanding to pay", totals.balance, "text-primary", `${totals.openCount} outstanding`],
     ["Overdue amount", totals.overdue, totals.overdue ? "text-destructive" : "text-foreground", `${totals.overdueCount} overdue`],
     [receive ? "Total received" : "Total paid", totals.paid, "text-success", `${totals.paidCount} fully settled`],
-    [receive ? "Total pledged" : "Total obligations", totals.committed, "text-foreground", totals.waived > 0 ? `GHS ${money(totals.waived)} cancelled` : "All recorded commitments"],
+    [receive ? "Total pledged" : "Total obligations", totals.committed, "text-foreground", totals.waived > 0 ? `GH₵ ${money(totals.waived)} cancelled` : "All recorded commitments"],
   ];
 
   return <div className="space-y-5 animate-page-enter">
@@ -643,7 +633,7 @@ function FundsRegister({ workspace, direction, onAdd, onSettle }) {
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {cards.map(([label, value, color, subtitle], i) => <div key={label} className={`surface-card min-w-0 p-4 sm:p-5 ${i === 0 ? "ring-1 ring-primary/20" : ""}`}>
         <p className="text-sm text-muted-foreground">{label}</p>
-        <p className={`financial-value mt-2 break-words text-xl ${color}`}>{loading || error ? "—" : `GHS ${money(value)}`}</p>
+        <p className={`financial-value mt-2 break-words text-xl ${color}`}>{loading || error ? "—" : `GH₵ ${money(value)}`}</p>
         {!loading && !error && <p className="mt-1.5 text-xs text-muted-foreground">{subtitle}</p>}
       </div>)}
     </div>
