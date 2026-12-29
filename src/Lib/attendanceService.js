@@ -177,11 +177,7 @@ export async function changeSession(workspace, selection, action, value, uid) {
       return;
     }
     if (!current) throw new Error("Start the session first.");
-    if (action === "reopen") {
-      if (current.status !== "closed") throw new Error("Session is already open.");
-      tx.update(ref, { status: "open", updatedAt: serverTimestamp() });
-      return;
-    }
+    // Once closed, the session may only be changed by the audited callable.
     if (current.status !== "open") throw new Error("Attendance is closed.");
     const patch = { updatedAt: serverTimestamp() };
     if (action === "mark") {
