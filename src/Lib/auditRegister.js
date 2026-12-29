@@ -142,6 +142,25 @@ export const AUDIT_AREAS = [
       details: numeric(row.revision) ? [detail("Revision", row.revision)] : [],
       correction: true,
     };
+    if (row.action === "to-date-balances-saved") {
+      const before = row.before || {};
+      const after = row.after || {};
+      const changes = [
+        change("To-date reporting", before.enabled ? "Enabled" : "Disabled", after.enabled ? "Enabled" : "Disabled"),
+        change("Historical start", before.startDate, after.startDate, formatDisplayDate),
+        change("Last date included", before.throughDate, after.throughDate, formatDisplayDate),
+        moneyChange("Historical income", (before.incomeCents || 0) / 100, (after.incomeCents || 0) / 100),
+        moneyChange("Historical expenditure", (before.expenseCents || 0) / 100, (after.expenseCents || 0) / 100),
+        ...(Array.isArray(row.changes) ? row.changes.map(r => moneyChange(
+          first(r.name, r.accountItemId, "Account") + (r.type === "income" ? " · Income" : " · Expense"),
+          r.beforeCents / 100, r.afterCents / 100)) : []),
+      ].filter(r => r.before !== r.after);
+      return entry({ ...common, area: "Configuration",
+        action: after.enabled ? "To-date balances saved" : "To-date balances disabled",
+        record: "To-date balances", reference: row.configurationId,
+        effectiveDate: after.throughDate, correction: Boolean(before.startDate),
+        changes, details: [...common.details, detail("Financial adjustment", "None")] });
+    }
     if (row.action === "attendance-correction") {
       const changes = Array.isArray(row.changes) ? row.changes.map(c =>
         change(c.label, c.before, c.after)) : [];
