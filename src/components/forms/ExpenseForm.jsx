@@ -461,7 +461,7 @@ const RegularExpenseForm = ({ onBack, onSettle }) => {
 
             <div className="rounded-xl border border-destructive/15 bg-destructive-soft p-4" aria-live="polite">
               <div className="flex items-center gap-2 text-destructive"><ArrowUpRight size={18} /><span className="text-xs font-semibold uppercase tracking-wide">Expense amount</span></div>
-              <p className="financial-value text-2xl text-destructive mt-2">GHS {(Number.isFinite(Number(formData.amount)) ? Number(formData.amount) : 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+              <p className="financial-value text-2xl text-destructive mt-2">GH₵ {(Number.isFinite(Number(formData.amount)) ? Number(formData.amount) : 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
               <p className="text-xs text-muted-foreground mt-2">{walletSplits.length ? "This amount will be deducted from the selected wallets according to the allocation above." : selectedWallet ? `This amount will be deducted from ${selectedWallet.name} when saved.` : "Select a source wallet to allocate this expense."}</p>
             </div>
             <div className="flex flex-col sm:flex-row gap-3 pt-5 border-t border-border">
