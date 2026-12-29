@@ -1,3 +1,4 @@
+import { formatDisplayDate as formatDate } from "../../Lib/displayFormats";
 import { resolveOrganizationLogo } from "../../Lib/organizationLogo";
 import { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
@@ -47,24 +48,6 @@ const STATUS_STYLES = {
   archived: "bg-gray-100 text-gray-600",
 };
 
-// Format Firestore timestamps
-
-const formatDate = (value) => {
-  if (!value) return "—";
-
-  const date =
-    typeof value.toDate === "function"
-      ? value.toDate()
-      : new Date(value);
-
-  if (Number.isNaN(date.getTime())) return "—";
-
-  return new Intl.DateTimeFormat("en-GH", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(date);
-};
 
 // Organisation status indicator
 
