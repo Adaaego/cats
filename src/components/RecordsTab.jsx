@@ -1,5 +1,6 @@
+import { formatDisplayDate as formatDate, formatCurrency as formatMoney, formatMoneyNumber } from "../Lib/displayFormats";
 import ReportingPeriodsGate from "./ReportingPeriodsGate";
-import { dateKey, todayDate, reportingWeek, reportingMonths, reportingMonthForDate, throughToday, containsDate, formatReportingRange, localDate } from "../Lib/reportingPeriods";
+import { todayDate, reportingWeek, reportingMonths, reportingMonthForDate, throughToday, containsDate, formatReportingRange } from "../Lib/reportingPeriods";
 import ServiceRecordDetail from "./ServiceRecordDetail";
 import WeeklyCollectionsReport from "./WeeklyCollectionsReport";
 import { exportTitle, exportFilename } from "../Lib/exportNaming";
@@ -19,7 +20,6 @@ import {
   Sun,
   Moon,
   CalendarDays,
-  X,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -50,8 +50,6 @@ const QUARTERS = [
 ];
 
 const ITEMS_PER_PAGE = 20;
-
-const formatMoney = (value) => `GH₵ ${value.toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const getQuarter = (monthIndex) =>
   Math.floor(monthIndex / 3) + 1;
@@ -164,41 +162,6 @@ function RecordsTabContent({ reportingPeriods }) {
     quarterValue,
   ]);
 
-  const formatDate = (dateStr) => {
-    if (!dateStr) return "-";
-
-    const key = dateKey(dateStr);
-    const date = key ? localDate(key) : new Date(NaN);
-
-    if (Number.isNaN(date.getTime())) {
-      return dateStr;
-    }
-
-    return date.toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-  };
-
-  const formatDateShort = (dateStr) => {
-    if (!dateStr) return "-";
-
-    const key = dateKey(dateStr);
-    const date = key ? localDate(key) : new Date(NaN);
-
-    if (Number.isNaN(date.getTime())) {
-      return dateStr;
-    }
-
-    return date.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-  };
-
   /*
    * Calculates all money received during a service.
    *
@@ -265,7 +228,7 @@ function RecordsTabContent({ reportingPeriods }) {
       : filterType === "month" ? reportingMonths(monthYear, monthIndex, 1, reportingPeriods)
       : filterType === "quarter" ? reportingMonths(quarterYear, (quarterValue-1)*3, 3, reportingPeriods)
       : filterType === "year" ? reportingMonths(yearValue, 0, 12, reportingPeriods)
-      : filterType === "custom" && customDate ? {start:customDate,end:customDate}
+      : filterType === "custom" ? {start:customDate || today,end:customDate || today}
       : null, today);
   const filteredRecords = useMemo(() => sortServiceRecords(records.filter(record =>
     (serviceFilter === "all" || record.serviceType === serviceFilter) &&
@@ -388,12 +351,7 @@ function RecordsTabContent({ reportingPeriods }) {
     const value = e.target.value;
 
     setCustomDate(value);
-    setFilterType(value ? "custom" : "all");
-  };
-
-  const clearCustomDate = () => {
-    setCustomDate("");
-    setFilterType("all");
+    setFilterType("custom");
   };
 
   const monthOptions = MONTH_NAMES.filter(
@@ -427,7 +385,7 @@ function RecordsTabContent({ reportingPeriods }) {
     })[char]);
     const period = exportPeriod;
     const type = { all: "All services", sunday: "Sunday", midweek: "Midweek", special: "Special services / events" }[serviceFilter];
-    const money = (value) => Number(value || 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const money = formatMoneyNumber;
     const cells = (values) => values.map((value) => `<td>${escape(value)}</td>`).join("");
     const rows = filteredRecords.map((record) => `<tr>${cells([
       formatDate(record.date), serviceLabel(record),
@@ -437,7 +395,7 @@ function RecordsTabContent({ reportingPeriods }) {
       record.totalAttendance ?? "—",
       money(calculateTotalMoneyReceived(record)),
     ])}</tr>`).join("");
-    const totalRow = cells(["Total", "", totals.adults, totals.children, money(totals.offering), ...columns.map(c => money(filteredRecords.reduce((sum, r) => sum + (collectionValue(r, c.id) ?? 0), 0))), totals.attendance, money(totalMoney)]);
+    const totalRow = cells(["Total", "", totals.adults, totals.children, money(filteredRecords.reduce((sum,r)=>sum + Number(collectionValue(r, "offering") ?? 0),0)), ...columns.map(c => money(filteredRecords.reduce((sum, r) => sum + Number(collectionValue(r, c.id) ?? 0), 0))), totals.attendance, money(totalMoney)]);
     const filename = exportTitle(workspace, "Service Records", period);
     doc.open();
     doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escape(filename)}</title><style>
@@ -459,7 +417,7 @@ function RecordsTabContent({ reportingPeriods }) {
       .report-note { margin-top: 6px; }
       @media screen { body { padding: 24px; } }
       @media print { * { print-color-adjust: exact; -webkit-print-color-adjust: exact; } .print-controls { display: none; } }
-    </style></head><body><div class="print-controls"><button id="print-report">Print / Save as PDF</button><p>Turn off browser headers and footers in the print dialog.</p></div><header><img id="parish-logo" alt="Parish logo" hidden><div><h1>${escape(workspace.organization?.name || "Parish")}</h1><h2>Service Records Report</h2><p>${escape(period)} · ${escape(type)} · Amounts in GHS</p></div></header><table><thead><tr>${historyHeaders(columns).map((label) => `<th>${escape(label)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody><tfoot><tr>${totalRow}</tr></tfoot></table><footer><div class="report-meta"><strong>${filteredRecords.length} service ${filteredRecords.length === 1 ? "record" : "records"}</strong><span>Generated on ${escape(now.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }))}</span></div><p class="report-note">Attendance not recorded is shown as a dash (—). Totals reflect recorded attendance only.</p></footer></body></html>`);
+    </style></head><body><div class="print-controls"><button id="print-report">Print / Save as PDF</button><p>Turn off browser headers and footers in the print dialog.</p></div><header><img id="parish-logo" alt="Parish logo" hidden><div><h1>${escape(workspace.organization?.name || "Parish")}</h1><h2>Service Records Report</h2><p>${escape(period)} · ${escape(type)} · Amounts in GHS</p></div></header><table><thead><tr>${historyHeaders(columns).map((label) => `<th>${escape(label)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody><tfoot><tr>${totalRow}</tr></tfoot></table><footer><div class="report-meta"><strong>${filteredRecords.length} service ${filteredRecords.length === 1 ? "record" : "records"}</strong><span>Generated on ${escape(formatDate(now))}</span></div><p class="report-note">Attendance not recorded is shown as a dash (—). Totals reflect recorded attendance only.</p></footer></body></html>`);
     doc.close();
     doc.getElementById("print-report").onclick = () => report.print();
     const logo = doc.getElementById("parish-logo");
@@ -566,211 +524,77 @@ function RecordsTabContent({ reportingPeriods }) {
 
       {recordsError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{recordsError}</p>}
 
-      {/* Date filters */}
-      <div className="rounded-2xl border bg-card p-4 sm:p-5">
-        <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground"><CalendarDays size={16} className="text-primary" /> Reporting period</h3>
-        <label className="flex items-center gap-2 mb-3 text-sm">Service type <select className="rounded-lg border border-border bg-card px-3 py-2" value={serviceFilter} onChange={e=>setServiceFilter(e.target.value)}><option value="all">All services</option><option value="sunday">Sunday</option><option value="midweek">Midweek</option><option value="special">Special services / events</option></select></label>
-        <div className="flex flex-wrap items-center gap-2.5">
-        <button
-          aria-pressed={filterType === "all"}
-          onClick={() => setFilterType("all")}
-          className={`h-10 px-4 rounded-xl font-medium text-[14px] transition-colors ${
-            filterType === "all"
-              ? "bg-primary text-primary-foreground"
-              : "bg-card border border-border text-foreground hover:bg-secondary"
-          }`}
-        >
-          All Time
-        </button>
-
-        <button
-          aria-pressed={filterType === "today"}
-          onClick={() => setFilterType("today")}
-          className={`h-10 px-4 rounded-xl font-medium text-[14px] transition-colors ${
-            filterType === "today"
-              ? "bg-primary text-primary-foreground"
-              : "bg-card border border-border text-foreground hover:bg-secondary"
-          }`}
-        >
-          Today
-        </button>
-
-        <div className={`flex items-center h-10 rounded-xl border overflow-hidden ${filterType === "week" ? "border-primary ring-2 ring-primary/15" : "border-border"}`}>
-          <button type="button" onClick={()=>setFilterType("week")} className="h-full px-3 bg-secondary text-sm">Week</button>
-          <input type="date" aria-label="Reporting week date" value={weekDate} max={today} onChange={e=>{if(e.target.value){setWeekDate(e.target.value);setFilterType("week");}}} className="h-full px-2 bg-card text-sm"/>
+      {/* Only the controls required by the selected period are visible.
+          All filters still use the configured parish reporting calendar. */}
+      <section className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-4" aria-label="Service record filters">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <CalendarDays size={16} className="text-primary" /> Reporting period
+        </h3>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="block min-w-[150px] flex-1 sm:flex-none text-sm font-medium">Service type
+            <select className="mt-1.5 block h-10 w-full rounded-lg border border-border bg-card px-3 text-sm"
+              aria-label="Service type" value={serviceFilter} onChange={e=>setServiceFilter(e.target.value)}>
+              <option value="all">All services</option><option value="sunday">Sunday service</option>
+              <option value="midweek">Midweek service</option><option value="special">Special services / events</option>
+            </select>
+          </label>
+          <label className="block min-w-[150px] flex-1 sm:flex-none text-sm font-medium">Period
+            <select className="mt-1.5 block h-10 w-full rounded-lg border border-border bg-card px-3 text-sm"
+              aria-label="Period" value={filterType} onChange={e=>setFilterType(e.target.value)}>
+              <option value="all">All time</option><option value="today">Today</option>
+              <option value="week">Week</option><option value="month">Month</option>
+              <option value="quarter">Quarter</option><option value="year">Year</option>
+              <option value="custom">Specific date</option>
+            </select>
+          </label>
+          {filterType === "week" && <label className="block min-w-[150px] flex-1 sm:flex-none text-sm font-medium">Date in week
+            <input type="date" aria-label="Date in week" value={weekDate} max={today}
+              onChange={e=>{if(e.target.value) setWeekDate(e.target.value);}}
+              className="mt-1.5 block h-10 w-full rounded-lg border border-border bg-card px-3 text-sm"/>
+          </label>}
+          {filterType === "year" && <label className="block text-sm font-medium">Year
+            <select aria-label="Year" value={yearValue} onChange={e=>setYearValue(Number(e.target.value))}
+              className="mt-1.5 block h-10 rounded-lg border border-border bg-card px-3 text-sm">
+              {yearsWithData.map(year=><option key={year} value={year}>{year}</option>)}
+            </select>
+          </label>}
+          {filterType === "month" && <>
+            <label className="block text-sm font-medium">Year
+              <select aria-label="Year" value={monthYear} onChange={handleMonthYearChange} className="mt-1.5 block h-10 rounded-lg border border-border bg-card px-3 text-sm">
+                {yearsWithData.map(year=><option key={year} value={year}>{year}</option>)}
+              </select>
+            </label>
+            <label className="block min-w-[130px] flex-1 sm:flex-none text-sm font-medium">Month
+              <select aria-label="Month" value={monthIndex} onChange={handleMonthChange} className="mt-1.5 block h-10 w-full rounded-lg border border-border bg-card px-3 text-sm">
+                {monthOptions.map((name,index)=><option key={name} value={index}>{name}</option>)}
+              </select>
+            </label>
+          </>}
+          {filterType === "quarter" && <>
+            <label className="block text-sm font-medium">Year
+              <select aria-label="Year" value={quarterYear} onChange={handleQuarterYearChange} className="mt-1.5 block h-10 rounded-lg border border-border bg-card px-3 text-sm">
+                {yearsWithData.map(year=><option key={year} value={year}>{year}</option>)}
+              </select>
+            </label>
+            <label className="block min-w-[145px] flex-1 sm:flex-none text-sm font-medium">Quarter
+              <select aria-label="Quarter" value={quarterValue} onChange={handleQuarterChange} className="mt-1.5 block h-10 w-full rounded-lg border border-border bg-card px-3 text-sm">
+                {quarterOptions.map(q=><option key={q.value} value={q.value}>{q.label} ({q.range})</option>)}
+              </select>
+            </label>
+          </>}
+          {filterType === "custom" && <label className="block min-w-[150px] flex-1 sm:flex-none text-sm font-medium">Date
+            <input type="date" aria-label="Date" value={customDate || today} max={today} onChange={handleCustomDateChange}
+              className="mt-1.5 block h-10 w-full rounded-lg border border-border bg-card px-3 text-sm"/>
+          </label>}
+          {(filterType !== "all" || serviceFilter !== "all") && <button type="button"
+            onClick={()=>{setFilterType("all");setServiceFilter("all");}}
+            className="h-10 px-3 text-sm font-medium text-primary rounded-lg hover:bg-secondary">
+            Clear filters
+          </button>}
         </div>
-        <div className={`flex items-center h-10 rounded-xl border overflow-hidden ${filterType === "year" ? "border-primary ring-2 ring-primary/15" : "border-border"}`}>
-          <button type="button" onClick={()=>setFilterType("year")} className="h-full px-3 bg-secondary text-sm">Year</button>
-          <select aria-label="Reporting year" value={yearValue} onChange={e=>{setYearValue(Number(e.target.value));setFilterType("year");}} className="h-full px-2 bg-card text-sm">{yearsWithData.map(y=><option key={y} value={y}>{y}</option>)}</select>
-        </div>
+        {activeRange && <p className="text-sm text-muted-foreground" aria-live="polite">Showing {exportPeriod}</p>}
+      </section>
 
-        {/* Month filter */}
-        <div
-          className={`flex items-center h-10 rounded-xl border transition-all overflow-hidden ${
-            filterType === "month"
-              ? "border-primary bg-card ring-2 ring-primary/15"
-              : "border-border bg-card hover:border-primary/50"
-          }`}
-        >
-          <div className="flex items-center gap-2 px-3 text-[13px] text-muted-foreground border-r border-border h-full bg-secondary">
-            <CalendarDays
-              size={15}
-              strokeWidth={1.8}
-            />
-
-            <button type="button" className="font-medium whitespace-nowrap" onClick={()=>setFilterType("month")}> Month </button>
-          </div>
-
-          <select
-            aria-label="Month filter year"
-            value={monthYear}
-            onChange={handleMonthYearChange}
-            className="h-full px-2.5 text-[13px] bg-card text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring border-r border-border"
-          >
-            {yearsWithData.map((year) => (
-              <option
-                key={year}
-                value={year}
-              >
-                {year}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Month"
-            value={monthIndex}
-            onChange={handleMonthChange}
-            className="h-full px-2.5 text-[13px] bg-card text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          >
-            {monthOptions.map(
-              (name, index) => (
-                <option
-                  key={name}
-                  value={index}
-                >
-                  {name}
-                </option>
-              )
-            )}
-          </select>
-        </div>
-
-        {/* Quarter filter */}
-        <div
-          className={`flex items-center h-10 rounded-xl border transition-all overflow-hidden ${
-            filterType === "quarter"
-              ? "border-primary bg-card ring-2 ring-primary/15"
-              : "border-border bg-card hover:border-primary/50"
-          }`}
-        >
-          <div className="flex items-center gap-2 px-3 text-[13px] text-muted-foreground border-r border-border h-full bg-secondary">
-            <CalendarDays
-              size={15}
-              strokeWidth={1.8}
-            />
-
-            <button type="button" className="font-medium whitespace-nowrap" onClick={()=>setFilterType("quarter")}> Quarter </button>
-          </div>
-
-          <select
-            aria-label="Quarter filter year"
-            value={quarterYear}
-            onChange={
-              handleQuarterYearChange
-            }
-            className="h-full px-2.5 text-[13px] bg-card text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring border-r border-border"
-          >
-            {yearsWithData.map((year) => (
-              <option
-                key={year}
-                value={year}
-              >
-                {year}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Quarter"
-            value={quarterValue}
-            onChange={handleQuarterChange}
-            className="h-full px-2.5 text-[13px] bg-card text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          >
-            {quarterOptions.map(
-              (quarter) => (
-                <option
-                  key={quarter.value}
-                  value={quarter.value}
-                >
-                  {quarter.label} (
-                  {quarter.range})
-                </option>
-              )
-            )}
-          </select>
-        </div>
-
-        {/* Custom date filter */}
-        <div
-          className={`relative flex items-center h-10 rounded-xl border transition-all overflow-hidden ${
-            filterType === "custom"
-              ? "border-primary bg-card ring-2 ring-primary/15"
-              : "border-border bg-card hover:border-primary/50"
-          }`}
-        >
-          <div className="flex items-center gap-2 px-3 text-[13px] text-muted-foreground border-r border-border h-full bg-secondary">
-            <CalendarDays
-              size={15}
-              strokeWidth={1.8}
-            />
-
-            <span className="font-medium whitespace-nowrap hidden sm:inline">
-              Custom Date
-            </span>
-          </div>
-
-          <input
-            type="date"
-            aria-label="Custom date"
-            value={customDate}
-            max={today}
-            onChange={
-              handleCustomDateChange
-            }
-            className="h-full px-3 pr-9 text-[13px] bg-card text-foreground outline-none w-[145px] sm:min-w-[180px]"
-          />
-
-          {customDate && (
-            <button
-              type="button"
-              onClick={clearCustomDate}
-              className="absolute right-1.5 inline-flex items-center justify-center w-6 h-6 rounded-md text-muted-foreground hover:bg-secondary hover:text-primary transition-colors"
-              aria-label="Clear custom date"
-            >
-              <X
-                size={13}
-                strokeWidth={1.8}
-              />
-            </button>
-          )}
-        </div>
-
-        {filterType === "custom" &&
-          customDate && (
-            <span className="text-[13px] text-muted-foreground">
-              <span className="font-medium text-foreground">
-                {formatDateShort(
-                  customDate
-                )}
-              </span>
-            </span>
-          )}
-      </div>
-
-      </div>
-
-      {activeRange && <p className="text-sm text-muted-foreground">Reporting period: {exportPeriod}</p>}
       {/* Summary cards */}
       {filteredRecords.length > 0 && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -856,7 +680,7 @@ function RecordsTabContent({ reportingPeriods }) {
       >
       {/* Desktop records table */}
       <div className="hidden md:block overflow-hidden bg-card rounded-2xl border border-border">
-        <div className="flex items-center justify-between gap-3 p-5"><h3 className="font-semibold text-foreground">Service history</h3><span className="text-sm text-muted-foreground">{filteredRecords.length} records</span></div>
+        <div className="flex items-center justify-between gap-3 p-5"><h3 className="font-semibold text-foreground">Service history</h3><span className="text-sm text-muted-foreground">{filteredRecords.length} records · Amounts in GHS</span></div>
         <div className="overflow-x-auto">
         <table className="w-full">
           
@@ -944,9 +768,7 @@ function RecordsTabContent({ reportingPeriods }) {
                       </td>
 
                       <td className="px-6 py-4 text-right text-[14px] font-semibold text-primary tabular-nums">
-                        {calculateTotalMoneyReceived(
-                          record
-                        ).toFixed(2)}
+                        {formatMoneyNumber(calculateTotalMoneyReceived(record))}
                       </td>
                     </tr>
                   );
@@ -982,7 +804,7 @@ function RecordsTabContent({ reportingPeriods }) {
               >
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[14px] font-semibold text-foreground">
-                    <button type="button" className="text-left hover:underline focus-visible:underline" onClick={event => { event.stopPropagation(); setSelectedRecordId(record.id); }}>{formatDateShort(record.date)}</button>
+                    <button type="button" className="text-left hover:underline focus-visible:underline" onClick={event => { event.stopPropagation(); setSelectedRecordId(record.id); }}>{formatDate(record.date)}</button>
                   </p>
 
                   <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium ${isSunday ? "bg-[#F5EBD5] text-[#805B20]" : "bg-[#E8E5F2] text-[#6F6295]"}`}>
@@ -1027,7 +849,7 @@ function RecordsTabContent({ reportingPeriods }) {
                   </span>
 
                   <span className="font-semibold text-primary tabular-nums whitespace-nowrap">
-                    {total.toFixed(2)}
+                    {formatMoney(total)}
                   </span>
                 </div>
               </div>
