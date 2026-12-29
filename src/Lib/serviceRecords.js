@@ -34,7 +34,7 @@ import {
           ? "sunday"
           : data.type === "mid-week-service"
           ? "midweek"
-          : ""),
+          : data.type === "special-service" ? "special" : ""),
       // Historical records have no collection snapshot; retain their legacy fields.
       collections: Array.isArray(data.collections) ? data.collections : null,
       // Preserve the saved total separately so reporting can distinguish a missing
@@ -81,10 +81,16 @@ import {
     const day = serviceDay(record.date);
     const kind = record.serviceType === "sunday" && day >= 1 && day <= 5 && sessions.has(sessionKey(record.date, "midweek", record.serviceNumber)) && !sessions.has(sessionKey(record.date, "sunday", record.serviceNumber)) ? "midweek" : record.serviceType;
     const key = sessionKey(record.date, kind, record.serviceNumber);
-    const session = sessions.get(key);
+    const matched = sessions.get(key);
+    const linkMismatch = Boolean(record.attendanceSessionId && record.attendanceSessionId !== key);
+    const session = linkMismatch ? null : matched;
     // Preserve the recorded classification for financial reports. Attendance
     // matching may adjust the display type for older service records.
-    const resolved = {...record, storedServiceType: record.serviceType, serviceType: kind};
+    // Retain the canonical session key and snapshot for the guarded editor.
+    // Do not rewrite the financial service record when attendance changes.
+    const resolved = {...record, storedServiceType: record.serviceType, serviceType: kind,
+      attendanceSessionKey: key, attendanceSession: session || null, attendanceLinkMismatch: linkMismatch,
+      legacyAttendance: {adults: record.numberAdults, children: record.numberChildren, total: record.totalAttendance}};
     if (!session && !record.attendanceSessionId) return resolved;
     if (!session) return { ...resolved, numberAdults: null, numberChildren: null, totalAttendance: null, attendanceStatus: "Not recorded" };
     const numberAdults = session.presentMemberIds.length + session.adultVisitorCount;
