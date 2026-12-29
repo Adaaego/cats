@@ -1,3 +1,4 @@
+import { formatDisplayDate, formatCurrency } from "./displayFormats";
 /**
  * Read-only normalization of the records Emble already stores.
  * Audit events are evidence of a specific historical change; ordinary source
@@ -20,9 +21,6 @@ export const AUDIT_AREAS = [
   
   const DAY = 86400000;
   const zone = "Africa/Accra";
-  const dateFormatter = new Intl.DateTimeFormat("en-GB", {
-    timeZone: zone, day: "numeric", month: "short", year: "numeric",
-  });
   const timeFormatter = new Intl.DateTimeFormat("en-GB", {
     timeZone: zone, hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
   });
@@ -31,9 +29,7 @@ export const AUDIT_AREAS = [
   const valueOrDash = value => value == null || value === "" ? "—" : String(value);
   const title = value => text(value).replace(/[_-]/g, " ").replace(/^./, c => c.toUpperCase());
   const numeric = value => typeof value === "number" && Number.isFinite(value);
-  export const money = value => numeric(value) ? "GH₵ " + value.toLocaleString("en-GH", {
-    minimumFractionDigits: 2, maximumFractionDigits: 2,
-  }) : "—";
+  export const money = value => numeric(value) ? formatCurrency(value) : "—";
   
   // Ghana calendar days use UTC. Use the recorded timestamp of the action,
   // not the accounting date, for the register's range and sort order.
@@ -69,7 +65,7 @@ export const AUDIT_AREAS = [
     } catch { return null; }
   }
   
-  export const auditDate = millis => millis == null ? "Date not recorded" : dateFormatter.format(millis);
+  export const auditDate = millis => formatDisplayDate(millis, "Date not recorded");
   export const auditTime = millis => millis == null ? "" : timeFormatter.format(millis);
   const eventTime = (...values) => values.map(actionMillis).find(value => value !== null) ?? null;
   
