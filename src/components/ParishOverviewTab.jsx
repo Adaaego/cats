@@ -1,3 +1,4 @@
+import { formatCurrency as currency } from "../Lib/displayFormats";
 /**
  * The first page parish administrators see. Use the configured reporting
  * month and the same read-only calculations as Analytics and financial reports.
@@ -17,8 +18,6 @@ import "./analytics.css";
 
 const number = (value, digits = 0) => value == null ? "—" :
   value.toLocaleString("en-GH", { minimumFractionDigits: digits, maximumFractionDigits: digits });
-const currency = value => value == null ? "—" :
-  (value < 0 ? "−" : "") + "GH₵ " + number(Math.abs(value), 2);
 
 function SummaryMetric({ label, value, note, icon: Icon, tone }) {
   return <div className="an-card an-metric">
