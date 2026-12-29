@@ -313,7 +313,7 @@ export default function MidweekForm({ onBack }) {
               </div>
               <div className="balance-card mt-4 p-5 sm:p-6" aria-live="polite">
                 <div className="flex items-center justify-between gap-3"><p className="text-xs font-semibold uppercase tracking-wider text-white/80">Total money recorded</p><Wallet size={20} /></div>
-                <p className="financial-value text-2xl sm:text-3xl mt-2 break-words">GHS {offeringAmount.toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                <p className="financial-value text-2xl sm:text-3xl mt-2 break-words">GH₵ {offeringAmount.toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
                 <p className="text-sm text-white/80 mt-2">{walletSplits.length ? "Funds will be added to the selected wallets according to the allocation above." : selectedWallet ? `Funds will be added to ${selectedWallet.name} when saved.` : "Select a destination wallet to allocate these funds."}</p>
               </div>
           </div>
