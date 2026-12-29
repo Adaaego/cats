@@ -1,3 +1,4 @@
+import { reportSections } from "./attendanceStructure";
 /**
  * Read-only parish analytics. Use reporting dates, source transactions and
  * attendance snapshots; never sum the wallet-split ledger as additional income.
@@ -329,6 +330,18 @@ function finalizedSession(session) {
       const index = session.attendanceFields.findIndex(field => field?.id === f.id);
       return { id: f.id, name: f.name, value: headcount(session.attendanceCounts[index]) };
     }) : [];
+  if (session.attendancePlan) {
+    for (const section of reportSections(session)) {
+      if (!section.core && (section.sex || section.rows.length > 1 || section.rows[0]?.id !== section.id)) {
+        extras.push({ id: section.id, name: section.name, value: section.total });
+      }
+      if (section.rows.length > 1 && section.sex) {
+        for (const row of section.rows) extras.push({
+          id: row.id, name: `${section.core ? "Attendance" : section.name} · ${row.label}`, value: row.total,
+        });
+      }
+    }
+  }
   return { id: session.id, date, type, number, adults, children, total, sex, extras,
     visitors: session.manualHeadcount ? null : visitors,
     // Manual headcounts are not roster participation or unique members.

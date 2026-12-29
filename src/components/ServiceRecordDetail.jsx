@@ -1,3 +1,4 @@
+import { reportSections } from "../Lib/attendanceStructure";
 import { formatMoneyNumber as money, formatDisplayTimestamp as recordedDate } from "../Lib/displayFormats";
 import { useRef } from "react";
 import { motion, useReducedMotion } from "motion/react";
@@ -32,7 +33,9 @@ function collectionRows(record) {
  */
 function AttendanceSummary({ record }) {
   const breakdown = record.adultBreakdown;
-  const additional = Array.isArray(record.additionalAttendance)
+  const structured = !!record.attendanceSession?.attendancePlan;
+  const sections = reportSections(record.attendanceSession);
+  const additional = !structured && Array.isArray(record.additionalAttendance)
     ? record.additionalAttendance : [];
   const validCount = value => Number.isSafeInteger(value) && value >= 0;
   const adultTotal = record.numberAdults;
@@ -177,7 +180,7 @@ function AttendanceSummary({ record }) {
     <div className="attendance-panel">
       <div className="attendance-main">
         <div className="attendance-adults"><dl><dt>Adults</dt>{countWithShare(adultTotal, true, true)}</dl></div>
-        <div className="attendance-children"><dl><dt>Children</dt>{countWithShare(children, true, true)}</dl></div>
+        <div className="attendance-children"><dl><dt>{structured ? `Children (below ${record.attendanceSession.attendancePlan.childAge})` : "Children"}</dt>{countWithShare(children, true, true)}</dl></div>
         <div className="attendance-total"><dl><dt>Total attendance</dt>{countWithShare(total, false)}</dl></div>
       </div>
       {(showComposition || adultGroups.length > 0) && <div className="attendance-subsection attendance-adults-breakdown">
@@ -199,6 +202,30 @@ function AttendanceSummary({ record }) {
           </div>)}
         </dl>
       </div>}
+      {sections.map(section => <div key={section.id} className="attendance-subsection">
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:12,flexWrap:"wrap"}}>
+          <p className="attendance-subtitle">{section.name}<span>{section.core ? "Included in total attendance." : "Already included in attendance; not an additional headcount."}</span></p>
+          <strong style={{fontSize:19,color:"var(--ap-accent)",fontVariantNumeric:"tabular-nums"}}>{headcount(section.total)}{percent(section.total) !== null ? ` · ${percent(section.total)}` : ""}</strong>
+        </div>
+        <div style={{overflowX:"auto",marginTop:10}}>
+          <table style={{width:"100%",borderCollapse:"collapse",fontSize:13,fontVariantNumeric:"tabular-nums"}}>
+            <thead style={{background:"var(--ap-tint)",textAlign:"right"}}><tr><th scope="col" style={{textAlign:"left",padding:"8px 10px"}}>{section.rows.length > 1 ? "Age group" : "Count"}</th>
+              {section.sex && ["Male","Female","Sex not recorded"].map((label,i)=><th key={label} scope="col" style={{padding:"8px 10px",color:[maleColor,femaleColor,unknownColor][i]}}>{label}</th>)}
+              <th scope="col" style={{padding:"8px 10px"}}>Total</th><th scope="col" style={{padding:"8px 10px"}}>Share</th></tr></thead>
+            <tbody>{section.rows.map(row=><tr key={row.id} style={{borderBottom:"1px solid var(--ap-border)",textAlign:"right"}}>
+              <th scope="row" style={{textAlign:"left",fontWeight:500,padding:"9px 10px"}}>{row.label}{row.child ? " (children)" : ""}</th>
+              {section.sex && row.values.map((v,i)=><td key={i} style={{padding:"9px 10px"}}>{headcount(v)}</td>)}
+              <td style={{padding:"9px 10px",fontWeight:650}}>{headcount(row.total)}</td><td style={{padding:"9px 10px",color:"var(--ap-muted)"}}>{percent(row.total) ?? "—"}</td>
+            </tr>)}</tbody>
+            {section.sex && section.rows.length > 1 && <tfoot style={{background:"var(--ap-tint)",fontWeight:650,textAlign:"right"}}><tr>
+              <th scope="row" style={{textAlign:"left",padding:"9px 10px"}}>Total</th>
+              {[0,1,2].map(i => <td key={i} style={{padding:"9px 10px"}}>{section.total === null ? "—" : headcount(section.rows.reduce((n,row)=>n+(row.values[i] || 0),0))}</td>)}
+              <td style={{padding:"9px 10px"}}>{headcount(section.total)}</td>
+              <td style={{padding:"9px 10px"}}>{percent(section.total) ?? "—"}</td>
+            </tr></tfoot>}
+          </table>
+        </div>
+      </div>)}
       {additional.length > 0 && <div className="attendance-subsection attendance-extras">
         <p className="attendance-subtitle">Additional counts<span>Share of total attendance, where available. Not added to total attendance.</span></p>
         {/* Read field names and values from the service snapshot. Renaming or
