@@ -1,5 +1,6 @@
 import { AdultSexCountFields, AdultSexBreakdown } from "./AttendanceSexBreakdown";
 import AdditionalAttendanceCounts from "./AdditionalAttendanceCounts";
+import { AttendanceCorrectionAction, AttendanceCorrectionHistory } from "./AttendanceCorrection";
 import { attendanceRows, parseAttendanceCounts, memberSexLabel, visitorSexCounts, getAdultSexBreakdown, parseAdultSexCounts } from "../Lib/attendanceFields";
 import { defaultServiceType, validServiceDate } from "../Lib/serviceDates";
 import { createPortal } from "react-dom";
@@ -65,7 +66,6 @@ export default function AttendanceSessions() {
     } catch (error) { setError(error.message); }
   }
   const canWrite = workspace.can("attendance.edit");
-  const canReopen = workspace.can("members.edit");
   const editable = ready && membersReady && canWrite && current?.status === "open" && !busy;
   async function act(action,value, target=selection) {
     setBusy(true);setError("");
@@ -129,11 +129,15 @@ export default function AttendanceSessions() {
             <button type="button" className={button} disabled={!editable} onClick={saveExtra}>Save additional counts</button>
           </div>}
         </div>}
-        {current.status === "closed" && canReopen && <button className={button} disabled={busy} onClick={()=>{setError("");setConfirmation("reopen");}}>Reopen attendance</button>}
+        {/* Closing is final. Subsequent changes must have a reason and audit entry. */}
+        {current.status === "closed" && <>
+          <div className="flex flex-wrap items-center gap-2"><AttendanceCorrectionAction key={current.id} session={current} workspace={workspace}/></div>
+          <AttendanceCorrectionHistory workspace={workspace} sessionId={current.id}/>
+        </>}
         {current.status==="open" && <button className={`${button} w-full`} disabled={!editable || extraDirty || visitorDirty} onClick={()=>{setError("");setConfirmation("close");}}>Close attendance</button>}
       </>}
     </>
-    {confirmation && createPortal(<div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4" onKeyDown={e=>{if(e.key==="Escape"&&!busy)setConfirmation(null);}}><div role="dialog" aria-modal="true" aria-labelledby="attendance-confirm-title" className="surface-card w-full max-w-md rounded-2xl p-6 shadow-xl animate-page-enter"><h2 id="attendance-confirm-title" className="text-xl font-semibold">{confirmation === "close" ? "Close attendance?" : "Reopen attendance?"}</h2><p className="mt-3 text-sm text-muted-foreground">{confirmation === "close" ? "Only an administrator can reopen this session." : "Attendance figures can be edited again."}</p>{confirmation === "close" && <div className="my-4 grid grid-cols-3 gap-2 text-center">{[["Adults",adults],["Children",children],["Total",adults+children]].map(([label,n])=><div key={label}><p className="text-xl font-bold text-primary">{n}</p><p className="text-xs">{label}</p></div>)}</div>}{error && <p role="alert" className="text-sm text-destructive">{error}</p>}<div className="mt-5 grid grid-cols-2 gap-3"><button autoFocus type="button" disabled={busy} className="rounded-lg border border-border p-3" onClick={()=>setConfirmation(null)}>Cancel</button><button type="button" className={button} disabled={busy} onClick={async()=>{if(await act(confirmation))setConfirmation(null);}}>{busy?"Saving…":confirmation==="close"?"Close Attendance":"Reopen Attendance"}</button></div></div></div>,document.body)}
+    {confirmation && createPortal(<div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4" onKeyDown={e=>{if(e.key==="Escape"&&!busy)setConfirmation(null);}}><div role="dialog" aria-modal="true" aria-labelledby="attendance-confirm-title" className="surface-card w-full max-w-md rounded-2xl p-6 shadow-xl animate-page-enter"><h2 id="attendance-confirm-title" className="text-xl font-semibold">Close attendance?</h2><p className="mt-3 text-sm text-muted-foreground">After closing, only an administrator can correct attendance, with a recorded reason.</p>{<div className="my-4 grid grid-cols-3 gap-2 text-center">{[["Adults",adults],["Children",children],["Total",adults+children]].map(([label,n])=><div key={label}><p className="text-xl font-bold text-primary">{n}</p><p className="text-xs">{label}</p></div>)}</div>}{error && <p role="alert" className="text-sm text-destructive">{error}</p>}<div className="mt-5 grid grid-cols-2 gap-3"><button autoFocus type="button" disabled={busy} className="rounded-lg border border-border p-3" onClick={()=>setConfirmation(null)}>Cancel</button><button type="button" className={button} disabled={busy} onClick={async()=>{if(await act("close"))setConfirmation(null);}}>{busy?"Saving…":"Close attendance"}</button></div></div></div>,document.body)}
   </section>;
 }
 function Count({label,value,disabled,save}) {
