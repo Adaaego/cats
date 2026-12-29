@@ -1,3 +1,4 @@
+import { formatCurrency as currency, formatDisplayDate as dateLabel, formatDisplayTimestamp as timestampLabel } from "../Lib/displayFormats";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, History, Pencil, X } from "lucide-react";
 import { onSnapshot, query, where } from "firebase/firestore";
@@ -7,19 +8,7 @@ import { createWorkspaceScope } from "../Lib/firestoreScope";
 import { subscribeToAccounts } from "../Lib/accountService";
 import { parseAllocationCents } from "../Lib/serviceWallets";
 
-const currency = value => `GH₵ ${Number(value || 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const signed = value => `${value < 0 ? "−" : value > 0 ? "+" : ""}${currency(Math.abs(value))}`;
-const dateLabel = value => {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return value || "—";
-  const date = new Date(value + "T12:00:00Z");
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("en-GB", {
-    day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
-  });
-};
-const timestampLabel = value => {
-  const date = value?.toDate?.() || (value ? new Date(value) : null);
-  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString("en-GB") : "—";
-};
+const signed = value => currency(value, true);
 const control = "inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3.5 py-2 text-sm font-medium transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 disabled:cursor-not-allowed";
 const primary = "inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 disabled:cursor-not-allowed";
 const inputClass = "mt-1.5 block min-w-0 w-full rounded-lg border border-border bg-card px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-60";
