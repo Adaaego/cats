@@ -1,3 +1,4 @@
+import { formatCurrency as money, formatDisplayTimestamp } from "../Lib/displayFormats";
 import {useEffect, useMemo, useRef, useState} from "react";
 import {Plus, Pencil, Search, History, ChevronDown, Calculator, CheckCircle2, RefreshCw} from "lucide-react";
 import {useOrganization} from "../firebase/organizationContext";
@@ -16,7 +17,6 @@ import {useReportingPeriods} from "../Lib/reportingPeriodsService";
 const field = "w-full min-h-11 px-3 py-2 rounded-xl border border-border bg-card text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60";
 const primary = "inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-semibold disabled:opacity-50";
 const secondary = "inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-border bg-card text-sm font-medium hover:bg-muted disabled:opacity-50";
-const money = amount => "GH₵ " + amount.toLocaleString("en-GH", {minimumFractionDigits:2, maximumFractionDigits:2});
 const errorText = error => error?.message || "Something went wrong. Please try again.";
 
 function Field({label, children}) {
@@ -209,7 +209,7 @@ function AssessmentCard({record, canEdit, onEdit, workspace}) {
         {!!row.selectedAccounts?.length && <p className="text-xs text-muted-foreground break-words">{row.selectedAccounts.map(item => item.name).join(", ")}</p>}
         <p className="text-xs text-muted-foreground">Expense account: {row.expenseAccount?.name || "—"}</p>
         {row.reason && <p className="text-sm"><strong>Reason:</strong> {row.reason}</p>}
-        <p className="text-xs text-muted-foreground">Recorded by {row.changedBy || "—"}{row.changedAt?.toDate && " · "+row.changedAt.toDate().toLocaleString("en-GB",{timeZone:"UTC"})}</p>
+        <p className="text-xs text-muted-foreground">Recorded by {row.changedBy || "—"}{row.changedAt?.toDate && " · "+formatDisplayTimestamp(row.changedAt)}</p>
       </div>)}
     </div>}
   </article>;
