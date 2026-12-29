@@ -496,7 +496,7 @@ service cloud.firestore {
           && validOptionalCreate(request.resource.data);
 
         // Explicit state transitions preserve the original attendance flow:
-        // contributors record and close; administrators alone reopen.
+        // contributors record and close; finalized records use correctAttendance.
         // Evaluate workspace access once instead of repeating it for each
         // possible role. Only counts/marks can change during an open session.
         function validSessionUpdate(old, d) {
@@ -508,9 +508,7 @@ service cloud.firestore {
               admin && d.presentMemberIds.size() == 0 && d.rosterIds.size() == 0
             ))
             && (
-              (admin && old.status == 'closed' && d.status == 'open'
-                && changed.hasOnly(['status', 'updatedAt']))
-              || (old.status == 'open' && d.status == 'open'
+              (old.status == 'open' && d.status == 'open'
                 && changed.hasOnly(['presentMemberIds', 'rosterIds',
                   'adultVisitorCount', 'childrenCount', 'attendanceCounts',
                   'adultSexBreakdown', 'updatedAt'])
