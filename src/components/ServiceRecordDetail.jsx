@@ -79,6 +79,91 @@ function AttendanceSummary({ record }) {
       <span className="attendance-share">{percent(value)}<span className={inlineLabel ? "attendance-share-label" : "sr-only"}> of total attendance</span></span>}
   </dd>;
 
+  // Use the saved section/row identities for every configuration. Simple
+  // counts share one grid; age and sex breakdowns keep their own visual group.
+  const coreSections = sections.filter(section => section.core);
+  const plainSections = sections.filter(section =>
+    !section.core && !section.sex && section.rows.length === 1 &&
+    section.rows[0].label === section.name);
+  const detailedSections = sections.filter(section =>
+    !section.core && !plainSections.includes(section));
+  const simpleCounts = [...plainSections.map(section => ({
+    id: section.id, name: section.name, value: section.total,
+  })), ...additional];
+
+  // Percentages always refer to total attendance, while a split bar compares
+  // males and females within its own age group or additional count.
+  const sexGroups = row => [
+    { name: "Male", value: row.values[0], color: maleColor },
+    { name: "Female", value: row.values[1], color: femaleColor },
+    ...(row.values[2] > 0 ? [{ name: "Sex not recorded", value: row.values[2], color: unknownColor }] : []),
+  ];
+  const shareBar = value => percent(value) !== null && <div className="attendance-mini-bar" aria-hidden="true">
+    <span style={{ width: percent(value), backgroundColor: maleColor }}/>
+  </div>;
+
+  /** Render one recorded count, with an optional within-group sex split. */
+  const metricCard = (key, label, value, sex = [], compact = false) => {
+    const splitComplete = sex.length > 0 && validCount(value) && value > 0 &&
+      sex.every(item => validCount(item.value)) &&
+      sex.reduce((sum, item) => sum + item.value, 0) === value;
+    return <div key={key} className={`attendance-metric${compact ? " attendance-metric-compact" : ""}`}>
+      <dl>
+        <dt>{label}</dt>
+        {countWithShare(value, true, true)}
+      </dl>
+      {sex.length > 0 ? <>
+        {splitComplete && <div className="attendance-mini-bar" aria-hidden="true">
+          {sex.map(item => <span key={item.name} style={{
+            width: `${item.value / value * 100}%`, backgroundColor: item.color,
+          }}/>)}
+        </div>}
+        <dl className="attendance-sex-grid">
+          {sex.map(item => <div key={item.name}>
+            <dt className="attendance-group-label">
+              <span className="attendance-group-dot" aria-hidden="true" style={{backgroundColor: item.color}}/>
+              <span>{item.name}</span>
+            </dt>
+            <dd>{headcount(item.value)}</dd>
+          </div>)}
+        </dl>
+      </> : shareBar(value)}
+    </div>;
+  };
+
+  /** Retain the aggregate sex counts from the old table without another row
+   * of totals. Only combine recorded, complete splits into aggregate figures. */
+  const renderGroup = section => {
+    const rowGroups = section.sex ? section.rows.map(sexGroups) : [];
+    const complete = rowGroups.length > 1 && rowGroups.every((items, index) =>
+      validCount(section.rows[index].total) &&
+      items.every(item => validCount(item.value)) &&
+      items.reduce((sum, item) => sum + item.value, 0) === section.rows[index].total);
+    const aggregate = complete ? ["Male", "Female", "Sex not recorded"].map(name => ({
+      name,
+      value: rowGroups.reduce((sum, items) =>
+        sum + (items.find(item => item.name === name)?.value || 0), 0),
+    })).filter(item => item.name !== "Sex not recorded" || item.value > 0) : [];
+    const single = section.rows.length === 1;
+    return <div key={section.id} className="attendance-detail-group">
+      <div className="attendance-detail-header">
+        <p className="attendance-subtitle">{section.name}</p>
+        {!single && <div className="attendance-group-total">
+          {!section.core && <strong>{headcount(section.total)}{percent(section.total) !== null && <small> · {percent(section.total)} of attendance</small>}</strong>}
+          {aggregate.length > 0 && <span>{aggregate.map(item =>
+            <span key={item.name}>{item.name}: <b>{headcount(item.value)}</b></span>)}</span>}
+        </div>}
+      </div>
+      <div className="attendance-metric-grid">
+        {section.rows.map(row => metricCard(
+          row.id, single && (row.label === section.name || section.id === "children")
+            ? "Total" : `${row.label}${row.child ? " (children)" : ""}`,
+          row.total, section.sex ? sexGroups(row) : [],
+        ))}
+      </div>
+    </div>;
+  };
+
   return <section aria-labelledby="service-attendance-heading">
     <h3 id="service-attendance-heading" className="mb-4 text-sm font-semibold">Attendance breakdown</h3>
     {/* These styles are scoped to the attendance section, and travel with
@@ -126,18 +211,53 @@ function AttendanceSummary({ record }) {
       .attendance-groups dd { font-size: 23px; }
       .attendance-group-label { display: flex; align-items: baseline; gap: 6px; }
       .attendance-group-dot { display: inline-block; flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; }
-      .attendance-panel .attendance-extra-grid {
-        display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
-        gap: 9px;
-      }
-      .attendance-extra-grid > div {
-        min-width: 0; padding: 12px 14px;
-        background: color-mix(in srgb, var(--ap-tint) 40%, var(--ap-card));
-        border: 1px solid var(--ap-border); border-radius: 8px;
-      }
-      .attendance-extra-grid dd { font-size: 23px; letter-spacing: -.025em; }
       .attendance-panel .attendance-share-label { font-weight: 400; font-size: 11px; }
-      .attendance-extra-grid .attendance-share { overflow-wrap: anywhere; }
+      .attendance-detail-group + .attendance-detail-group { margin-top: 17px; }
+      .attendance-detail-header {
+        display: flex; align-items: baseline; justify-content: space-between;
+        gap: 8px 18px; flex-wrap: wrap; margin-bottom: 10px;
+      }
+      .attendance-detail-header .attendance-subtitle { margin: 0; }
+      .attendance-group-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; font-size: 12px; color: var(--ap-muted); }
+      .attendance-group-total > strong { color: var(--ap-accent); font-size: 16px; font-variant-numeric: tabular-nums; }
+      .attendance-group-total small { font-size: 11px; font-weight: 500; }
+      .attendance-group-total > span { display: flex; gap: 6px 15px; flex-wrap: wrap; }
+      .attendance-group-total b { color: var(--ap-text); font-variant-numeric: tabular-nums; }
+      .attendance-metric-grid {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+        gap: 12px;
+      }
+      .attendance-metric {
+        min-width: 0; padding: 15px 17px; border: 1px solid var(--ap-border);
+        background: color-mix(in srgb, var(--ap-tint) 28%, var(--ap-card));
+        border-radius: 9px;
+      }
+      .attendance-metric > dl > dd { font-size: 27px; letter-spacing: -.035em; }
+      .attendance-mini-bar {
+        display: flex; height: 6px; width: 100%; border-radius: 99px;
+        background: var(--ap-tint); overflow: hidden; margin-top: 13px;
+      }
+      .attendance-mini-bar > span { display: block; flex-shrink: 0; height: 100%; }
+      .attendance-panel .attendance-sex-grid {
+        display: flex; flex-wrap: wrap; gap: 10px 0; margin-top: 13px;
+      }
+      .attendance-sex-grid > div {
+        flex: 1 1 74px; min-width: 0; padding: 0 11px;
+      }
+      .attendance-sex-grid > div:first-child { padding-left: 0; }
+      .attendance-sex-grid > div + div { border-left: 1px solid var(--ap-divider); }
+      .attendance-sex-grid > div:last-child { padding-right: 0; }
+      .attendance-sex-grid dt { font-size: 12px; }
+      .attendance-sex-grid dd { font-size: 19px; }
+      .attendance-extra-counts {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+      }
+      .attendance-panel .attendance-metric-compact > dl {
+        display: flex; justify-content: space-between; align-items: baseline;
+        flex-wrap: wrap; gap: 6px 14px;
+      }
+      .attendance-metric-compact > dl > dd { margin-top: 0; }
+      .attendance-extra-counts + .attendance-detail-group { margin-top: 17px; }
       @media screen {
         .attendance-panel { container-type: inline-size; }
         @container (max-width: 580px) {
@@ -149,17 +269,14 @@ function AttendanceSummary({ record }) {
           .attendance-groups > div:nth-child(odd) { padding-left: 0; border-left: 0; }
           .attendance-groups > div:nth-child(n+3) { border-top: 1px solid var(--ap-border); }
           .attendance-groups > div:nth-child(even) { padding-right: 0; }
-          .attendance-groups dd, .attendance-extra-grid dd { font-size: 21px; }
-          .attendance-panel .attendance-extra-grid { grid-template-columns: repeat(var(--ap-extra-cols-mobile), minmax(0, 1fr)); }
+          .attendance-groups dd { font-size: 21px; }
+          .attendance-metric { padding: 12px 14px; }
         }
         @container (max-width: 420px) {
           .attendance-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
           .attendance-main .attendance-total {
             grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--ap-border);
           }
-        }
-        @container (max-width: 300px) {
-          .attendance-panel .attendance-extra-grid { grid-template-columns: minmax(0, 1fr); }
         }
       }
       @media print {
@@ -172,9 +289,19 @@ function AttendanceSummary({ record }) {
         .attendance-panel .attendance-subtitle { margin-bottom: 7px; break-after: avoid; font-size: 11px; }
         .attendance-subtitle span, .attendance-panel dt { font-size: 10px; }
         .attendance-composition { height: 6px; margin-bottom: 9px; }
-        .attendance-panel .attendance-extra-grid { grid-template-columns: repeat(var(--ap-extra-cols-print), minmax(0, 1fr)); gap: 6px; }
-        .attendance-extra-grid > div { padding: 6px 8px; break-inside: avoid; }
-        .attendance-groups dd, .attendance-extra-grid dd { font-size: 17px; }
+        .attendance-detail-header { break-after: avoid; margin-bottom: 6px; }
+        .attendance-detail-group + .attendance-detail-group,
+        .attendance-extra-counts + .attendance-detail-group { margin-top: 10px; }
+        .attendance-metric-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 6px; }
+        .attendance-metric { padding: 8px 10px; break-inside: avoid; page-break-inside: avoid; }
+        .attendance-metric > dl > dd { font-size: 21px; }
+        .attendance-mini-bar { height: 5px; margin-top: 7px; }
+        .attendance-panel .attendance-sex-grid { margin-top: 8px; gap: 6px 0; }
+        .attendance-sex-grid > div { padding: 0 6px; flex-basis: 42px; }
+        .attendance-sex-grid dt { font-size: 10px; }
+        .attendance-sex-grid dd, .attendance-groups dd { font-size: 16px; }
+        .attendance-group-total { font-size: 10px; }
+        .attendance-group-total > strong { font-size: 13px; }
       }
     `}</style>
     <div className="attendance-panel">
@@ -202,47 +329,16 @@ function AttendanceSummary({ record }) {
           </div>)}
         </dl>
       </div>}
-      {sections.map(section => {
-        // The historical column is relevant only when a recorded count exists.
-        const sexColumns = section.sex ? [0, 1, ...(section.rows.some(row => Number(row.values[2]) > 0) ? [2] : [])] : [];
-        return <div key={section.id} className="attendance-subsection">
-        <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:12,flexWrap:"wrap"}}>
-          <p className="attendance-subtitle">{section.name}<span>{section.core ? "Included in total attendance." : "Already included in attendance; not an additional headcount."}</span></p>
-          <strong style={{fontSize:19,color:"var(--ap-accent)",fontVariantNumeric:"tabular-nums"}}>{headcount(section.total)}{percent(section.total) !== null ? ` · ${percent(section.total)}` : ""}</strong>
-        </div>
-        <div style={{overflowX:"auto",marginTop:10}}>
-          <table style={{width:"100%",borderCollapse:"collapse",fontSize:13,fontVariantNumeric:"tabular-nums"}}>
-            <thead style={{background:"var(--ap-tint)",textAlign:"right"}}><tr><th scope="col" style={{textAlign:"left",padding:"8px 10px"}}>{section.rows.length > 1 ? "Age group" : "Count"}</th>
-              {sexColumns.map(i=><th key={i} scope="col" style={{padding:"8px 10px",color:[maleColor,femaleColor,unknownColor][i]}}>{["Male","Female","Sex not recorded"][i]}</th>)}
-              <th scope="col" style={{padding:"8px 10px"}}>Total</th><th scope="col" style={{padding:"8px 10px"}}>Share</th></tr></thead>
-            <tbody>{section.rows.map(row=><tr key={row.id} style={{borderBottom:"1px solid var(--ap-border)",textAlign:"right"}}>
-              <th scope="row" style={{textAlign:"left",fontWeight:500,padding:"9px 10px"}}>{row.label}{row.child ? " (children)" : ""}</th>
-              {sexColumns.map(i=><td key={i} style={{padding:"9px 10px"}}>{headcount(row.values[i])}</td>)}
-              <td style={{padding:"9px 10px",fontWeight:650}}>{headcount(row.total)}</td><td style={{padding:"9px 10px",color:"var(--ap-muted)"}}>{percent(row.total) ?? "—"}</td>
-            </tr>)}</tbody>
-            {section.sex && section.rows.length > 1 && <tfoot style={{background:"var(--ap-tint)",fontWeight:650,textAlign:"right"}}><tr>
-              <th scope="row" style={{textAlign:"left",padding:"9px 10px"}}>Total</th>
-              {sexColumns.map(i => <td key={i} style={{padding:"9px 10px"}}>{section.total === null ? "—" : headcount(section.rows.reduce((n,row)=>n+(row.values[i] || 0),0))}</td>)}
-              <td style={{padding:"9px 10px"}}>{headcount(section.total)}</td>
-              <td style={{padding:"9px 10px"}}>{percent(section.total) ?? "—"}</td>
-            </tr></tfoot>}
-          </table>
-        </div>
-      </div>;})}
-      {additional.length > 0 && <div className="attendance-subsection attendance-extras">
-        <p className="attendance-subtitle">Additional counts<span>Share of total attendance, where available. Not added to total attendance.</span></p>
-        {/* Read field names and values from the service snapshot. Renaming or
-            archiving a configuration field must not alter historical reports.
-            Show each count's share independently; categories may overlap. */}
-        <dl className="attendance-extra-grid" style={{
-          "--ap-extra-cols-print": Math.min(4, additional.length),
-          "--ap-extra-cols-mobile": Math.min(2, additional.length),
-        }}>
-          {additional.map((row, i) => <div key={row.id ?? i}>
-            <dt>{show(row.name)}</dt>
-            {countWithShare(row.value, true, true)}
-          </div>)}
-        </dl>
+      {coreSections.length > 0 && <div className="attendance-subsection">
+        {coreSections.map(renderGroup)}
+      </div>}
+      {(simpleCounts.length > 0 || detailedSections.length > 0) && <div className="attendance-subsection">
+        <p className="attendance-subtitle">Additional counts<span>Not added to total attendance.</span></p>
+        {simpleCounts.length > 0 && <div className="attendance-metric-grid attendance-extra-counts">
+          {simpleCounts.map((row, index) =>
+            metricCard(row.id ?? index, show(row.name), row.value, [], true))}
+        </div>}
+        {detailedSections.map(renderGroup)}
       </div>}
     </div>
   </section>;
