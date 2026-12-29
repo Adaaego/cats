@@ -142,6 +142,20 @@ export const AUDIT_AREAS = [
       details: numeric(row.revision) ? [detail("Revision", row.revision)] : [],
       correction: true,
     };
+    if (row.action === "attendance-correction") {
+      const changes = Array.isArray(row.changes) ? row.changes.map(c =>
+        change(c.label, c.before, c.after)) : [];
+      const marks = Array.isArray(row.memberChanges) ? row.memberChanges.map(c =>
+        change("Member · " + first(c.name, "Name not recorded"),
+          c.before ? "Present" : "Absent", c.after ? "Present" : "Absent")) : [];
+      return entry({ ...common, area: "Attendance", action: "Attendance corrected",
+        record: serviceName(row), reference: row.attendanceSessionId, effectiveDate: row.serviceDate,
+        changes: validChanges([...changes, ...marks]),
+        summary: valueOrDash(row.before?.total) + " → " + valueOrDash(row.after?.total) + " attending",
+        details: [...common.details,
+          ...(row.serviceRecordId ? [detail("Service record reference", row.serviceRecordId)] : []),
+          detail("Financial adjustment", "None")] });
+    }
     if (row.action === "service-record-correction") {
       const changes = [
         moneyChange("Total collections", row.previousTotal, row.newTotal),
@@ -362,6 +376,11 @@ export const AUDIT_AREAS = [
     // Suppress the linked cash posting only when its canonical event is
     // actually in the selected range. This also works with older receipt links.
     const inRange = millis => millis !== null && millis >= bounds.start && millis < bounds.end;
+    // A manual session created by a correction is already represented by its
+    // audit entry. Do not present that same action as a separate closure.
+    const createdAttendance = new Set(rows("audit_logs").filter(log =>
+      log.action === "attendance-correction" && log.createdSession &&
+      inRange(eventTime(log.editedAt))).map(log => log.attendanceSessionId));
     const matchingPayments = rows("obligation_payments").filter(r => inRange(eventTime(r.createdAt, r.timestamp)));
     const matchingReceipts = rows("receivable_receipts").filter(r => inRange(eventTime(r.createdAt, r.timestamp)));
     const payments = new Set(matchingPayments.map(r => r.expenseId).filter(Boolean));
@@ -379,6 +398,7 @@ export const AUDIT_AREAS = [
         if (source === "expenses" && (payments.has(row.id) || paymentIds.has(row.obligationPaymentId) || transferIds.has(row.transferId))) continue;
         if (source === "incomes" && (receipts.has(row.id) || receiptIds.has(row.receivableReceiptId))) continue;
         if (source === "outstanding_obligations" && row.assessmentChargeId) continue;
+        if (source === "attendanceRecords" && createdAttendance.has(row.id)) continue;
         const item = normalActivity(row, source);
         if (item) result.push(item);
       }
