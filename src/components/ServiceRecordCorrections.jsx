@@ -1,3 +1,4 @@
+import { formatMoneyNumber as money, formatCurrency, formatDisplayTimestamp as dateLabel } from "../Lib/displayFormats";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, History, Pencil, Wallet, X } from "lucide-react";
 import { onSnapshot, query, where } from "firebase/firestore";
@@ -7,12 +8,7 @@ import { createWorkspaceScope } from "../Lib/firestoreScope";
 import { calculateWalletAllocations } from "../Lib/serviceWallets";
 import WalletAllocationField from "./forms/WalletAllocationField";
 
-const money = value => Number(value).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const signed = value => `${value > 0 ? "+" : value < 0 ? "−" : ""}GH₵ ${money(Math.abs(value))}`;
-const dateLabel = value => {
-  const date = value?.toDate ? value.toDate() : value ? new Date(value) : null;
-  return date && !Number.isNaN(date.getTime()) ? `${date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} · ${date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}` : "—";
-};
+const signed = value => formatCurrency(value, true);
 const cents = value => {
   if (!String(value).trim() || !/^\d+(\.\d{1,2})?$/.test(String(value))) return null;
   const number = Number(value);
