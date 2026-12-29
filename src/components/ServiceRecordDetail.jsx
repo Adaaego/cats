@@ -1,3 +1,4 @@
+import { formatMoneyNumber as money, formatDisplayTimestamp as recordedDate } from "../Lib/displayFormats";
 import { useRef } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { ArrowLeft, Download } from "lucide-react";
@@ -5,7 +6,6 @@ import { exportTitle, periodDate } from "../Lib/exportNaming";
 import { ServiceCorrectionAction, ServiceRecordAudit } from "./ServiceRecordCorrections";
 import { serviceWalletName } from "../Lib/serviceWallets";
 
-const money = value => Number(value).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const show = value => value == null || value === "" ? "—" : value;
 const palette = ["#216b68", "#82b2a3", "#cba85d", "#537c9a", "#b2a2c6", "#c48f7c", "#819c69"];
 const share = (amount, total) => total > 0 ? Number(amount || 0) / total * 100 : 0;
@@ -22,10 +22,6 @@ function collectionRows(record) {
     .map(([key, name]) => ({ id: key, name, amount: record[key] }));
 }
 
-function recordedDate(value) {
-  const date = value?.toDate ? value.toDate() : value ? new Date(value) : null;
-  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString("en-GB") : "—";
-}
 
 /**
  * The attendance panel is a read-only summary of the service's saved counts.
