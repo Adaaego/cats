@@ -307,7 +307,9 @@ service cloud.firestore {
         allow create: if supported() && canContribute(organizationId)
           && validConfig() && request.resource.data.revision == 1;
         allow update: if supported() && canContribute(organizationId)
-          && validConfig() && request.resource.data.revision == resource.data.revision + 1;
+          && validConfig()
+          && (!attendanceConfig() || resource.data.schemaVersion == 1)
+          && request.resource.data.revision == resource.data.revision + 1;
       }
 
       match /attendanceRecords/{sessionId} {
@@ -383,7 +385,9 @@ service cloud.firestore {
         // Read this parish's settings only at creation; later settings edits
         // must never invalidate an existing session.
         function matchesAttendanceConfig(d, config) {
-          return d.attendanceConfigurationRevision == config.revision
+          return config.get('schemaVersion', 1) == 1
+            && !d.keys().hasAny(['attendancePlan'])
+            && d.attendanceConfigurationRevision == config.revision
             && d.attendanceFields == config.fields
             && d.keys().hasAny(['adultSexBreakdown'])
               == config.get('sexBreakdownEnabled', false);
@@ -415,7 +419,92 @@ service cloud.firestore {
             && validOpenConfig(d);
         }
 
-        // A standard children count or mark can save without revalidating
+        // Legacy manual creation must not bypass a structured configuration.
+        function legacyManualConfig(d) {
+          let configId = d.type == 'sunday'
+            ? 'sundayAttendanceForm' : 'otherAttendanceForm';
+          let configPath = /databases/$(database)/documents/organizations/$(organizationId)/configurations/$(configId);
+          return !exists(configPath) || get(configPath).data.get('schemaVersion', 1) == 1;
+        }
+
+        // One member mark is a small, atomic update, independent of the size
+        // or revision of the attendance configuration. Other members, visitor
+        // figures, settings, recorder identity and closed sessions are protected.
+        function withMember(ids, memberId, present) {
+          return present
+            ? (memberId in ids ? ids : ids.concat([memberId]))
+            : ids.removeAll([memberId]);
+        }
+
+        function validMarkSplit(old, d, memberId, present, sex) {
+          return !old.keys().hasAny(['adultSexBreakdown'])
+            ? !d.keys().hasAny(['adultSexBreakdown'])
+            : d.keys().hasAll(['adultSexBreakdown'])
+              && d.adultSexBreakdown == {
+                'maleMemberIds': withMember(old.adultSexBreakdown.maleMemberIds,
+                  memberId, present && sex == 'male'),
+                'femaleMemberIds': withMember(old.adultSexBreakdown.femaleMemberIds,
+                  memberId, present && sex == 'female'),
+                'maleVisitors': old.adultSexBreakdown.maleVisitors,
+                'femaleVisitors': old.adultSexBreakdown.femaleVisitors,
+                'unclassifiedVisitors': old.adultSexBreakdown.unclassifiedVisitors,
+                'lastMarkId': memberId
+              };
+        }
+
+        function savedMemberSex(old, memberId) {
+          return !old.keys().hasAny(['adultSexBreakdown']) ? ''
+            : memberId in old.adultSexBreakdown.maleMemberIds ? 'male'
+            : memberId in old.adultSexBreakdown.femaleMemberIds ? 'female' : '';
+        }
+
+        // Check the actual member in this parish only for a new present mark.
+        // Existing marks preserve the recorded classification even after a
+        // directory edit. Removing a mark does not require an existing profile.
+        function validNewMark(old, d, memberId) {
+          let m = get(/databases/$(database)/documents/organizations/$(organizationId)/members/$(memberId)).data;
+          return m != null
+            && (m.get('status', 'active') != 'inactive'
+              || memberId in old.rosterIds)
+            && (!old.keys().hasAny(['adultSexBreakdown'])
+              || m.get('sex', '') in ['male', 'female'])
+            && validMarkSplit(old, d, memberId, true, m.get('sex', ''));
+        }
+
+        function validMemberMark(old, d) {
+          let memberId = d.get('lastMarkedMemberId', '');
+          let changed = d.diff(old).affectedKeys();
+          let present = memberId in d.presentMemberIds;
+          return old.schema == 2 && old.status == 'open'
+            && !old.get('manualHeadcount', false)
+            && (old.type == 'sunday' || old.rosterIds.size() > 0)
+            && memberId is string && memberId.matches('[^/]{1,200}')
+            && !(memberId in ['.', '..'])
+            && changed.hasOnly(['presentMemberIds', 'rosterIds',
+              'adultSexBreakdown', 'lastMarkedMemberId', 'updatedAt'])
+            && d.updatedAt == request.time
+            && (present || memberId in old.rosterIds)
+            && d.presentMemberIds == withMember(old.presentMemberIds,
+              memberId, present)
+            && d.rosterIds == withMember(old.rosterIds, memberId, true)
+            && (present && !(memberId in old.presentMemberIds)
+              ? validNewMark(old, d, memberId)
+              : validMarkSplit(old, d, memberId, present,
+                savedMemberSex(old, memberId)));
+        }
+
+        function validStructuredDirectUpdate(old, changed) {
+          return !old.keys().hasAny(['attendancePlan']) || (
+            !changed.hasAny(['attendanceCounts'])
+            && (old.attendancePlan.mode == 'total'
+              || !changed.hasAny(['childrenCount']))
+            && (!(old.attendancePlan.mode in ['age', 'ageSex']
+              && old.type != 'sunday' && old.rosterIds.size() == 0)
+              || !changed.hasAny(['adultVisitorCount', 'adultSexBreakdown']))
+          );
+        }
+
+        // A standard children or visitor count can save without revalidating
         // unrelated optional values. Existing sessions keep their original
         // fields and split setting, including sessions created before 09F.
         function validOptionalUpdate(old, d, changed) {
@@ -429,6 +518,9 @@ service cloud.firestore {
             && (!changed.hasAny(['adultSexBreakdown']) || (
               old.keys().hasAll(['adultSexBreakdown'])
               && d.keys().hasAll(['adultSexBreakdown'])
+              && d.adultSexBreakdown.diff(old.adultSexBreakdown)
+                .affectedKeys().hasOnly(['maleVisitors', 'femaleVisitors',
+                  'unclassifiedVisitors'])
             ))
             && (!changed.hasAny(['adultSexBreakdown', 'presentMemberIds',
                 'adultVisitorCount'])
@@ -457,7 +549,9 @@ service cloud.firestore {
               'attendanceFields',
               'attendanceCounts',
               'attendanceConfigurationRevision',
-              'adultSexBreakdown'
+              'adultSexBreakdown',
+              'attendancePlan',
+              'lastMarkedMemberId'
             ])
             && d.schema == 2
             && d.date is string
@@ -485,7 +579,7 @@ service cloud.firestore {
           && writer()
           && valid(request.resource.data)
           && !request.resource.data.keys().hasAny([
-            'manualHeadcount', 'closedByUid', 'closedAt'
+            'manualHeadcount', 'closedByUid', 'closedAt', 'lastMarkedMemberId'
           ])
           && request.resource.data.recordedByUid == request.auth.uid
           && request.resource.data.presentMemberIds.size() == 0
@@ -501,12 +595,14 @@ service cloud.firestore {
           && request.resource.data.recordedByUid == request.auth.uid
           && request.resource.data.closedByUid == request.auth.uid
           && request.resource.data.closedAt == request.time
+          && !request.resource.data.keys().hasAny(['attendancePlan', 'lastMarkedMemberId'])
+          && legacyManualConfig(request.resource.data)
           && validOptionalCreate(request.resource.data);
 
         // Explicit state transitions preserve the original attendance flow:
         // contributors record and close; finalized records use correctAttendance.
-        // Evaluate workspace access once instead of repeating it for each
-        // possible role. Only counts/marks can change during an open session.
+        // Non-mark updates cannot modify the register or its classifications.
+        // Atomic marks use the dedicated path above.
         function validSessionUpdate(old, d) {
           let changed = d.diff(old).affectedKeys();
           let admin = userProfile().role == 'admin';
@@ -517,19 +613,34 @@ service cloud.firestore {
             ))
             && (
               (old.status == 'open' && d.status == 'open'
-                && changed.hasOnly(['presentMemberIds', 'rosterIds',
-                  'adultVisitorCount', 'childrenCount', 'attendanceCounts',
-                  'adultSexBreakdown', 'updatedAt'])
+                && changed.hasOnly(['adultVisitorCount', 'childrenCount',
+                  'attendanceCounts', 'adultSexBreakdown', 'updatedAt'])
+                && validStructuredDirectUpdate(old, changed)
                 && validOptionalUpdate(old, d, changed))
               || (old.status == 'open' && d.status == 'closed'
+                && !old.keys().hasAny(['attendancePlan'])
                 && changed.hasOnly(['status', 'closedByUid', 'closedAt', 'updatedAt'])
                 && d.closedByUid == request.auth.uid
                 && d.closedAt == request.time)
             );
         }
 
+        // Distinguish marks from ordinary count writes before evaluating the
+        // larger validation path. The same user/tenant checks apply to both.
+        function isRegisterMark(old, d) {
+          let changed = d.diff(old).affectedKeys();
+          return changed.hasAny(['presentMemberIds', 'rosterIds', 'lastMarkedMemberId'])
+            || (changed.hasAny(['adultSexBreakdown'])
+              && old.keys().hasAll(['adultSexBreakdown'])
+              && d.keys().hasAll(['adultSexBreakdown'])
+              && d.adultSexBreakdown.diff(old.adultSexBreakdown)
+                .affectedKeys().hasAny(['maleMemberIds', 'femaleMemberIds', 'lastMarkId']));
+        }
+
         allow update: if writer()
-          && validSessionUpdate(resource.data, request.resource.data);
+          && (isRegisterMark(resource.data, request.resource.data)
+            ? validMemberMark(resource.data, request.resource.data)
+            : validSessionUpdate(resource.data, request.resource.data));
       }
 
       match /{collectionName}/{documentId} {

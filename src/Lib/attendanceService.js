@@ -6,7 +6,7 @@
  * Financial service records read the linked session; they do not need another
  * financial posting when a headcount is corrected.
  */
-import { attendanceFormId, attendanceSnapshot, markAdultSexBreakdown, parseAdultSexCounts, adultSexCountTotal, visitorSexCounts } from "./attendanceFields";
+import { attendanceFormId, attendanceSnapshot, parseAdultSexCounts, adultSexCountTotal, visitorSexCounts } from "./attendanceFields";
 import { readAttendanceConfiguration } from "./attendanceConfiguration";
 import { validServiceDate } from "./serviceDates";
 import { createWorkspaceScope } from "./firestoreScope";
@@ -131,27 +131,61 @@ export const subscribeToAttendanceWindow = (
 };
 
 // A deterministic session key prevents duplicate sessions for the same service.
-import { runTransaction, serverTimestamp } from "firebase/firestore";
+import { arrayRemove, arrayUnion, runTransaction, serverTimestamp, updateDoc } from "firebase/firestore";
 import { db, functions } from "../firebase/firebase";
 import { httpsCallable } from "firebase/functions";
 export const sessionKey = (date, type, number) => `session_${date}_${type}_${number}`;
 export function watchSessions(workspace, callback, onError) {
-  return onSnapshot(createWorkspaceScope(workspace).collection(ATTENDANCE_COLLECTION), snap => {
-    callback(snap.docs.map(d => ({ ...d.data(), id: d.id })).filter(d => d.schema === 2).sort((a,b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id)));
+  // Retain unchanged document objects instead of decoding every past service
+  // on every tap. Metadata events indicate when the local write is confirmed.
+  const records = new Map();
+  return onSnapshot(createWorkspaceScope(workspace).collection(ATTENDANCE_COLLECTION), { includeMetadataChanges: true }, snap => {
+    for (const change of snap.docChanges({ includeMetadataChanges: true })) {
+      const d = change.doc;
+      if (change.type === "removed") { records.delete(d.id); continue; }
+      const data = d.data();
+      if (data.schema === 2) records.set(d.id, { ...data, id: d.id, pendingWrites: d.metadata.hasPendingWrites });
+      else records.delete(d.id);
+    }
+    callback([...records.values()].sort((a,b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id)));
   }, onError);
 }
 /**
  * Apply a single attendance action to the selected date/type/service number.
- * Only the session itself participates in the client transaction. Reference
- * documents are read from the server; configuration is snapshotted once
- * and classification is captured when each member is marked. Firestore
- * checks the session snapshot against the saved parish settings at creation,
- * then enforces the immutable service identity and count consistency.
+ * Marks are atomic array transforms on the existing session. The scoped rules
+ * verify the member and classification when adding a mark; other recorders'
+ * changes are not overwritten. Count edits retain the original transaction
+ * and structured configuration/finalization routes.
  */
 export async function changeSession(workspace, selection, action, value, uid) {
   const ref = createWorkspaceScope(workspace).doc(ATTENDANCE_COLLECTION, sessionKey(selection.date, selection.type, selection.number));
-  // Extended snapshots and their final validation are server-managed. Member
-  // marks, adult visitor counts and legacy sessions retain their original flow.
+  if (action === "mark") {
+    // A cached directory row already supplies the sex. Firestore validates it
+    // against the parish's member document; no client-side profile fetch or
+    // session transaction is needed on every tap. Local listeners reflect the
+    // write immediately, and reject/roll it back if authorization fails.
+    if (!value || typeof value.id !== "string" || !value.id ||
+        value.id.length > 200 || value.id.includes("/") ||
+        typeof value.present !== "boolean") throw new Error("Invalid member mark.");
+    if (value.split && value.present && !["male", "female"].includes(value.sex)) {
+      throw new Error("Set this member's sex in the member directory before marking them present.");
+    }
+    const transform = include => include ? arrayUnion(value.id) : arrayRemove(value.id);
+    const patch = {
+      lastMarkedMemberId: value.id,
+      presentMemberIds: transform(value.present),
+      rosterIds: arrayUnion(value.id),
+      updatedAt: serverTimestamp(),
+    };
+    if (value.split) {
+      patch["adultSexBreakdown.maleMemberIds"] = transform(value.present && value.sex === "male");
+      patch["adultSexBreakdown.femaleMemberIds"] = transform(value.present && value.sex === "female");
+      patch["adultSexBreakdown.lastMarkId"] = value.id;
+    }
+    return updateDoc(ref, patch);
+  }
+  // Extended snapshots and their final validation are server-managed.
+  // Counts and legacy session lifecycle retain their original flow.
   const callable = httpsCallable(functions, "manageAttendanceStructure");
   let startConfig;
   if (action === "start") {
@@ -186,33 +220,10 @@ export async function changeSession(workspace, selection, action, value, uid) {
     // Once closed, the session may only be changed by the audited callable.
     if (current.status !== "open") throw new Error("Attendance is closed.");
     const patch = { updatedAt: serverTimestamp() };
-    if (action === "mark") {
-      const ids = new Set(current.presentMemberIds);
-      // An idempotent retry must not reclassify a previously marked member
-      // after their profile has been edited.
-      if (ids.has(value.id) === value.present) return;
-      if (current.adultSexBreakdown) {
-        let sex;
-        if (value.present) {
-          // Member profiles are reference data, not attendance writes.
-          // Read the current profile only when adding a mark. Unmarking
-          // does not depend on the profile still existing. The session rules
-          // validate that the classified IDs belong to marked attendees.
-          const member = await getDocFromServer(
-            createWorkspaceScope(workspace).doc("members", value.id)
-          );
-          if (!member.exists()) throw new Error("This member is no longer in the directory.");
-          sex = member.data().sex;
-        }
-        patch.adultSexBreakdown = markAdultSexBreakdown(current.adultSexBreakdown, value.id, value.present, sex);
-      }
-      if (value.present) ids.add(value.id); else ids.delete(value.id);
-      patch.presentMemberIds = [...ids];
-      patch.rosterIds = [...new Set([...current.rosterIds, value.id])];
-    } else if (action === "counts") {
+    if (action === "counts") {
       if (!["adultVisitorCount", "childrenCount"].includes(value.field) || !Number.isInteger(value.count) || value.count < 0 || value.count > 100000) throw new Error("Invalid attendance count.");
       if (value.field === "adultVisitorCount" && current.adultSexBreakdown) {
-        throw new Error("Save the male, female and unclassified adult counts instead.");
+        throw new Error("Save the adult male and female breakdown instead.");
       }
       patch[value.field] = value.count;
     } else if (action === "adultSexCounts") {
