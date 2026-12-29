@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { ArrowLeft, Download } from "lucide-react";
 import { exportTitle, periodDate } from "../Lib/exportNaming";
 import { ServiceCorrectionAction, ServiceRecordAudit } from "./ServiceRecordCorrections";
+import { AttendanceCorrectionAction } from "./AttendanceCorrection";
 import { serviceWalletName } from "../Lib/serviceWallets";
 
 const show = value => value == null || value === "" ? "—" : value;
@@ -253,6 +254,7 @@ export default function ServiceRecordDetail({ record, workspace, onBack, label }
       <button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 rounded-md text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"><ArrowLeft size={16}/> Back to Service Records</button>
       <div className="flex flex-wrap items-center gap-2">
         <ServiceCorrectionAction record={record} workspace={workspace}/>
+        <AttendanceCorrectionAction key={record.id} record={record} workspace={workspace}/>
         <button type="button" onClick={printRecord} className="inline-flex items-center gap-2 rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground shadow-sm transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"><Download size={15}/> Export PDF</button>
       </div>
     </div>
