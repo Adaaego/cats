@@ -121,3 +121,7 @@ exports.markAssessmentReportingChanged =
 // Corrections to closed attendance require an immutable audit event.
 exports.correctAttendance =
   require("./correctAttendance").correctAttendance;
+
+// Historical balances affect comparative reports only.
+exports.saveToDateBalances =
+  require("./saveToDateBalances").saveToDateBalances;
