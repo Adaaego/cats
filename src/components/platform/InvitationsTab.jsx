@@ -1,3 +1,4 @@
+import { formatDisplayDate as formatDate } from "../../Lib/displayFormats";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Mail,
@@ -51,17 +52,6 @@ const STATUS_STYLES = {
   unknown: "bg-muted text-muted-foreground",
 };
 
-// Format timestamps returned by the invitation service.
-
-function formatDate(timestamp) {
-  if (!Number.isFinite(timestamp)) return "—";
-
-  return new Intl.DateTimeFormat("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(timestamp));
-}
 
 // Invitation summary card.
 
