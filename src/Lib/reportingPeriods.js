@@ -1,3 +1,4 @@
+import { formatDisplayDate } from "./displayFormats";
 /** Parish reporting calendar. No posting or assessment calculations belong here. */
 export const DEFAULT_REPORTING_PERIODS = Object.freeze({
     schemaVersion: 1, revision: 0, weekStartsOn: 1, monthStartsOn: 1,
@@ -85,7 +86,7 @@ export const DEFAULT_REPORTING_PERIODS = Object.freeze({
     }
     return result;
   }
-  const label = key => utcDate(key).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"});
+  const label = key => formatDisplayDate(key);
   export function formatReportingRange(range) {
     if (!range) return "All time";
     if (range.start > range.end) return "Period has not started";
