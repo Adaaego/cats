@@ -7,6 +7,8 @@ import { functions } from "../firebase/firebase";
 import { createWorkspaceScope } from "../Lib/firestoreScope";
 import { calculateWalletAllocations } from "../Lib/serviceWallets";
 import WalletAllocationField from "./forms/WalletAllocationField";
+import { AttendanceAuditCard, useAttendanceAudit } from "./AttendanceCorrection";
+import { actionMillis } from "../Lib/auditRegister";
 
 const signed = value => formatCurrency(value, true);
 const cents = value => {
@@ -94,7 +96,7 @@ function CorrectionDialog({ record, workspace, onClose, onSaved }) {
     className="m-auto w-[calc(100%-2rem)] max-w-xl max-h-[90dvh] overflow-y-auto rounded-xl border border-border bg-card p-0 text-foreground shadow-2xl backdrop:bg-black/40">
     <form onSubmit={save} className="min-w-0">
       <header className="flex items-start justify-between gap-3 border-b border-border p-5">
-        <div><h2 id="correct-service-title" className="text-lg font-semibold">Correct service record</h2><p className="mt-1 text-sm text-muted-foreground">Correct collection amounts recorded in error.</p></div>
+        <div><h2 id="correct-service-title" className="text-lg font-semibold">Correct collections</h2><p className="mt-1 text-sm text-muted-foreground">Correct collection amounts recorded in error.</p></div>
         <button className={control} type="button" aria-label="Close correction" onClick={onClose} disabled={busy}><X size={16}/></button>
       </header>
       <div className="space-y-5 p-5">
@@ -133,14 +135,14 @@ export function ServiceCorrectionAction({ record, workspace }) {
   const [success, setSuccess] = useState(false);
   if (!workspace.can("finance.edit")) return null;
   return <>
-    <button type="button" className={`inline-flex items-center gap-2 ${control}`} disabled={!record.correctionSupported} title={!record.correctionSupported ? "Original ledger links are unavailable for this older record." : undefined} onClick={() => { setSuccess(false); setEditing(true); }}><Pencil size={15}/> Correct record</button>
+    <button type="button" className={`inline-flex items-center gap-2 ${control}`} disabled={!record.correctionSupported} title={!record.correctionSupported ? "Original ledger links are unavailable for this older record." : undefined} onClick={() => { setSuccess(false); setEditing(true); }}><Pencil size={15}/> Correct collections</button>
     {success && <span role="status" className="flex items-center gap-1.5 text-sm text-primary"><CheckCircle2 size={15}/> Correction saved.</span>}
     {editing && <CorrectionDialog record={record} workspace={workspace} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); setSuccess(true); }}/>}
   </>;
 }
 
 export function ServiceRecordAudit({ record, workspace }) {
-  const [entries, setEntries] = useState(null);
+  const [financialEntries, setEntries] = useState(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -158,6 +160,14 @@ export function ServiceRecordAudit({ record, workspace }) {
       }, err => { setError(err.message || "Unable to load correction history."); });
     } catch (err) { setError(err.message); }
   }, [workspace.organizationId, record.id, retry, workspace.authorized, workspace.can("finance.read")]);
+  // Both sources share a single chronological history, including corrections
+  // performed in the Attendance tab without a financial record reference.
+  const attendanceHistory = useAttendanceAudit(workspace,
+    record.attendanceLinkMismatch ? null : record.attendanceSessionKey);
+  const entries = financialEntries === null || attendanceHistory.entries === null ? null :
+    [...financialEntries, ...attendanceHistory.entries].sort((a, b) =>
+      (actionMillis(b.editedAt) ?? 0) - (actionMillis(a.editedAt) ?? 0) || b.revision - a.revision);
+  const historyError = error || attendanceHistory.error;
   if (!workspace.can("finance.read")) return null;
 
   return (
@@ -167,7 +177,7 @@ export function ServiceRecordAudit({ record, workspace }) {
           <History size={19} className="shrink-0 text-primary" aria-hidden="true" />
           Record history
         </h3>
-        {!error && entries !== null && (
+        {!historyError && entries !== null && (
           <span className="text-xs font-medium text-muted-foreground">
             {entries.length} {entries.length === 1 ? "correction" : "corrections"}
           </span>
@@ -176,19 +186,19 @@ export function ServiceRecordAudit({ record, workspace }) {
 
       {!record.correctionSupported && (
         <p className="mb-5 rounded-lg border border-border bg-secondary/30 px-4 py-3 text-sm text-muted-foreground">
-          This record cannot be corrected here because its original financial links are unavailable.
+          Collection amounts cannot be corrected here because their original financial links are unavailable.
         </p>
       )}
 
-      {error ? (
+      {historyError ? (
         <p role="alert" className="text-sm text-red-600">
           Unable to load history.{" "}
-          <button type="button" className="font-medium underline" onClick={() => setRetry(value => value + 1)}>Retry</button>
+          <button type="button" className="font-medium underline" onClick={() => { setRetry(value => value + 1); attendanceHistory.retry(); }}>Retry</button>
         </p>
       ) : entries === null ? (
         <p role="status" className="text-sm text-muted-foreground">Loading record history…</p>
       ) : (
-        // Newest revision first. The original submission is the last point on
+        // Most recent correction first. The original submission is the last point on
         // the timeline and remains separate from each administrator's correction.
         <ol aria-label="Service record timeline" className="relative ml-3 space-y-5 border-l border-border/90 pl-6 sm:ml-4 sm:pl-8">
           {entries.map(entry => (
@@ -196,7 +206,7 @@ export function ServiceRecordAudit({ record, workspace }) {
               <span aria-hidden="true" className="absolute -left-[39px] top-4 flex h-7 w-7 items-center justify-center rounded-full border border-primary/20 bg-card text-primary ring-4 ring-card sm:-left-[47px]">
                 <Pencil size={13} />
               </span>
-              <AuditCorrection entry={entry} />
+              {entry.action === "attendance-correction" ? <AttendanceAuditCard entry={entry}/> : <AuditCorrection entry={entry}/>}
             </li>
           ))}
 
@@ -246,7 +256,7 @@ function AuditCorrection({ entry }) {
     <article className="min-w-0 overflow-hidden rounded-xl border border-border bg-card">
       <header className="flex flex-wrap items-start justify-between gap-x-5 gap-y-2 border-b border-border px-4 py-4 sm:px-5">
         <div className="min-w-0">
-          <h4 className="text-sm font-semibold tracking-tight">Correction {entry.revision}</h4>
+          <h4 className="text-sm font-semibold tracking-tight">Collection correction {entry.revision}</h4>
           <p className="mt-1 text-sm text-muted-foreground">
             Corrected by{" "}
             <span className="font-medium text-foreground break-words">
