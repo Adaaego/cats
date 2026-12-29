@@ -1,3 +1,4 @@
+import { formatDisplayDate, formatMoneyNumber as money, formatCurrency } from "../Lib/displayFormats";
 import ReportingPeriodsGate from "./ReportingPeriodsGate";
 import { dateKey, todayDate, localDate, addDays, reportingWeek, reportingMonth, reportingMonths, reportingMonthForDate, throughToday, splitReportingWeeks, formatReportingRange } from "../Lib/reportingPeriods";
 import { assessmentAccounting, assessmentLabel, assessmentPeriodSummary, isAssessmentSettlement, cashBridge } from "../Lib/assessmentReporting";
@@ -15,8 +16,8 @@ import { serviceWalletName } from "../Lib/serviceWallets";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const YEARS = Array.from({ length: 41 }, (_, i) => 2000 + i);
-const money = (n) => Number(n === 0 ? 0 : n).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const dateLabel = (d) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+// Reporting calculations use local calendar days; format their keys, not shifted timestamps.
+const dateLabel = d => formatDisplayDate(dateKey(d));
 const clean = (v) => typeof v === "string" && !["", "undefined", "null"].includes(v.trim().toLowerCase()) ? v.trim() : "";
 const parseDate = value => {
   const key = dateKey(value);
@@ -287,7 +288,7 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
     <p className="text-sm text-muted-foreground">Reporting period: {period}</p>
     {invalidCount>0 && <p role="alert" className="rounded-lg bg-warning-soft p-3 text-warning text-sm">{invalidCount} entries have invalid dates or amounts. Correct them before printing.</p>}
     {start > end ? <p className="surface-card p-5 text-sm text-muted-foreground">This reporting period has not started.</p> : <>
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{[["Total income",income,"text-success"],["Total expenditure",expense,"text-destructive"],[movement<0?"Deficit":"Surplus",movement,movement<0?"text-destructive":"text-primary"]].map(([label,value,tone])=><div key={label} className="surface-card p-4"><p className="text-sm text-muted-foreground">{label}</p><p className={`financial-value text-2xl mt-2 ${tone}`}>GH₵{money(value)}</p></div>)}</div>
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{[["Total income",income,"text-success"],["Total expenditure",expense,"text-destructive"],[movement<0?"Deficit":"Surplus",movement,movement<0?"text-destructive":"text-primary"]].map(([label,value,tone])=><div key={label} className="surface-card p-4"><p className="text-sm text-muted-foreground">{label}</p><p className={`financial-value text-2xl mt-2 ${tone}`}>{formatCurrency(value)}</p></div>)}</div>
     <article className="accounts-print surface-card p-4 sm:p-7 space-y-5">
       <p className="text-right text-xs text-muted-foreground">{parishName} · {period}</p>
       <div className="text-center border-b border-border pb-4">{workspace.logoUrl && <img src={workspace.logoUrl} alt="Parish logo" className="mx-auto mb-2 h-16 w-16 object-contain" onError={e=>{e.currentTarget.hidden=true;}} />}<p className="font-bold text-primary text-lg">{parishName}</p><h3 className="font-semibold text-lg mt-2">{titles[reportView]}</h3><p className="text-sm text-muted-foreground">For the period {dateLabel(start)} – {dateLabel(end)} · Amounts in GHS</p>
@@ -319,7 +320,7 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
         </div>
         <div className="rounded-xl bg-sidebar text-sidebar-foreground p-4 flex flex-wrap items-center justify-between gap-3">
           <div><p className="font-semibold">{movement < 0 ? periodName + " deficit" : periodName + " surplus"}</p><p className="text-xs opacity-80">Includes posted assessment charges</p></div>
-          <p className="financial-value text-2xl">GH₵{money(Math.abs(movement))}</p>
+          <p className="financial-value text-2xl">{formatCurrency(Math.abs(movement))}</p>
         </div>
       </>}
       {reportView==="comparative" && ["income","expense"].map(type=><section key={type} className="space-y-2"><h3 className="section-heading">{type==="income"?"Income":"Expenditure"}</h3><div className="overflow-x-auto"><table className={tableClass}><thead className="bg-secondary"><tr><th className={`${cell} text-left`}>Item</th>{[previousPeriod,period,...(annual ? [] : [`Year to date · ${formatReportingRange({start:yearStart,end:range.end})}`])].map(h=><th key={h} className={`${cell} text-right`}>{h}</th>)}</tr></thead><tbody>{comparative(type).map(r=><tr key={r.name}><td className={cell}>{r.name}</td>{r.values.map((v,i)=><td key={i} className={`${numberCell} ${type === "expense" ? "text-destructive" : "text-success"}`}>{money(v)}</td>)}</tr>)}<tr className="bg-secondary font-semibold"><td className={cell}>Total</td>{(annual ? [previous,current] : [previous,current,ytd]).map((g,i)=><td key={i} className={`${numberCell} ${type === "expense" ? "text-destructive" : "text-success"}`}>{money(total(g,type))}</td>)}</tr></tbody></table></div></section>)}
@@ -329,7 +330,7 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
           <thead className="bg-secondary text-muted-foreground"><tr>
             <th className={`${cell} text-left`}>Assessment</th><th className={numberCell}>Opening owed</th><th className={numberCell}>Charged</th><th className={numberCell}>Paid</th><th className={numberCell}>Outstanding</th>
           </tr></thead>
-          <tbody>{assessmentTotals.rows.map(row=><tr key={row.id}><td className={cell}>{row.label}{row.overpaid>0&&<p className="text-xs text-warning mt-1">Overpaid: GHS {money(row.overpaid)}</p>}</td>
+          <tbody>{assessmentTotals.rows.map(row=><tr key={row.id}><td className={cell}>{row.label}{row.overpaid>0&&<p className="text-xs text-warning mt-1">Overpaid: GH₵ {money(row.overpaid)}</p>}</td>
             <td className={numberCell}>{money(row.opening)}</td><td className={`${numberCell} text-destructive`}>{money(row.charged)}</td><td className={numberCell}>{money(row.paid)}</td><td className={`${numberCell} font-medium`}>{money(row.outstanding)}</td></tr>)}
           </tbody>
           <tfoot><tr className="bg-secondary font-semibold"><td className={cell}>Total assessments</td>{["opening","charged","paid","outstanding"].map(key=><td key={key} className={numberCell}>{money(assessmentTotals[key])}</td>)}</tr></tfoot>
@@ -338,7 +339,7 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
       </section>}
       <section className="space-y-3"><h3 className="section-heading">Final accounts as at {dateLabel(end)}</h3>
         <table className={tableClass}><tbody>{cashBridgeRows.map(([label,value])=><tr key={label} className={label==="Closing cash balance"?"bg-secondary font-bold":label==="Net cash movement"?"font-semibold":""}><td className={cell}>{label}</td><td className={`${numberCell} ${value!==null&&value<0?"text-destructive":""}`}>{showMoney(value)}</td></tr>)}</tbody></table>
-        {hasAssessmentActivity && <p className="text-xs text-muted-foreground">Actual cash expenditure was GHS {money(cashExpense)}. Assessment charges are added back and only actual assessment payments deducted to reconcile cash.</p>}
+        {hasAssessmentActivity && <p className="text-xs text-muted-foreground">Actual cash expenditure was GH₵ {money(cashExpense)}. Assessment charges are added back and only actual assessment payments deducted to reconcile cash.</p>}
         {!cashKnown && <p className="text-sm text-muted-foreground">Historical cash balances unavailable: wallet opening data or ledger reconciliation is incomplete.</p>}
         {difference!==null && Math.abs(difference)>0.01 && <p role="alert" className="text-sm text-destructive">Recorded cash movements do not reconcile with wallet balances. Review the difference before signing.</p>}
       </section>
@@ -361,8 +362,8 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
           <tr className="font-bold"><td className={cell}>Total outstanding obligations</td><td className={`${numberCell} text-destructive`}>{showMoney(owed)}</td></tr>
           <tr className="font-bold bg-secondary"><td className={cell}>Net available funds</td><td className={numberCell}>{showMoney(closing===null||owed===null?null:closing-owed)}</td></tr>
         </tbody></table>
-        {hasAssessmentActivity && obligationsKnown && <p className="text-xs text-muted-foreground">Assessment liabilities included in total obligations: GHS {money(assessmentTotals.outstanding)}.</p>}
-        {assessmentTotals.overpaid>0 && <p className="text-sm text-warning">Assessment overpayments: GHS {money(assessmentTotals.overpaid)}. Shown for follow-up only; no refund or credit has been recorded.</p>}
+        {hasAssessmentActivity && obligationsKnown && <p className="text-xs text-muted-foreground">Assessment liabilities included in total obligations: GH₵ {money(assessmentTotals.outstanding)}.</p>}
+        {assessmentTotals.overpaid>0 && <p className="text-sm text-warning">Assessment overpayments: GH₵ {money(assessmentTotals.overpaid)}. Shown for follow-up only; no refund or credit has been recorded.</p>}
         {!obligationsKnown && <p className="text-sm text-muted-foreground">Historical obligations unavailable until payment history is complete.</p>}
         <p className="text-xs text-muted-foreground">This cash and liabilities summary is not a full balance sheet; other assets and liabilities are not recognised by this report.</p>
       </section>
