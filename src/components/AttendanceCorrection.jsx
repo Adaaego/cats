@@ -58,6 +58,10 @@ function CorrectionDialog({ record, session, sessionId, workspace, onClose, onSa
   const [split, setSplit] = useState(() => original.sex ? Object.fromEntries(
     Object.entries(original.sex.visitors).map(([k,v])=>[k,String(v)])) : null);
   const [extras, setExtras] = useState(() => Object.fromEntries(original.extras.map(row=>[row.id,row.value])));
+  // Historical nonzero figures remain correctable even when the draft
+  // is changed to zero. New records do not require a third sex field.
+  const showLegacySplit = Number(original.sex?.visitors.unclassified) > 0;
+  const originalExtraValues = Object.fromEntries(original.extras.map(row => [row.id, row.value]));
   const [members, setMembers] = useState([]);
   const [memberReady, setMemberReady] = useState(!rosterMode);
   const [search, setSearch] = useState("");
@@ -176,7 +180,7 @@ function CorrectionDialog({ record, session, sessionId, workspace, onClose, onSa
           {!derivedAdults && (split ? <section className="space-y-2">
             <h3 className="font-semibold">{rosterMode ? "Adult visitors" : "Adult headcount"}</h3>
             {rosterMode && <p className="text-sm text-muted-foreground">Marked members are already counted above.</p>}
-            <div className="grid gap-3 sm:grid-cols-3">{[["Male adults","male"],["Female adults","female"],["Sex not recorded","unclassified"]].map(([label,k])=>
+            <div className={`grid gap-3 ${showLegacySplit ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>{[["Male adults","male"],["Female adults","female"],...(showLegacySplit ? [["Sex not recorded","unclassified"]] : [])].map(([label,k])=>
               <CountField key={k} label={label} value={split[k]} onChange={v=>setSplit(old=>({...old,[k]:v}))} disabled={busy}/>)}</div>
             {!derivedChildren && <CountField label="Children" value={childrenValue} onChange={setChildrenValue} disabled={busy}/>}
           </section> : <div className="grid grid-cols-2 gap-3">
@@ -184,7 +188,7 @@ function CorrectionDialog({ record, session, sessionId, workspace, onClose, onSa
             {!derivedChildren && <CountField label="Children" value={childrenValue} onChange={setChildrenValue} disabled={busy}/>}
           </div>)}
           {derivedChildren && <p className="text-sm text-muted-foreground">{derivedAdults ? "Update the age groups below to change the adult and child totals." : "Update the breakdown below to correct the children’s total and any age groups."}</p>}
-          <AdditionalAttendanceCounts plan={plan} fields={original.extras} values={extras} onChange={(k,v)=>setExtras(old=>({...old,[k]:v}))} disabled={busy}/>
+          <AdditionalAttendanceCounts plan={plan} fields={original.extras} values={extras} originalValues={originalExtraValues} onChange={(k,v)=>setExtras(old=>({...old,[k]:v}))} disabled={busy}/>
         </>}
         <section className="overflow-hidden rounded-xl border border-border">
           <h3 className="border-b border-border bg-secondary/40 px-4 py-3 font-semibold text-sm">{review ? "Review correction" : "Attendance totals"}</h3>
@@ -193,7 +197,7 @@ function CorrectionDialog({ record, session, sessionId, workspace, onClose, onSa
           {review && <>
             {splitCounts && <div className="space-y-2 border-t border-border px-4 py-3 text-sm">
               <p className="font-medium">{rosterMode?"Adult visitor breakdown":"Adult breakdown"}</p>
-              {[["Male","male"],["Female","female"],["Sex not recorded","unclassified"]].map(([label,k])=><div key={k} className="flex justify-between gap-2"><span>{label}</span><span className="tabular-nums">{original.sex.visitors[k]} → {splitCounts[k]}</span></div>)}
+              {[["Male","male"],["Female","female"],...(showLegacySplit || splitCounts.unclassified > 0 ? [["Sex not recorded","unclassified"]] : [])].map(([label,k])=><div key={k} className="flex justify-between gap-2"><span>{label}</span><span className="tabular-nums">{original.sex.visitors[k]} → {splitCounts[k]}</span></div>)}
             </div>}
             {original.extras.some((r,i)=>r.value!==counts[i]) && <ul className="border-t border-border px-4 py-3 text-sm space-y-2">{original.extras.map((r,i)=>r.value!==counts[i]&&<li key={r.id}>{r.name}: {valueLabel(r.value)} → {valueLabel(counts[i])}</li>)}</ul>}
             {changedMarks.length>0 && <ul className="max-h-32 overflow-y-auto border-t border-border px-4 py-3 text-sm space-y-1">{changedMarks.map(id=><li key={id}>{names.get(id)?.fullName || "Member no longer in directory"} · {selected.has(id)?"Mark present":"Mark absent"}</li>)}</ul>}
