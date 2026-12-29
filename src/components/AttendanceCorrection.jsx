@@ -1,3 +1,4 @@
+import { describeCounts, usesAge, usesSex, normalizeValues, validateFinal } from "../Lib/attendanceStructure";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, History, Pencil, Search, X } from "lucide-react";
 import { httpsCallable } from "firebase/functions";
@@ -46,7 +47,11 @@ function CorrectionDialog({ record, session, sessionId, workspace, onClose, onSa
     extras: attendanceRows(session),
     ids: session?.presentMemberIds || [], roster: session?.rosterIds || [],
   }));
-  const rosterMode = original.roster.length > 0 && !original.session?.manualHeadcount;
+  const plan = original.session?.attendancePlan;
+  const rosterMode = !original.session?.manualHeadcount && (original.roster.length > 0 || (plan && original.session?.type === "sunday"));
+  const ageMode = !!plan && usesAge(plan.mode);
+  const derivedAdults = ageMode && !rosterMode;
+  const derivedChildren = !!plan && (ageMode || usesSex(plan.mode));
   const [ids, setIds] = useState(original.ids);
   const [adultValue, setAdultValue] = useState(() => String(rosterMode ? original.session.adultVisitorCount : original.adults ?? ""));
   const [childrenValue, setChildrenValue] = useState(() => String(original.children ?? ""));
@@ -79,14 +84,34 @@ function CorrectionDialog({ record, session, sessionId, workspace, onClose, onSa
   const shown = original.roster.map(id=>({id,name:names.get(id)?.fullName || "Member no longer in directory"}))
     .filter(m=>m.name.toLowerCase().includes(search.trim().toLowerCase()))
     .sort((a,b)=>a.name.localeCompare(b.name));
-  const splitCounts = split ? Object.fromEntries(Object.entries(split).map(([k,v])=>[k,parseCount(v)])) : null;
-  const visitors = splitCounts ? Object.values(splitCounts).every(v=>v !== null)
+  const detail = plan ? describeCounts(plan, extras) : null;
+  const splitCounts = split ? derivedAdults ? detail.adultSex : Object.fromEntries(Object.entries(split).map(([k,v])=>[k,parseCount(v)])) : null;
+  const visitors = derivedAdults ? detail.adults : splitCounts ? Object.values(splitCounts).every(v=>v !== null)
     ? Object.values(splitCounts).reduce((a,b)=>a+b,0) : null : parseCount(adultValue);
-  const children = parseCount(childrenValue);
+  const children = derivedChildren ? detail.children : parseCount(childrenValue);
   const adults = visitors === null ? null : ids.length + visitors;
-  const counts = original.extras.map(row=>extras[row.id] == null || extras[row.id] === "" ? null : parseCount(extras[row.id]));
-  const extrasValid = original.extras.every((row,i)=>extras[row.id] == null || extras[row.id] === "" || counts[i] !== null);
-  const valid = validCount(adults) && validCount(children) && extrasValid &&
+  const rawCounts = original.extras.map(row=>extras[row.id] == null || extras[row.id] === "" ? null : parseCount(extras[row.id]));
+  const extrasValid = original.extras.every((row,i)=>extras[row.id] == null || extras[row.id] === "" || rawCounts[i] !== null);
+  let counts = rawCounts;
+  let structureError = "";
+  if (plan && extrasValid && validCount(children) && validCount(adults)) {
+    try {
+      counts = normalizeValues(plan, rawCounts);
+      // Mirror the server's historical classification when previewing a
+      // correction. Previously marked members retain their saved sex.
+      const b = original.session.adultSexBreakdown;
+      const newMarks = ids.filter(id => !original.ids.includes(id));
+      validateFinal({ ...original.session, presentMemberIds: ids,
+        adultVisitorCount: visitors, childrenCount: children, attendanceCounts: counts,
+        ...(b && splitCounts ? { adultSexBreakdown: {
+          ...b, maleMemberIds: b.maleMemberIds.filter(id => selected.has(id)).concat(newMarks.filter(id => names.get(id)?.sex === "male")),
+          femaleMemberIds: b.femaleMemberIds.filter(id => selected.has(id)).concat(newMarks.filter(id => names.get(id)?.sex === "female")),
+          maleVisitors: splitCounts.male, femaleVisitors: splitCounts.female, unclassifiedVisitors: splitCounts.unclassified,
+        }} : {}),
+      });
+    } catch (err) { structureError = err.message; }
+  }
+  const valid = validCount(adults) && validCount(children) && extrasValid && !structureError &&
     changedMarks.length <= 200;
   const changed = valid && (!original.session || adults !== original.adults || children !== original.children ||
     changedMarks.length > 0 || counts.some((v,i)=>v !== original.extras[i].value) ||
@@ -148,17 +173,18 @@ function CorrectionDialog({ record, session, sessionId, workspace, onClose, onSa
             {changedMarks.length > 0 && <p className="text-sm text-primary">{changedMarks.length} member {changedMarks.length===1?"mark":"marks"} changed.</p>}
             {changedMarks.length > 200 && <p role="alert" className="text-sm text-destructive">Correct up to 200 member marks at a time.</p>}
           </section>}
-          {split ? <section className="space-y-2">
+          {!derivedAdults && (split ? <section className="space-y-2">
             <h3 className="font-semibold">{rosterMode ? "Adult visitors" : "Adult headcount"}</h3>
             {rosterMode && <p className="text-sm text-muted-foreground">Marked members are already counted above.</p>}
             <div className="grid gap-3 sm:grid-cols-3">{[["Male adults","male"],["Female adults","female"],["Sex not recorded","unclassified"]].map(([label,k])=>
               <CountField key={k} label={label} value={split[k]} onChange={v=>setSplit(old=>({...old,[k]:v}))} disabled={busy}/>)}</div>
-            <CountField label="Children" value={childrenValue} onChange={setChildrenValue} disabled={busy}/>
+            {!derivedChildren && <CountField label="Children" value={childrenValue} onChange={setChildrenValue} disabled={busy}/>}
           </section> : <div className="grid grid-cols-2 gap-3">
             <CountField label={rosterMode?"Adult visitors":"Adults"} value={adultValue} onChange={setAdultValue} disabled={busy}/>
-            <CountField label="Children" value={childrenValue} onChange={setChildrenValue} disabled={busy}/>
-          </div>}
-          <AdditionalAttendanceCounts fields={original.extras} values={extras} onChange={(k,v)=>setExtras(old=>({...old,[k]:v}))} disabled={busy}/>
+            {!derivedChildren && <CountField label="Children" value={childrenValue} onChange={setChildrenValue} disabled={busy}/>}
+          </div>)}
+          {derivedChildren && <p className="text-sm text-muted-foreground">{derivedAdults ? "Update the age groups below to change the adult and child totals." : "Update the breakdown below to correct the children’s total and any age groups."}</p>}
+          <AdditionalAttendanceCounts plan={plan} fields={original.extras} values={extras} onChange={(k,v)=>setExtras(old=>({...old,[k]:v}))} disabled={busy}/>
         </>}
         <section className="overflow-hidden rounded-xl border border-border">
           <h3 className="border-b border-border bg-secondary/40 px-4 py-3 font-semibold text-sm">{review ? "Review correction" : "Attendance totals"}</h3>
@@ -176,6 +202,7 @@ function CorrectionDialog({ record, session, sessionId, workspace, onClose, onSa
         <label className="block text-sm font-semibold">Reason for correction <span className="font-normal text-muted-foreground">(required)</span>
           <textarea rows={3} minLength={3} maxLength={500} required value={reason} readOnly={review} disabled={busy}
             onChange={e=>setReason(e.target.value)} placeholder="e.g. Five children were missed during the count." className={input}/></label>
+        {structureError && !review && <p role="alert" className="text-sm text-destructive">{structureError}</p>}
         {stale && <p role="alert" className="text-sm text-destructive">Attendance changed while you were editing. Close and reopen the correction.</p>}
         {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       </div>

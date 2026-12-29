@@ -1,6 +1,7 @@
 // Correct a finalized headcount without reopening the session or posting money.
 // Only the attendance document and its immutable audit event are written.
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const structure = require("./attendanceStructureServer");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 
 const fail = (message) => {
@@ -97,7 +98,8 @@ function validateSession(s) {
   const fields = s.attendanceFields || [];
   const values = s.attendanceCounts || [];
   if (!Array.isArray(fields) || !Array.isArray(values) ||
-      fields.length > 10 || fields.length !== values.length ||
+      fields.length > (s.attendancePlan ? structure.MAX_CELLS : 10) ||
+      fields.length !== values.length ||
       !uniqueIds(fields.map((f) => f?.id)) ||
       fields.some((f) => typeof f.name !== "string" || !f.name.trim()) ||
       values.some((v) => v !== null && !validCount(v))) {
@@ -196,6 +198,15 @@ function correctionPlan(old, record, payload, changedMembers) {
     };
   } else if (payload.adultSexCounts !== undefined) {
     fail("This attendance does not use the adult breakdown.");
+  }
+  // A correction uses the original plan and must reconcile every group
+  // to its corrected totals. Store normalized values in the same audit event.
+  if (original.attendancePlan) {
+    try {
+      patch.attendanceCounts = structure.validateFinal({...original, ...patch});
+    } catch (error) {
+      fail(error.message);
+    }
   }
   const after = summary({...original, ...patch});
   const changes = [];
