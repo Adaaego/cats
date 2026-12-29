@@ -1,3 +1,4 @@
+import { formatCurrency, formatDisplayDate as formatDate } from "../Lib/displayFormats";
 import WalletTransfers, { WalletTransferForm } from "./WalletTransfers";
 import { recentWalletActivity } from "../Lib/walletTransfers";
 import { subscribeToReceivables, remainingFunds } from "../Lib/outstandingFundsService";
@@ -40,38 +41,6 @@ const createWalletId = (name) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
-
-/*
- * Standard currency formatter used throughout the page.
- *
- * Keeping this in one place ensures balances and transaction amounts
- * always use the same Ghana Cedi formatting.
- */
-const formatCurrency = (value) =>
-  `GHS ${Number(value || 0).toLocaleString("en-GH", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-
-/*
- * Supports both Firestore Timestamp values and standard JavaScript
- * date values because older records may use different date formats.
- */
-const formatDate = (value) => {
-  if (!value) return "-";
-
-  if (typeof value?.toDate === "function") {
-    return value.toDate().toLocaleDateString("en-GH");
-  }
-
-  const parsed = new Date(value);
-
-  if (Number.isNaN(parsed.getTime())) {
-    return "-";
-  }
-
-  return parsed.toLocaleDateString("en-GH");
-};
 
 /*
  * Wallet records have used slightly different balance field names
