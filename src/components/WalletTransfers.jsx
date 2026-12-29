@@ -1,3 +1,4 @@
+import { formatCurrency as currency, formatDisplayDate as dateLabel, formatDisplayTimestamp as timestamp } from "../Lib/displayFormats";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRightLeft, ChevronDown, History, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
@@ -7,10 +8,7 @@ import { functions } from "../firebase/firebase";
 import { createWorkspaceScope } from "../Lib/firestoreScope";
 import { subscribeToAccounts } from "../Lib/accountService";
 
-const currency = n => "GH₵ " + Number(n).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const today = () => new Date().toISOString().slice(0, 10);
-const dateLabel = date => new Date(date + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-const timestamp = value => value?.toDate?.().toLocaleString("en-GB") || "—";
 const button = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 py-2 text-sm font-medium transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-40";
 const primary = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-40";
 const input = "mt-1.5 block w-full min-w-0 max-w-full rounded-lg border border-border bg-card px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30";
