@@ -1,3 +1,4 @@
+import { formatCurrency } from "../Lib/displayFormats";
 import ReportingPeriodsGate from "./ReportingPeriodsGate";
 import { dateKey, todayDate, reportingMonthForDate, reportingMonths, throughToday, containsDate, formatReportingRange } from "../Lib/reportingPeriods";
 import { budgetAssessmentInputs, applyAssessmentBudgetActuals } from "../Lib/assessmentReporting";
@@ -36,13 +37,6 @@ const MONTHS = [
   'December',
 ];
 
-const formatCurrency = (value) => {
-  return new Intl.NumberFormat('en-GH', {
-    style: 'currency',
-    currency: 'GHS',
-    minimumFractionDigits: 2,
-  }).format(Number(value) || 0);
-};
 
 const normalizeText = (value) =>
   String(value || '')
