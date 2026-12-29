@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { useOrganization } from "../firebase/organizationContext";
 import { loadAttendanceConfiguration, saveAttendanceConfiguration } from "../Lib/attendanceConfiguration";
-import { defaultBands, defaultPlan, usesAge, usesSex, validatePlan } from "../Lib/attendanceStructure";
+import { defaultBands, defaultPlan, usesAge, usesSex, validatePlan, MAX_CELLS } from "../Lib/attendanceStructure";
 import AdditionalAttendanceCounts from "./AdditionalAttendanceCounts";
 
 const button = "inline-flex items-center justify-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium disabled:opacity-40";
@@ -63,7 +63,7 @@ export default function AttendanceConfigurationTab() {
     ...old, categories: old.categories.map(c => c.id === id ? { ...c, ...values } : c),
   }));
   function add(name = "") {
-    if (draft.categories.length >= 10) return;
+    if (draft.categories.length >= MAX_CELLS) return;
     patch({ categories: [...draft.categories, { id: crypto.randomUUID(), name, mode: "total", bands: [] }] });
   }
   async function save() {
@@ -104,8 +104,8 @@ export default function AttendanceConfigurationTab() {
           {usesSex(draft.mode) && <p className="text-xs leading-relaxed text-muted-foreground">Registered members are counted automatically by sex. Visitors, children and age-group headcounts are entered manually as needed.</p>}
         </div>
         <div className="space-y-3 border-t border-border pt-4">
-          <div className="flex items-center justify-between"><h4 className="font-semibold">Additional counts</h4><span className="text-xs text-muted-foreground">{draft.categories.length}/10</span></div>
-          <p className="text-sm text-muted-foreground">Track communion, visitors or other groups within the attendance total.</p>
+          <h4 className="font-semibold">Additional counts <span className="text-sm font-normal text-muted-foreground">(optional)</span></h4>
+          <p className="text-sm text-muted-foreground">Add only the groups your church wants to track, such as communion or visitors.</p>
           {!draft.categories.length && <p className="text-sm text-muted-foreground">No additional counts configured.</p>}
           {draft.categories.map(c => <div key={c.id} className="space-y-3 rounded-xl border border-border p-3">
             <div className="flex items-end gap-2"><label className="flex-1 space-y-1 text-sm font-medium">Count name<input className={input} value={c.name} maxLength={80} disabled={locked} placeholder="e.g. Communion participants" onChange={e => changeCategory(c.id, { name: e.target.value })}/></label>
@@ -113,8 +113,8 @@ export default function AttendanceConfigurationTab() {
             <label className="block space-y-1 text-sm font-medium">Breakdown<select aria-label={`${c.name || "Additional count"} breakdown`} className={input} disabled={locked} value={c.mode} onChange={e => changeCategory(c.id, { mode: e.target.value, bands: c.bands.length ? c.bands : defaultBands(draft.childAge) })}>{modes.map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>
             {usesAge(c.mode) && <AgeGroups bands={c.bands} disabled={locked} onChange={bands => changeCategory(c.id, { bands })}/>}
           </div>)}
-          {editing && <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={busy || draft.categories.length >= 10} onClick={() => add()}><Plus size={15}/> Add count</button>
-            {["Communion participants", "Visitors"].filter(name => !draft.categories.some(c => c.name.trim().toLowerCase() === name.toLowerCase())).map(name => <button key={name} type="button" disabled={busy || draft.categories.length >= 10} className="rounded-full border border-border px-3 py-2 text-xs text-primary disabled:opacity-40" onClick={() => add(name)}>+ {name}</button>)}</div>}
+          {editing && <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={busy || draft.categories.length >= MAX_CELLS} onClick={() => add()}><Plus size={15}/> Add count</button>
+            {["Communion participants", "Visitors"].filter(name => !draft.categories.some(c => c.name.trim().toLowerCase() === name.toLowerCase())).map(name => <button key={name} type="button" disabled={busy || draft.categories.length >= MAX_CELLS} className="rounded-full border border-border px-3 py-2 text-xs text-primary disabled:opacity-40" onClick={() => add(name)}>+ {name}</button>)}</div>}
         </div>
       </section>
       <section className="space-y-4 self-start rounded-xl border border-border bg-card p-5">
