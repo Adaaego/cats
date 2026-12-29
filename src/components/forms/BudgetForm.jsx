@@ -1,3 +1,4 @@
+import { formatCurrency } from "../../Lib/displayFormats";
 import { useOrganization } from "../../firebase/organizationContext";
 import { createWorkspaceScope } from "../../Lib/firestoreScope";
 import { useEffect, useMemo, useState } from 'react';
@@ -374,13 +375,13 @@ export default function BudgetForm({ onBack }) {
 
     if (formData.valueMethod === 'fixed-amount-add') {
       return inputValue
-        ? `Add GHS ${inputValue.toFixed(2)} to ${comparisonPeriod.referenceText}`
+        ? `Add ${formatCurrency(inputValue)} to ${comparisonPeriod.referenceText}`
         : `Add fixed amount to ${comparisonPeriod.referenceText}`;
     }
 
     if (formData.valueMethod === 'fixed-amount-subtract') {
       return inputValue
-        ? `Subtract GHS ${inputValue.toFixed(2)} from ${comparisonPeriod.referenceText}`
+        ? `Subtract ${formatCurrency(inputValue)} from ${comparisonPeriod.referenceText}`
         : `Subtract fixed amount from ${comparisonPeriod.referenceText}`;
     }
 
@@ -1170,7 +1171,7 @@ export default function BudgetForm({ onBack }) {
                 {loadingPreviousPeriod
                   ? 'Loading...'
                   : hasPreviousPeriodRecord
-                    ? `GHS ${previousPeriodActual.toFixed(2)}`
+                    ? `${formatCurrency(previousPeriodActual)}`
                     : `No ${comparisonPeriod.referenceText} record`}
               </span>
             </div>
@@ -1269,7 +1270,7 @@ export default function BudgetForm({ onBack }) {
               </div>
               <div className="balance-card px-5 py-4">
                 <p className="text-xs text-white/80 mb-1">{amountLabel}</p>
-                <p className="financial-value text-2xl text-white">GHS {calculatedBudgetAmount.toFixed(2)}</p>
+                <p className="financial-value text-2xl text-white">{formatCurrency(calculatedBudgetAmount)}</p>
               </div>
             </div>
 
@@ -1292,7 +1293,7 @@ export default function BudgetForm({ onBack }) {
                     <div key={month} className="flex items-center justify-between rounded-lg bg-background border border-border px-3 py-2">
                       <span className="text-sm text-foreground">{month}</span>
                       <span className="text-sm financial-value text-foreground">
-                        GHS {Number(monthlyProjectionMap[month] || 0).toFixed(2)}
+                        {formatCurrency(Number(monthlyProjectionMap[month] || 0))}
                       </span>
                     </div>
                   ))}
