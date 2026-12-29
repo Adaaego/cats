@@ -52,7 +52,7 @@ function GenderBalance({ row }) {
 }
 
 function ServiceComposition({ row }) {
-  const groups=attendanceGroups.map(group=>({...group,amount:!row.sex&&["male","female"].includes(group.key)?null:group.value(row)}));
+  const groups=attendanceGroups.filter(group=>group.key !== "unknown" || group.value(row) > 0).map(group=>({...group,amount:!row.sex&&["male","female"].includes(group.key)?null:group.value(row)}));
   return <div className="an-service-composition">
     <div className="an-service-total"><span>Total attendance</span><strong>{n(row.total)}</strong><small>{n(row.adults)} adults · {n(row.children)} children</small></div>
     <div className="an-stack-bar" aria-label="Attendance group shares">
@@ -163,6 +163,7 @@ export function ServiceHistoryInsights({ rows, giving=false }) {
   const highestGiving=giving?rows.reduce((best,row)=>row.collections>best.collections?row:best,rows[0]):null;
   const sameGiving=giving&&rows.every(row=>row.collections===highestGiving.collections);
   const tableRows=[...rows].reverse();
+  const showAdultRemainder = rows.some(row => (row.sex?.unknown ?? row.adults) > 0);
   // Compare only meaningful positive headcounts for a per-attendee measure.
   const shown=expanded?tableRows:tableRows.slice(0,10);
   return <section className="an-card an-panel">
@@ -181,15 +182,15 @@ export function ServiceHistoryInsights({ rows, giving=false }) {
     <ServiceTimelineChart rows={rows.slice(first,end)} giving={giving}/>
     {rows.length>10&&<p className="an-note">Chart: {serviceLabel(rows[first])} to {serviceLabel(rows[end-1])}.</p>}
     <div className="an-table-wrap">
-      <table><thead><tr><th>Date / service</th><th>Men</th><th>Women</th><th>Unclassified adults</th><th>Children</th><th>Total</th>{giving&&<><th>Collections</th><th>Per attendee</th></>}</tr></thead>
+      <table><thead><tr><th>Date / service</th><th>Men</th><th>Women</th>{showAdultRemainder&&<th>Adults without breakdown</th>}<th>Children</th><th>Total</th>{giving&&<><th>Collections</th><th>Per attendee</th></>}</tr></thead>
         <tbody>{tableRows.map((row,i)=><tr key={row.id} className={i>=shown.length?"an-print-only":undefined}>
-          <td>{serviceLabel(row)}</td><td>{n(row.sex?.male)}</td><td>{n(row.sex?.female)}</td><td>{n(row.sex?.unknown??row.adults)}</td><td>{n(row.children)}</td><td><strong>{n(row.total)}</strong>{giving&&row.attendanceChange!=null&&<small>{row.attendanceChange>0?"+":""}{n(row.attendanceChange)} vs previous</small>}</td>
+          <td>{serviceLabel(row)}</td><td>{n(row.sex?.male)}</td><td>{n(row.sex?.female)}</td>{showAdultRemainder&&<td>{n(row.sex?.unknown??row.adults)}</td>}<td>{n(row.children)}</td><td><strong>{n(row.total)}</strong>{giving&&row.attendanceChange!=null&&<small>{row.attendanceChange>0?"+":""}{n(row.attendanceChange)} vs previous</small>}</td>
           {giving&&<><td>{cash(row.collections)}{row.collectionsChange!=null&&<small>{row.collectionsChange>0?"+":row.collectionsChange<0?"−":""}{cash(Math.abs(row.collectionsChange))} vs previous</small>}</td><td>{cash(row.perAttendee)}</td></>}
         </tr>)}</tbody>
       </table>
     </div>
     {rows.length>10&&<button data-print-exclude type="button" className="an-secondary an-show-all" onClick={()=>setExpanded(value=>!value)}>{expanded?"Show latest 10":"Show all "+rows.length+" services"}</button>}
-    <p className="an-note">A dash means not recorded or not applicable. Unclassified adults remain included in the attendance total.{giving?" Changes compare the previous matching service in this period.":""}</p>
+    <p className="an-note">A dash means not recorded or not applicable.{showAdultRemainder?" Adults without a breakdown remain included in the attendance total.":""}{giving?" Changes compare the previous matching service in this period.":""}</p>
   </section>;
 }
 

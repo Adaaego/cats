@@ -217,7 +217,7 @@ export function GivingScatter({ rows }) {
 export const attendanceGroups = [
   { key: "male", label: "Male adults", color: chartColors.male, value: row => row.sex?.male ?? 0 },
   { key: "female", label: "Female adults", color: chartColors.female, value: row => row.sex?.female ?? 0 },
-  { key: "unknown", label: "Adults not classified", color: chartColors.unknown, value: row => row.sex?.unknown ?? row.adults },
+  { key: "unknown", label: "Adults without breakdown", color: chartColors.unknown, value: row => row.sex?.unknown ?? row.adults },
   { key: "children", label: "Children", color: chartColors.child, value: row => row.children },
 ];
 
@@ -233,6 +233,10 @@ export function serviceLabel(row) {
 // compared visually, without implying a shared scale or causation.
 export function ServiceTimelineChart({ rows, giving = false }) {
   const shown = useMemo(() => rows.slice(-10), [rows]);
+  // Keep the historical adult remainder in charts only when it contributes
+  // to a displayed service. Fully classified services need no third legend.
+  const shownGroups = useMemo(() => attendanceGroups.filter(group => group.key !== "unknown" ||
+    shown.some(row => group.value(row) > 0)), [shown]);
   const buildOption = useMemo(() => (theme, width) => {
     const labels = shown.map(row => row.date.slice(8) + "/" + row.date.slice(5,7) +
       "\n" + shortService(row) + (row.showServiceNumber ? " " + row.number : ""));
@@ -256,7 +260,7 @@ export function ServiceTimelineChart({ rows, giving = false }) {
         if(!row)return "";
         return tooltip(serviceLabel(row), [
           {label:"Total attendance",value:exact(row.total,"count")},
-          ...attendanceGroups.map(group=>({label:group.label,
+          ...shownGroups.filter(group => group.key !== "unknown" || group.value(row) > 0).map(group=>({label:group.label,
             value:!row.sex && ["male","female"].includes(group.key) ? "Not recorded" : exact(group.value(row),"count")})),
           ...(giving ? [{label:"Collections",value:exact(row.collections,"money")}] : []),
         ]);
@@ -271,14 +275,14 @@ export function ServiceTimelineChart({ rows, giving = false }) {
           lineStyle:{width:2.5,color:chartColors.giving},itemStyle:{color:chartColors.giving},
           areaStyle:{color:gradient(chartColors.giving)}},
       ] : [
-        ...attendanceGroups.map(group=>({id:group.key,name:group.label,type:"bar",
+        ...shownGroups.map(group=>({id:group.key,name:group.label,type:"bar",
           stack:"attendance",xAxisIndex:0,yAxisIndex:0,barMaxWidth:42,
           data:shown.map(row=>group.value(row)),itemStyle:{color:group.color}})),
       ],
     };
-  }, [shown,giving]);
+  }, [shown,giving,shownGroups]);
   return <div className="an-service-chart">
-    <div className="an-legend">{giving?<><span><i style={{background:chartColors.male}}/>Attendance (people, upper chart)</span><span><i style={{background:chartColors.giving}}/>Collections (GHS, lower chart)</span></>:attendanceGroups.map(group=><span key={group.key}><i style={{background:group.color}}/>{group.label}</span>)}</div>
+    <div className="an-legend">{giving?<><span><i style={{background:chartColors.male}}/>Attendance (people, upper chart)</span><span><i style={{background:chartColors.giving}}/>Collections (GHS, lower chart)</span></>:shownGroups.map(group=><span key={group.key}><i style={{background:group.color}}/>{group.label}</span>)}</div>
     <EmbleChart className={"an-chart-frame "+(giving?"an-aligned-chart":"an-attendance-chart")}
       description={(giving?"Attendance and collections trend by service, on separate people and Ghana cedi axes.":"Attendance composition by service.")+" Exact values are in the comparison table."} buildOption={buildOption}/>
   </div>;

@@ -1,3 +1,4 @@
+import { formatCurrency as currency, formatDisplayDate as readableDate } from "../Lib/displayFormats";
 // Read-only analytics organised around the questions parish leaders need answered.
 import { useMemo, useRef, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, CalendarDays, ChartNoAxesCombined, Download, FileText,
@@ -17,8 +18,6 @@ import "./analytics.css";
 
 const TABS = [["finance", "Finances"], ["congregation", "Attendance"], ["giving", "Attendance & Giving"]];
 const numeric = (value, decimals = 0) => value == null ? "—" : value.toLocaleString("en-GH",{ minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-const currency = value => value == null ? "—" : (value < 0 ? "−" : "") + "GH₵ " + numeric(Math.abs(value),2);
-const readableDate = value => new Date(value+"T00:00:00Z").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"});
 const pct = value => value == null ? "—" : numeric(value,1) + "%";
 const fullMoney = value => value == null ? "—" : numeric(value,2);
 const format = (value, unit) => unit === "money" ? currency(value) : numeric(value, unit === "average" ? 1 : 0);
@@ -140,7 +139,7 @@ function FinancialView({ result: r, period }) {
 function Composition({ result: r }) {
   // The primary groups are mutually exclusive; children are not split by sex.
   const rows=[{label:"Men",amount:r.sexServices?r.male:null,color:palette.male},{label:"Women",amount:r.sexServices?r.female:null,color:palette.female},
-    {label:"Adults not classified",amount:r.unknownAdults,color:palette.unknown},{label:"Children",amount:r.children,color:palette.child}].map(row=>({...row,share:r.total>0&&row.amount!=null?100*row.amount/r.total:null}));
+    ...(r.unknownAdults > 0 ? [{label:"Adults without breakdown",amount:r.unknownAdults,color:palette.unknown}] : []),{label:"Children",amount:r.children,color:palette.child}].map(row=>({...row,share:r.total>0&&row.amount!=null?100*row.amount/r.total:null}));
   return <Panel title="Who attended?" description={r.sexServices+" of "+r.services+" services recorded male and female counts. Figures are visits, not separate people."}>
     {!r.services?<Empty>No finalized attendance for this period.</Empty>:<>
       <div className="an-stack-bar" aria-label="Attendance composition">{rows.filter(row=>row.amount>0).map(row=><div key={row.label} title={row.label+": "+pct(row.share)} style={{width:(row.share || 0)+"%",background:row.color}}/>)}</div>
@@ -218,6 +217,7 @@ function GivingView({ result: r, collectionLabel }) {
 function downloadAnalytics(workspace, tab, period, kind, r, collectionLabel) {
   const rows=[["Parish",workspace.organization?.name || "Parish"],["Analytics",TABS.find(t=>t[0]===tab)[1]],["From",period.range.start],["To",period.range.end],["Service type",tab==="finance"?"All":serviceName(kind)],...(tab==="giving"?[["Collections",collectionLabel]]:[]),[]];
   const push=(heading,headers,values)=>rows.push([heading],headers,...values,[]);
+  const showAdultRemainder = (r.serviceDetails || []).some(row => (row.sex?.unknown ?? row.adults) > 0);
   if (tab==="finance") {
     push("Summary",["Metric","Selected (GHS)","Previous (GHS)"],[["Income",r.income,r.previous.income],["Expenditure",r.expense,r.previous.expense],["Surplus / deficit",r.surplus,r.previous.surplus],["Cash received less cash paid",r.cashMovement,null],["Service collections",r.collectionTotal,null],["Money still to pay",r.obligations?.balance,null],["Current wallet balance (today)",r.walletBalance,null]]);
     push("Current wallets",["Wallet","GHS"],r.walletRows.map(row=>[row.name,row.amount]));
@@ -229,18 +229,18 @@ function downloadAnalytics(workspace, tab, period, kind, r, collectionLabel) {
     push("Assessments",["Assessment","Opening","Charged","Paid","Outstanding","Overpaid"],r.assessment.rows.map(a=>[a.label,a.opening,a.charged,a.paid,a.outstanding,a.overpaid]));
     push("Outstanding funds",["Type","Balance at period end","Settlements this period"],[["To receive",r.pledges?.balance,r.pledges?.settled],["To pay (includes assessments)",r.obligations?.balance,r.obligations?.settled]]);
   } else if(tab==="congregation") {
-    push("Attendance",["Metric","Count"],[["Services with headcounts",r.services],["Total attendance",r.services?r.total:null],["Adults",r.services?r.adults:null],["Men",r.services?r.male:null],["Women",r.services?r.female:null],["Adults not classified",r.services?r.unknownAdults:null],["Children",r.services?r.children:null],["Average per service",r.average],["Adult visitor visits",r.visitors],["Services recording adult visitors",r.visitorServices],["Different members who attended",r.participation.sessions?r.participation.unique:null],["Attendance among listed members (%)",r.participation.rate],["Excluded provisional/incomplete records",r.excluded.length]]);
+    push("Attendance",["Metric","Count"],[["Services with headcounts",r.services],["Total attendance",r.services?r.total:null],["Adults",r.services?r.adults:null],["Men",r.services?r.male:null],["Women",r.services?r.female:null],...(r.unknownAdults>0?[["Adults without breakdown",r.unknownAdults]]:[]),["Children",r.services?r.children:null],["Average per service",r.average],["Adult visitor visits",r.visitors],["Services recording adult visitors",r.visitorServices],["Different members who attended",r.participation.sessions?r.participation.unique:null],["Attendance among listed members (%)",r.participation.rate],["Excluded provisional/incomplete records",r.excluded.length]]);
     push("Trend",["From","To","Adults","Children","Attendance"],r.trend.map(p=>[p.start,p.end,p.services?p.adults:null,p.services?p.children:null,p.services?p.total:null]));
     push("Attendance by service type",["Service","Services","Attendance","Average"],r.serviceTypes.map(row=>[row.label,row.services,row.total,row.average]));
     push("Additional counts",["Field","Count","Services recorded","Applicable services","Attendance in captured services","Share (%)"],r.extras.map(a=>[a.name,a.captured?a.count:null,a.captured,a.configured,a.denominator,a.share]));
   } else {
     push("Summary",["Matched services","Attendance","Matched collections","Collections per attendee","Unmatched collections","Unmatched services","Services without these collections"],[[r.services,r.total,r.collections,r.perAttendee,r.unpairedCollections,r.unpairedServices,r.attendanceOnly]]);
-    push("Service comparison",["Date","Service","Number","Men","Women","Unclassified adults","Children","Attendance","Collections","Per attendee","Previous service date","Previous service number","Attendance change","Collections change (GHS)"],r.paired.map(p=>[p.date,serviceName(serviceGroup(p)),p.showServiceNumber?p.number:null,p.sex?.male,p.sex?.female,p.sex?.unknown??p.adults,p.children,p.total,p.collections,p.perAttendee,p.previous?.date,p.previous?.showServiceNumber?p.previous.number:null,p.attendanceChange,p.collectionsChange]));
+    push("Service comparison",["Date","Service","Number","Men","Women",...(showAdultRemainder?["Adults without breakdown"]:[]),"Children","Attendance","Collections","Per attendee","Previous service date","Previous service number","Attendance change","Collections change (GHS)"],r.paired.map(p=>[p.date,serviceName(serviceGroup(p)),p.showServiceNumber?p.number:null,p.sex?.male,p.sex?.female,...(showAdultRemainder?[p.sex?.unknown??p.adults]:[]),p.children,p.total,p.collections,p.perAttendee,p.previous?.date,p.previous?.showServiceNumber?p.previous.number:null,p.attendanceChange,p.collectionsChange]));
     push("Collection breakdown by service",["Date","Service","Number","Collection","GHS","Share (%)"],r.paired.flatMap(p=>p.collectionSources.map(c=>[p.date,serviceName(serviceGroup(p)),p.number,c.label,c.amount,c.share])));
     push("Trend",["From","To","Attendance","Collections"],r.trend.map(p=>[p.start,p.end,p.services?p.total:null,p.services?p.collections:null]));
   }
   if(tab!=="finance"){
-    if(tab==="congregation")push("Attendance by service",["Date","Service","Number","Men","Women","Unclassified adults","Children","Total"],r.serviceDetails.map(p=>[p.date,serviceName(serviceGroup(p)),p.number,p.sex?.male,p.sex?.female,p.sex?.unknown??p.adults,p.children,p.total]));
+    if(tab==="congregation")push("Attendance by service",["Date","Service","Number","Men","Women",...(showAdultRemainder?["Adults without breakdown"]:[]),"Children","Total"],r.serviceDetails.map(p=>[p.date,serviceName(serviceGroup(p)),p.number,p.sex?.male,p.sex?.female,...(showAdultRemainder?[p.sex?.unknown??p.adults]:[]),p.children,p.total]));
     push("Additional attendance by service",["Date","Service","Number","Field","Count","Share of attendance (%)"],r.serviceDetails.flatMap(p=>p.extras.map(f=>[p.date,serviceName(serviceGroup(p)),p.number,f.name,f.value,f.value!=null&&p.total>0&&f.value<=p.total?100*f.value/p.total:null])));
   }
   const cell=value=>{

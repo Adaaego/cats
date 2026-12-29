@@ -328,7 +328,10 @@ function finalizedSession(session) {
   const extras = Array.isArray(session.attendanceFields) && Array.isArray(session.attendanceCounts)
     ? session.attendanceFields.filter(f => f && clean(f.id) && clean(f.name)).map(f => {
       const index = session.attendanceFields.findIndex(field => field?.id === f.id);
-      return { id: f.id, name: f.name, value: headcount(session.attendanceCounts[index]) };
+      return { id: f.id, name: f.name, value: headcount(session.attendanceCounts[index]),
+        // Only structured legacy cells are hidden when empty. Do not filter
+        // arbitrary custom field labels or discard historical nonzero counts.
+        legacySex: !!session.attendancePlan && f.id.endsWith("_unclassified") && f.name.endsWith(" · Sex not recorded") };
     }) : [];
   if (session.attendancePlan) {
     for (const section of reportSections(session)) {
@@ -441,7 +444,7 @@ export function serviceComparisons(events, knownServices = events) {
     const key = JSON.stringify([serviceGroup(event), String(event.number)]);
     const previous = previousByKind.get(key) || null;
     const showServiceNumber = (dateTypes.get(JSON.stringify([event.date,event.type]))?.size || 0) > 1;
-    const current = { ...event, previous, showServiceNumber,
+    const current = { ...event, extras: event.extras?.filter(f => !f.legacySex || f.value > 0) ?? [], previous, showServiceNumber,
       attendanceChange: previous ? event.total - previous.total : null,
       collectionsChange: previous && event.collections != null && previous.collections != null
         ? money(cents(event.collections) - cents(previous.collections)) : null };
@@ -519,6 +522,7 @@ export function congregationAnalytics(dataset, members, period, kind = "all") {
       seen.add(field.id);
       const r = extras.get(field.id) || { id: field.id, name: field.name, count: 0, captured: 0, configured: 0, denominator: 0, withinAttendance: true };
       r.name = field.name;
+      r.legacySex = field.legacySex;
       r.configured++;
       if (field.value !== null) {
         r.count += field.value; r.captured++; r.denominator += e.total;
@@ -546,7 +550,7 @@ export function congregationAnalytics(dataset, members, period, kind = "all") {
       withoutDate: members.filter(m => !dateKey(m.createdAt)).length },
     participation: { unique: marked.size, sessions: markedSessions.length, rate: percentage(presentMarks, rosterMarks),
       presentMarks, rosterMarks },
-    extras: [...extras.values()].map(r => ({ ...r,
+    extras: [...extras.values()].filter(r => !r.legacySex || r.count > 0).map(r => ({ ...r,
       share: r.withinAttendance ? percentage(r.count, r.denominator) : null })),
     trend: period.parts.map(part => ({ ...part, ...attendanceTotals(events.filter(e => containsDate(part, e.date))),
       registered: registered.filter(m => containsDate(part,m.createdAt)).length })),
