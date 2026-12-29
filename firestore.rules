@@ -260,6 +260,14 @@ service cloud.firestore {
           && request.resource.data.revision == resource.data.revision + 1;
       }
 
+      // Imported historical totals are not financial postings. The callable
+      // validates the parish, revision and chart and writes an audit entry.
+      match /configurations/toDateBalances {
+        allow get: if canReadWorkspace(organizationId)
+          && userProfile().role == 'admin';
+        allow write: if false;
+      }
+
       // Form settings are separate from operational records. Officers cannot
       // modify them; only explicitly supported settings documents are accepted.
       match /configurations/{configId} {
