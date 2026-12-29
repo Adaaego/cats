@@ -1,4 +1,6 @@
 import { formatDisplayDate, formatMoneyNumber as money, formatCurrency } from "../Lib/displayFormats";
+import { buildToDateComparative } from "../Lib/toDateBalances";
+import { useToDateBalances, useToDateAccountItems } from "../Lib/toDateBalancesService";
 import ReportingPeriodsGate from "./ReportingPeriodsGate";
 import { dateKey, todayDate, localDate, addDays, reportingWeek, reportingMonth, reportingMonths, reportingMonthForDate, throughToday, splitReportingWeeks, formatReportingRange } from "../Lib/reportingPeriods";
 import { assessmentAccounting, assessmentLabel, assessmentPeriodSummary, isAssessmentSettlement, cashBridge } from "../Lib/assessmentReporting";
@@ -35,10 +37,12 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
   const currentMonth = reportingMonthForDate(today, reportingPeriods);
   const [weekDate,setWeekDate] = useState(today);
   const [reportView,setReportView] = useState("detailed");
+  const toDate = useToDateBalances(workspace, reportView === "comparative");
   const [periodType,setPeriodType] = useState("monthly");
   const weekly = periodType === "weekly";
   const annual = periodType === "annual";
   const quarterly = periodType === "quarterly";
+  const monthly = periodType === "monthly";
   const [selectedQuarter,setSelectedQuarter] = useState(Math.floor(currentMonth.monthIndex/3));
   const parishName = workspace.organization?.name || "Parish";
   const [selectedMonth,setSelectedMonth] = useState(currentMonth.monthIndex);
@@ -126,16 +130,16 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
   const { rows, invalidCount } = useMemo(() => {
     const rows = [];
     let invalidCount = 0;
-    const add = (record, type, description, item, amount, key) => {
+    const add = (record, type, description, item, amount, key, account = {}) => {
       const date = parseDate(record.date);
       const value = Number(amount ?? 0);
       if (!date || !Number.isFinite(value) || value < 0 || !Number.isSafeInteger(Math.round(value*100)) || Math.abs(value*100-Math.round(value*100))>0.00001) { invalidCount++; return; }
-      rows.push({ id: `${type}-${record.id}-${key}`, date, type, description, item, amount: value, wallet: clean(serviceWalletName(record)) });
+      rows.push({ id: `${type}-${record.id}-${key}`, date, type, description, item, amount: value, ...account, wallet: clean(serviceWalletName(record)) });
     };
     serviceRecords.forEach(r => {
       // Group by the account snapshot while retaining individual descriptions.
       if (r.collections) {
-        r.collections.forEach(c => { if (c.amount) add(r, "income", c.collectionName, c.accountName, c.amount, c.collectionFieldId); });
+        r.collections.forEach(c => { if (c.amount) add(r, "income", c.collectionName, c.accountName, c.amount, c.collectionFieldId, { accountItemId: c.accountItemId, accountCode: c.budgetCode, accountName: c.accountName }); });
         return;
       }
       const sunday = r.serviceType === "sunday";
@@ -143,14 +147,15 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
         if (Number(r[key] || 0) !== 0) add(r,"income",label,label,r[key],key);
       });
     });
-    incomes.forEach(r => add(r,"income",clean(r.description) || clean(r.incomeType) || "Income",clean(r.incomeType) || clean(r.description) || "Unclassified",r.amount,"manual"));
-    expenses.filter(r => !isAssessmentSettlement(r)).forEach(r => add(r,"expense",clean(r.description) || clean(r.expenseType) || "Expense",clean(r.expenseType) || clean(r.description) || "Unclassified",r.amount,"manual"));
+    incomes.forEach(r => add(r,"income",clean(r.description) || clean(r.incomeType) || "Income",clean(r.incomeType) || clean(r.description) || "Unclassified",r.amount,"manual", { accountItemId: r.accountItemId, accountCode: r.incomeCode || r.budgetCode, accountName: r.incomeType }));
+    expenses.filter(r => !isAssessmentSettlement(r)).forEach(r => add(r,"expense",clean(r.description) || clean(r.expenseType) || "Expense",clean(r.expenseType) || clean(r.description) || "Unclassified",r.amount,"manual", { accountItemId: r.accountItemId, accountCode: r.expenseCode || r.budgetCode, accountName: r.expenseType }));
     // Settlement rows are retained in cash, but the posted charge alone enters
     // expenditure. The snapshot name and rate survive later configuration edits.
     (assessmentState?.data?.charges || []).forEach(charge => {
       rows.push({id: "assessment-" + charge.id, date: parseDate(charge.incurredDate),
         type: "expense", description: assessmentLabel(charge), item: assessmentLabel(charge),
-        amount: charge.amount, assessment: true, periodStart: charge.periodStart, periodEnd: charge.periodEnd});
+        amount: charge.amount, accountItemId: charge.expenseAccount?.accountItemId,
+        accountCode: charge.expenseAccount?.code, accountName: charge.expenseAccount?.name, assessment: true, periodStart: charge.periodStart, periodEnd: charge.periodEnd});
     });
     return {rows: rows.sort((a,b)=>a.date-b.date),invalidCount};
   },[serviceRecords,incomes,expenses,assessmentState]);
@@ -173,6 +178,32 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
   const current = inRange(rows,start,end);
   const previous = inRange(rows,previousStart,previousEnd);
   const ytd = inRange(rows,localDate(yearStart),end);
+  // The baseline covers all activity through its cutoff. The selected report
+  // end determines the cumulative amount, independently of the reporting cycle.
+  const useOpeningTotals = reportView === "comparative" && toDate.settings?.enabled &&
+    range.end >= toDate.settings.throughDate && start <= end;
+  // A monthly summary has exactly three numeric columns. With historical
+  // totals enabled, the cumulative column replaces (not adds to) year-to-date.
+  const comparisonGroups = annual || (monthly && useOpeningTotals)
+    ? [previous, current] : [previous, current, ytd];
+  // Reporting months use the configured closing month, even if they start
+  // in the preceding calendar month. Keep December unambiguous in January.
+  const monthlyHeadings = [
+    selectedMonth === 0 ? `December ${selectedYear - 1}` : MONTHS[selectedMonth - 1],
+    MONTHS[selectedMonth],
+  ];
+  const chart = useToDateAccountItems(workspace, Boolean(useOpeningTotals));
+  let cumulative = null, cumulativeError = "";
+  if (useOpeningTotals && chart.data) {
+    try {
+      cumulative = buildToDateComparative({ rows, accounts: chart.data,
+        settings: toDate.settings, groups: comparisonGroups, end: range.end });
+      if (!cumulative) cumulativeError = "Unable to calculate to-date balances.";
+    } catch (error) { cumulativeError = error.message; }
+  }
+  const comparisonReady = reportView !== "comparative" ||
+    Boolean(toDate.settings && !toDate.error && (!useOpeningTotals ||
+      (chart.data && !chart.error && cumulative && !cumulativeError)));
   const assessmentTotals = assessmentState?.data && start <= end
     ? assessmentPeriodSummary(assessmentState.data,dateKey(start),dateKey(end))
     : {rows:[],charged:0,paid:0,outstanding:0,overpaid:0};
@@ -231,8 +262,8 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
   const periodName = weekly ? "Weekly" : annual ? "Annual" : quarterly ? "Quarterly" : "Monthly";
   const titles = {detailed:`Detailed ${periodName} Accounts`, comparative:`${periodName} Comparative Summary`, closing:"Closing Accounts"};
   const comparative = (type) => {
-    const names = [...new Set([...previous,...ytd].filter(r=>r.type===type).map(r=>r.item))].sort((a,b)=>a.localeCompare(b));
-    return names.map(name=>({name,values:(annual ? [previous,current] : [previous,current,ytd]).map(group=>total(group.filter(r=>r.item===name),type))}));
+    const names = [...new Set(comparisonGroups.flat().filter(r=>r.type===type).map(r=>r.item))].sort((a,b)=>a.localeCompare(b));
+    return names.map(name=>({name,values:comparisonGroups.map(group=>total(group.filter(r=>r.item===name),type))}));
   };
   const hasAssessmentActivity = assessmentTotals.rows.length > 0;
   const assessmentIds = new Set((assessmentState?.data?.charges || []).map(row => row.obligationId));
@@ -245,6 +276,7 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
     ["Opening deposits into new wallets",openingDeposits],["Unreconciled difference",difference],["Closing cash balance",closing],
   ];
   const handlePrint = () => {
+    if (!comparisonReady) return;
     printWithTitle(exportTitle(workspace, titles[reportView], period));
   };
   if (loadingServices || loadingIncomes || loadingExpenses) return <p className="py-12 text-center text-muted-foreground">Loading report...</p>;
@@ -275,7 +307,7 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
         .accounts-print h3 { break-after:avoid; }
       }
     `}</style>
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow text-primary mb-2">Parish finances</p><h2 className="page-heading">Financial Reports</h2><p className="page-description mt-2">Prepare weekly, monthly, quarterly or annual accounts and comparative statements.</p></div><button type="button" disabled={invalidCount>0 || !positionReady || !receivablesReady || start>end} onClick={handlePrint} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"><Printer size={16}/>Print report</button></div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow text-primary mb-2">Parish finances</p><h2 className="page-heading">Financial Reports</h2><p className="page-description mt-2">Prepare weekly, monthly, quarterly or annual accounts and comparative statements.</p></div><button type="button" disabled={invalidCount>0 || !positionReady || !receivablesReady || start>end || !comparisonReady} onClick={handlePrint} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"><Printer size={16}/>Print report</button></div>
     <p className="text-xs text-muted-foreground print:hidden">In the print dialog, turn off headers and footers if your browser displays the page URL.</p>
     <div className="surface-card p-4 flex flex-wrap gap-4 items-end">
       <label className="flex flex-col gap-1 text-sm font-medium">Report<select aria-label="Report" className="rounded-lg border border-input bg-card p-2" value={reportView} onChange={e=>setReportView(e.target.value)}>{Object.entries(titles).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
@@ -287,9 +319,13 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
     </div>
     <p className="text-sm text-muted-foreground">Reporting period: {period}</p>
     {invalidCount>0 && <p role="alert" className="rounded-lg bg-warning-soft p-3 text-warning text-sm">{invalidCount} entries have invalid dates or amounts. Correct them before printing.</p>}
+    {!comparisonReady && <div role={toDate.error || chart.error || cumulativeError ? "alert" : "status"} className="surface-card p-4 text-sm">
+      {toDate.error || chart.error || cumulativeError || "Confirming to-date balance settings…"}
+      {(toDate.error || chart.error) && <button type="button" className="ml-3 rounded-lg border border-border px-3 py-2" onClick={toDate.error ? toDate.retry : chart.retry}>Retry</button>}
+    </div>}
     {start > end ? <p className="surface-card p-5 text-sm text-muted-foreground">This reporting period has not started.</p> : <>
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{[["Total income",income,"text-success"],["Total expenditure",expense,"text-destructive"],[movement<0?"Deficit":"Surplus",movement,movement<0?"text-destructive":"text-primary"]].map(([label,value,tone])=><div key={label} className="surface-card p-4"><p className="text-sm text-muted-foreground">{label}</p><p className={`financial-value text-2xl mt-2 ${tone}`}>{formatCurrency(value)}</p></div>)}</div>
-    <article className="accounts-print surface-card p-4 sm:p-7 space-y-5">
+    {comparisonReady && <article className="accounts-print surface-card p-4 sm:p-7 space-y-5">
       <p className="text-right text-xs text-muted-foreground">{parishName} · {period}</p>
       <div className="text-center border-b border-border pb-4">{workspace.logoUrl && <img src={workspace.logoUrl} alt="Parish logo" className="mx-auto mb-2 h-16 w-16 object-contain" onError={e=>{e.currentTarget.hidden=true;}} />}<p className="font-bold text-primary text-lg">{parishName}</p><h3 className="font-semibold text-lg mt-2">{titles[reportView]}</h3><p className="text-sm text-muted-foreground">For the period {dateLabel(start)} – {dateLabel(end)} · Amounts in GHS</p>
         <p className="mt-2 text-xs text-muted-foreground">Income and other expenditure on a cash basis; completed assessments recognised on their period end date. Current-period estimates are excluded.</p></div>
@@ -323,7 +359,42 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
           <p className="financial-value text-2xl">{formatCurrency(Math.abs(movement))}</p>
         </div>
       </>}
-      {reportView==="comparative" && ["income","expense"].map(type=><section key={type} className="space-y-2"><h3 className="section-heading">{type==="income"?"Income":"Expenditure"}</h3><div className="overflow-x-auto"><table className={tableClass}><thead className="bg-secondary"><tr><th className={`${cell} text-left`}>Item</th>{[previousPeriod,period,...(annual ? [] : [`Year to date · ${formatReportingRange({start:yearStart,end:range.end})}`])].map(h=><th key={h} className={`${cell} text-right`}>{h}</th>)}</tr></thead><tbody>{comparative(type).map(r=><tr key={r.name}><td className={cell}>{r.name}</td>{r.values.map((v,i)=><td key={i} className={`${numberCell} ${type === "expense" ? "text-destructive" : "text-success"}`}>{money(v)}</td>)}</tr>)}<tr className="bg-secondary font-semibold"><td className={cell}>Total</td>{(annual ? [previous,current] : [previous,current,ytd]).map((g,i)=><td key={i} className={`${numberCell} ${type === "expense" ? "text-destructive" : "text-success"}`}>{money(total(g,type))}</td>)}</tr></tbody></table></div></section>)}
+      {reportView === "comparative" && <>
+        {cumulative && !monthly && <div className="rounded-xl bg-secondary p-3 text-sm">
+          <p className="font-semibold text-primary">To date · {dateLabel(localDate(toDate.settings.startDate))} – {dateLabel(end)}</p>
+          <p className="mt-1 text-xs text-muted-foreground">Includes historical totals through {formatDisplayDate(toDate.settings.throughDate)} plus recorded activity after that date. Other columns show only recorded activity. Corrections on or before the cutoff require updating historical totals.</p>
+        </div>}
+        {!cumulative && toDate.settings?.enabled && range.end < toDate.settings.throughDate && <p className="text-sm text-muted-foreground">To-date totals are available from {formatDisplayDate(toDate.settings.throughDate)}. This report includes recorded activity only.</p>}
+        {["income", "expense"].map(type => {
+          const section = cumulative?.[type];
+          const compareRows = section ? section.rows : comparative(type);
+          const totals = section ? section.totals : comparisonGroups.map(g => total(g, type));
+          const headings = monthly
+            ? [...monthlyHeadings, ...(section ? [] : ["Year to date"])]
+            : [previousPeriod, period, ...(annual ? [] : [`Year to date · ${formatReportingRange({start:yearStart,end:range.end})}`])];
+          const tone = type === "expense" ? "text-destructive" : "text-success";
+          const compactTitles = ["Previous period", "Current period", "Year to date"];
+          return <section key={type} className="space-y-2">
+            <h3 className="section-heading">{type === "income" ? "Income" : "Expenditure"}</h3>
+            <div className="overflow-x-auto"><table className={`${tableClass} ${section ? "min-w-[640px]" : ""}`}>
+              <thead className="bg-secondary"><tr><th className={`${cell} text-left`}>Item</th>
+                {headings.map((h, i) => <th key={i} className={`${cell} text-right`}>{section && !monthly ? <>{compactTitles[i]}<span className="block font-normal text-xs text-muted-foreground">{i === 2 ? formatReportingRange({start:yearStart,end:range.end}) : h}</span></> : h}</th>)}
+                {section && <th className={`${cell} text-right bg-primary/10 text-primary`}>To date</th>}
+              </tr></thead>
+              <tbody>{compareRows.map(r => <tr key={r.key || r.name}>
+                <td className={cell}>{r.name}{r.distinguish && <span className="block text-xs text-muted-foreground">{r.distinguish}</span>}{r.unmatched && <span className="block text-xs text-muted-foreground">Unmatched account</span>}{r.assessmentLabels?.filter(label => label !== r.name).map(label => <span key={label} className="block text-xs text-muted-foreground">{label}</span>)}</td>
+                {r.values.map((v, i) => <td key={i} className={`${numberCell} ${tone} ${section && i === r.values.length - 1 ? "bg-primary/5 font-semibold" : ""}`}>{money(v)}</td>)}
+              </tr>)}</tbody>
+              <tfoot><tr className="bg-secondary font-semibold"><td className={cell}>Total</td>{totals.map((v, i) => <td key={i} className={`${numberCell} ${tone} ${section && i === totals.length - 1 ? "bg-primary/10" : ""}`}>{money(v)}</td>)}</tr></tfoot>
+            </table></div>
+          </section>;
+        })}
+        {/* Imported aggregates do not provide a monthly breakdown. If the
+            cutoff overlaps the compared months, clarify what those cells show. */}
+        {monthly && cumulative && previousRange.start <= toDate.settings.throughDate &&
+          <p className="text-xs text-muted-foreground">Month columns show recorded transactions only. Historical totals are included in To date.</p>}
+        {cumulative?.unmatchedCount > 0 && <p className="text-xs text-muted-foreground">Some historical entries could not be matched to a chart account. Their amounts are retained separately, including in the totals.</p>}
+      </>}
       {hasAssessmentActivity && <section className="space-y-3">
         <h3 className="section-heading">Assessments</h3>
         <div className="overflow-x-auto"><table className={tableClass}>
@@ -368,7 +439,7 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
         <p className="text-xs text-muted-foreground">This cash and liabilities summary is not a full balance sheet; other assets and liabilities are not recognised by this report.</p>
       </section>
       <div className="report-signoff grid grid-cols-2 gap-8 pt-10 text-xs text-muted-foreground"><div className="border-t border-border pt-2">Prepared by / Date</div><div className="border-t border-border pt-2">Reviewed by / Date</div></div>
-    </article>
+    </article>}
     </>}
   </div>;
 };
