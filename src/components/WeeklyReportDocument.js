@@ -1,3 +1,4 @@
+import { formatCurrency } from "../Lib/displayFormats";
 import { createElement as h } from "react";
 import { periodDate } from "../Lib/exportNaming";
 import { formatCents, percentOf } from "../Lib/weeklyCollections";
@@ -9,7 +10,7 @@ const COLLECTION_COLORS = [
   "#b4a2c8", "#c48b78", "#829b65", "#8b94a7",
 ];
 
-const money = value => value == null ? "—" : `GH₵ ${formatCents(value)}`;
+const money = value => formatCurrency(value == null ? null : value / 100);
 const amount = value => value == null ? "—" : formatCents(value);
 const percentage = value => value == null || !Number.isFinite(value)
   ? "—"
@@ -58,7 +59,6 @@ export const REPORT_CSS = `
 .weekly-sheet tbody.service-table-block + tbody.service-table-block .service-table-heading th { padding-top:18px; border-top:1px solid #dce5e3; }
 .weekly-sheet .service-collection-cell { padding-left:22px; }
 .weekly-sheet .service-subtotal { background:#f7faf9; font-weight:bold; }
-.weekly-sheet .label-review { margin-top:6px; }
 .weekly-sheet .table-wrap { width:100%; border:1px solid #dce5e3; border-radius:6px; }
 .weekly-sheet table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:11px; }
 .weekly-sheet th,.weekly-sheet td { text-align:left; vertical-align:top; padding:8px 9px; border-bottom:1px solid #dce5e3; }
@@ -252,29 +252,6 @@ function GroupReport({ group, weeklyTotal, lastGroup }) {
 }
 
 /**
- * Historical field and event names are immutable snapshots. The main table
- * identifies the collection by the actual service date, and the review note
- * retains the conflicting source label without implying it was corrected.
- * No record, account association or posted ledger amount changes here.
- */
-function CollectionLabelReview({ groups }) {
-  const conflicts = groups.flatMap(group => group.services.flatMap(service => [
-    ...service.rows.filter(row => row.recordedName).map(row => ({
-      key: row.key,
-      text: `${periodDate(service.date)} · ${service.title}: ${money(row.cents)} was recorded using the field “${row.recordedName}”.`,
-    })),
-    ...(service.recordedEvent && !service.rows.some(row => row.recordedName === service.recordedEvent)
-      ? [{ key: service.id + "-event", text: `${periodDate(service.date)} · ${service.title}: the saved event name was “${service.recordedEvent}”.` }]
-      : []),
-  ]));
-  if (!conflicts.length) return null;
-  return el("div", "label-review space-y-1",
-    el("p", "font-semibold", "Historical collection label review"),
-    ...conflicts.map(conflict => h("p", { key: conflict.key }, conflict.text)),
-    h("p", null, "The report uses the service date for display. Original collection labels, linked income accounts and amounts are unchanged."));
-}
-
-/**
  * Match the service detail stacked contribution chart. Show a complete
  * distribution only when the amounts reconcile to the saved weekly total.
  * Other collections remain in the denominator and have their own segment.
@@ -341,7 +318,7 @@ function WeeklyAnalysis({ report, includeComparison }) {
           periodLabel(change.week) + (report.partial ? " · Same weekdays" : "")),
         el("dl", "summary-grid comparison-grid grid grid-cols-2 gap-3",
           summaryCard("Previous collections", money(change.total), null),
-          summaryCard("Change in collections", signed(change.difference) + " GHS",
+          summaryCard("Change in collections", formatCurrency(change.difference == null ? null : change.difference / 100, true),
             change.difference === 0 ? "No change" :
               (change.difference > 0 ? "Increase" : "Decrease") +
               (change.percent == null ? "" : " of " + percentage(Math.abs(change.percent))))),
@@ -414,7 +391,6 @@ export default function WeeklyReportDocument({ report, workspace, today, include
     el("footer", "report-footer space-y-1 border-t border-border pt-5 text-xs text-muted-foreground",
       report.mismatchedRecords > 0 && h("p", null,
         `${report.mismatchedRecords} record(s) have a difference between their saved total and named collections. Differences are displayed separately; saved totals are retained.`),
-      h(CollectionLabelReview, { groups: activeGroups }),
       h("p", null, "This report shows service collections, not bank deposits or other income. Share (%) is each amount's percentage of the entire week's collections. Percentages may vary slightly due to rounding."),
       h("p", null, `Generated on ${periodDate(today)}`)));
 }
