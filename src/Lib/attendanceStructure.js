@@ -70,8 +70,13 @@ const normalizeBands = (raw, childAge = null) => {
 const validatePlan = (raw) => {
   if (!raw || !MODES.includes(raw.mode) || !Number.isInteger(raw.childAge) ||
       raw.childAge < 1 || raw.childAge > 30 ||
-      !Array.isArray(raw.categories) || raw.categories.length > 10) {
+      !Array.isArray(raw.categories)) {
     fail("Choose a valid attendance breakdown and child age (1–30).");
+  }
+  // Additional categories are optional. Bound the actual stored count fields,
+  // not the number of named categories, to keep the snapshot manageable.
+  if (raw.categories.length > MAX_CELLS) {
+    fail("This configuration supports up to 180 recorded count fields.");
   }
   const names = new Set(["adults", "children", "total", "total attendance",
     "number of adults", "number of children"]);
