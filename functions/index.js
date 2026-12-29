@@ -117,3 +117,7 @@ exports.markAssessmentIncomeChanged =
 // Synchronize assessments when reporting periods change.
 exports.markAssessmentReportingChanged =
   require("./generateAssessments").markAssessmentReportingChanged;
+
+// Corrections to closed attendance require an immutable audit event.
+exports.correctAttendance =
+  require("./correctAttendance").correctAttendance;
