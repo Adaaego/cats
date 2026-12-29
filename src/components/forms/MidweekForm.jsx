@@ -328,6 +328,7 @@ export default function MidweekForm({ onBack }) {
               </select>
             </label>
             <p className="text-sm text-muted-foreground mb-3">{!attendanceReady ? "Loading attendance…" : linked ? (linked.status === "closed" ? "Final attendance from shared session" : "Provisional attendance — updates when closed") : "No session yet. Enter counts to finalise manually, or leave blank if not recorded."}</p>
+            {linked?.status === "closed" && workspace.can("finance.edit") && <p className="mb-3 text-sm text-muted-foreground">To correct these counts, use Correct attendance in Service Records or Attendance.</p>}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField label="Number of Children">
                 <input type="number" name="numberChildren" min="0" max="100000" step="1" value={!attendanceReady ? "" : linked ? numberChildren : formData.numberChildren} onChange={handleInputChange} disabled={!!linked || !attendanceReady || !attendanceConfig || isLoading} className="w-full px-4 py-2 border border-border rounded-md bg-input text-foreground disabled:opacity-70" />
