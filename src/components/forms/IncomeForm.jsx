@@ -434,9 +434,9 @@ const RegularIncomeForm = ({ onBack, onSettle, initialPledge }) => {
                   <FormField label="Expected payment date (optional)" type="date" name="dueDate" value={pledgeDetails.dueDate} onChange={e => setPledgeDetails(old => ({...old, dueDate:e.target.value}))} />
                 </div>
                 <div className="rounded-lg bg-secondary/50 p-3 space-y-2 text-sm tabular-nums">
-                  <div className="flex justify-between gap-2"><span className="text-muted-foreground">Total pledged</span><strong>GHS {money(((received ?? 0) + (outstanding ?? 0))/100)}</strong></div>
-                  <div className="flex justify-between gap-2"><span className="text-muted-foreground">Received now</span><strong>GHS {money((received ?? 0)/100)}</strong></div>
-                  <div className="flex justify-between gap-2 border-t border-border pt-2"><span className="font-medium">Outstanding</span><strong className="text-primary">GHS {money((outstanding ?? 0)/100)}</strong></div>
+                  <div className="flex justify-between gap-2"><span className="text-muted-foreground">Total pledged</span><strong>GH₵ {money(((received ?? 0) + (outstanding ?? 0))/100)}</strong></div>
+                  <div className="flex justify-between gap-2"><span className="text-muted-foreground">Received now</span><strong>GH₵ {money((received ?? 0)/100)}</strong></div>
+                  <div className="flex justify-between gap-2 border-t border-border pt-2"><span className="font-medium">Outstanding</span><strong className="text-primary">GH₵ {money((outstanding ?? 0)/100)}</strong></div>
                 </div>
               </fieldset>}
             </section>
@@ -493,7 +493,7 @@ const RegularIncomeForm = ({ onBack, onSettle, initialPledge }) => {
             {noReceipt && <p className="text-sm text-muted-foreground">No money has been received yet. This pledge will not change any wallet or income total.</p>}
             {!noReceipt && <div className="rounded-xl border border-success/15 bg-success-soft p-4" aria-live="polite">
               <div className="flex items-center gap-2 text-success"><ArrowDownLeft size={18} /><span className="text-xs font-semibold uppercase tracking-wide">Income amount</span></div>
-              <p className="financial-value text-2xl text-success mt-2">+GHS {(Number.isFinite(Number(formData.amount)) ? Number(formData.amount) : 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+              <p className="financial-value text-2xl text-success mt-2">+GH₵ {(Number.isFinite(Number(formData.amount)) ? Number(formData.amount) : 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
               <p className="text-xs text-muted-foreground mt-2">{walletSplits.length ? "This amount will be credited to the selected wallets according to the allocation above." : selectedWallet ? `This amount will be added to ${selectedWallet.name} when saved.` : "Select a destination wallet to allocate this income."}</p>
             </div>}
             <div className="flex flex-col sm:flex-row gap-3 pt-5 border-t border-border">
