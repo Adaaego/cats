@@ -1,3 +1,4 @@
+import { formatCurrency, formatDisplayDate as date } from "../Lib/displayFormats";
 /**
  * ECharts adapters for already-calculated parish analytics. They present
  * recorded values only; balances and headcounts stay in parishAnalytics.js.
@@ -11,14 +12,8 @@ export { sourceColors };
 
 const compact = (value, unit) => (unit === "money" ? "GH₵ " : "") +
   Intl.NumberFormat("en-GH", { notation: "compact", maximumFractionDigits: 1 }).format(value);
-const exact = (value, unit) => value == null ? "Not recorded" : (unit === "money" ? "GH₵ " : "") +
-  Intl.NumberFormat("en-GH", {
-    minimumFractionDigits: unit === "money" ? 2 : 0,
-    maximumFractionDigits: unit === "money" ? 2 : 1,
-  }).format(value);
-const date = key => new Date(key + "T00:00:00Z").toLocaleDateString("en-GB", {
-  day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
-});
+const exact = (value, unit) => value == null ? "Not recorded" : unit === "money"
+  ? formatCurrency(value) : Intl.NumberFormat("en-GH", { maximumFractionDigits: 1 }).format(value);
 const periodLabel = row => row?.start ? date(row.start) +
   (row.end !== row.start ? " – " + date(row.end) : "") : row?.label || "";
 // ECharts may provide an object or an array depending on the trigger.
