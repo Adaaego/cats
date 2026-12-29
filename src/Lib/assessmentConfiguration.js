@@ -1,3 +1,4 @@
+import { formatDisplayDate } from "./displayFormats";
 // Assessment form vocabulary and preview helpers. Posting will use persisted
 // revisions on the server, not this browser preview or today's account labels.
 export const ASSESSMENT_BASES = [
@@ -46,7 +47,7 @@ export function assessmentRateBps(value) {
 }
 
 export const assessmentRateLabel = rateBps => (rateBps / 100).toLocaleString("en-GH", {maximumFractionDigits: 2}) + "%";
-export const assessmentDateLabel = date => date ? new Date(date + "T00:00:00Z").toLocaleDateString("en-US", {weekday:"short",day:"numeric",month:"short",year:"numeric",timeZone:"UTC"}) : "—";
+export const assessmentDateLabel = date => formatDisplayDate(date);
 
 // Account IDs, not labels, define inclusion. Archive status controls choices
 // for future setup only. Historical transactions keep their saved references.
