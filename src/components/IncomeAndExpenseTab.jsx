@@ -1,3 +1,4 @@
+import { formatDisplayDate as formatDateShort, formatCurrency } from "../Lib/displayFormats";
 import ReportingPeriodsGate from "./ReportingPeriodsGate";
 import { dateKey, todayDate, reportingWeek, reportingMonths, reportingMonthForDate, throughToday, containsDate, formatReportingRange, addDays, localDate } from "../Lib/reportingPeriods";
 import FinancialTransactionDetail from "./FinancialTransactionDetail";
@@ -220,43 +221,6 @@ const IncomeAndExpenseTab = ({ reportingPeriods }) => {
     return key ? localDate(key) : null;
   };
 
-  const formatDate = (dateStr) => {
-    const date = parseDate(dateStr);
-
-    if (!date) return "-";
-
-    return date.toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-  };
-
-  const formatDateShort = (dateStr) => {
-    const date = parseDate(dateStr);
-
-    if (!date) return "-";
-
-    return date.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-  };
-
-  /*
-   * Shared currency formatting keeps values consistent throughout
-   * summary cards, transaction tables and CSV exports.
-   */
-  const formatCurrency = (amount) => {
-    const value = Number(amount) || 0;
-
-    return `GH₵${value.toLocaleString("en-US", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    })}`;
-  };
 
   /*
    * Service income is the combined amount received through offerings,
@@ -472,7 +436,7 @@ const IncomeAndExpenseTab = ({ reportingPeriods }) => {
     if (loadError || !transactions.length) return;
     const headers = ["Date", "Description", "Category", "Wallet", "Approved / Recorded by", "Income (GHS)", "Expense (GHS)"];
     const escapeCSV = value => `"${String(value ?? "").replace(/"/g, '""')}"`;
-    const rows = transactions.map(t => [t.date, t.description, t.category, t.wallet, t.approvedBy, t.type === "income" ? t.amount.toFixed(2) : "", t.type === "expense" ? t.amount.toFixed(2) : ""]);
+    const rows = transactions.map(t => [formatDateShort(t.date, ""), t.description, t.category, t.wallet, t.approvedBy, t.type === "income" ? t.amount.toFixed(2) : "", t.type === "expense" ? t.amount.toFixed(2) : ""]);
     const csvContent = [headers, ...rows].map(row => row.map(escapeCSV).join(",")).join("\n");
 
     const blob = new Blob([csvContent], {
