@@ -1,3 +1,4 @@
+import { formatMoneyNumber } from "./displayFormats";
 // Shared column definitions keep the register, preview and exports consistent.
 export const DEFAULT_COLUMNS = ['sunday-children', 'sunday-contributions', 'sunday-tithe'];
 const legacy = {'sunday-children': 'childrenOffering', 'sunday-contributions': 'contributions', 'sunday-tithe': 'tithe'};
@@ -21,5 +22,5 @@ export function collectionValue(record, id) {
   if (record.serviceType !== 'sunday') return null;
   return legacy[id] ? record[legacy[id]] ?? null : null;
 }
-export const displayCollection = (record, id) => { const value = collectionValue(record, id); return value == null ? '—' : Number(value).toFixed(2); };
+export const displayCollection = (record, id) => { const value = collectionValue(record, id); return value == null ? '—' : formatMoneyNumber(value); };
 export const historyHeaders = columns => ['Date', 'Service Type', 'Adults', 'Children', 'Offering', ...columns.map(c => c.name), 'Total Attendance', 'Total Sum'];
