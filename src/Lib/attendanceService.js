@@ -132,7 +132,8 @@ export const subscribeToAttendanceWindow = (
 
 // A deterministic session key prevents duplicate sessions for the same service.
 import { runTransaction, serverTimestamp } from "firebase/firestore";
-import { db } from "../firebase/firebase";
+import { db, functions } from "../firebase/firebase";
+import { httpsCallable } from "firebase/functions";
 export const sessionKey = (date, type, number) => `session_${date}_${type}_${number}`;
 export function watchSessions(workspace, callback, onError) {
   return onSnapshot(createWorkspaceScope(workspace).collection(ATTENDANCE_COLLECTION), snap => {
@@ -149,6 +150,24 @@ export function watchSessions(workspace, callback, onError) {
  */
 export async function changeSession(workspace, selection, action, value, uid) {
   const ref = createWorkspaceScope(workspace).doc(ATTENDANCE_COLLECTION, sessionKey(selection.date, selection.type, selection.number));
+  // Extended snapshots and their final validation are server-managed. Member
+  // marks, adult visitor counts and legacy sessions retain their original flow.
+  const callable = httpsCallable(functions, "manageAttendanceStructure");
+  let startConfig;
+  if (action === "start") {
+    startConfig = readAttendanceConfiguration(await getDocFromServer(
+      createWorkspaceScope(workspace).doc("configurations", attendanceFormId(selection.type))
+    ));
+    if (startConfig.schemaVersion === 2) {
+      return callable({ action: "start", organizationId: workspace.organizationId,
+        sessionId: ref.id, selection, rosterIds: value, revision: startConfig.revision });
+    }
+  }
+  if (action === "structuredCounts" || (action === "close" && value?.structured)) {
+    return callable({ action: action === "close" ? "close" : "save",
+      organizationId: workspace.organizationId, sessionId: ref.id,
+      ...(action === "structuredCounts" ? value : {}) });
+  }
   // Transactions read the latest server state so two phones cannot overwrite each other's marks.
   return runTransaction(db, async tx => {
     const snap = await tx.get(ref);
@@ -156,23 +175,10 @@ export async function changeSession(workspace, selection, action, value, uid) {
     if (action === "start") {
       if (current) return;
       if (!validServiceDate(selection.date, selection.type)) throw new Error("Select a valid date for this service type.");
-      // Freeze the latest parish settings when this session is created.
-      // A transaction read of a reference document adds a verify operation
-      // to the commit. Officers have read-only access to configuration, so
-      // read it separately from the server instead. The session carries the
-      // revision and labels used that day. The rules check that snapshot
-      // against the current configuration, then keep it fixed after creation.
-      const configRef = createWorkspaceScope(workspace).doc(
-        "configurations", attendanceFormId(selection.type)
-      );
-      let config;
-      try {
-        config = readAttendanceConfiguration(await getDocFromServer(configRef));
-      } catch (error) {
-        // Distinguish a failed settings read from a rejected session write.
-        // An officer must never receive permission to change settings.
-        throw new Error("Could not load attendance settings: " + error.message);
-      }
+      // The server read above avoids adding an unauthorized configuration
+      // verify operation to the client's attendance transaction. Rules still
+      // compare this snapshot to the current revision at creation.
+      const config = startConfig;
       tx.set(ref, { ...attendanceSnapshot(config), schema: 2, ...selection, status: "open", presentMemberIds: [], rosterIds: value, adultVisitorCount: 0, childrenCount: 0, recordedByUid: uid, updatedAt: serverTimestamp() });
       return;
     }

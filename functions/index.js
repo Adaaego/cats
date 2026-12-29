@@ -125,3 +125,7 @@ exports.correctAttendance =
 // Historical balances affect comparative reports only.
 exports.saveToDateBalances =
   require("./saveToDateBalances").saveToDateBalances;
+
+// Configurable attendance breakdowns and session validation.
+exports.manageAttendanceStructure =
+  require("./manageAttendanceStructure").manageAttendanceStructure;
