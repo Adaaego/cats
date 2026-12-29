@@ -1,17 +1,26 @@
 import { useEffect, useState } from "react";
-import { getDocFromServer, runTransaction, serverTimestamp } from "firebase/firestore";
-import { db } from "../firebase/firebase";
+import { getDocFromServer } from "firebase/firestore";
+import { functions } from "../firebase/firebase";
+import { httpsCallable } from "firebase/functions";
+import { validatePlan, planFields, sameFields, usesSex } from "./attendanceStructure";
 import { createWorkspaceScope } from "./firestoreScope";
 import { attendanceFormId, emptyAttendanceConfiguration, validateAttendanceFields } from "./attendanceFields";
 
 export function readAttendanceConfiguration(snapshot) {
   if (!snapshot.exists()) return emptyAttendanceConfiguration();
   const data = snapshot.data();
-  if (data.schemaVersion !== 1 || !Number.isInteger(data.revision) || data.revision < 1) {
+  if (![1, 2].includes(data.schemaVersion) || !Number.isInteger(data.revision) || data.revision < 1) {
     throw new Error("Invalid attendance configuration. Ask an administrator to review it.");
   }
   if (data.sexBreakdownEnabled !== undefined && typeof data.sexBreakdownEnabled !== "boolean") {
     throw new Error("Invalid adult sex breakdown setting.");
+  }
+  if (data.schemaVersion === 2) {
+    const plan = validatePlan(data.attendancePlan);
+    if (!sameFields(data.fields, planFields(plan)) || data.sexBreakdownEnabled !== usesSex(plan.mode)) {
+      throw new Error("Invalid attendance configuration. Ask an administrator to review it.");
+    }
+    return { ...data, attendancePlan: plan };
   }
   const sexBreakdownEnabled = data.sexBreakdownEnabled === true;
   return { ...data, sexBreakdownEnabled, fields: validateAttendanceFields(data.fields, sexBreakdownEnabled) };
@@ -23,18 +32,12 @@ export async function loadAttendanceConfiguration(workspace, type) {
   return readAttendanceConfiguration(await getDocFromServer(configRef(workspace, type)));
 }
 
-export async function saveAttendanceConfiguration(workspace, type, revision, fields, sexBreakdownEnabled = false) {
+export async function saveAttendanceConfiguration(workspace, type, revision, plan) {
   if (!workspace.can("accounts.manage")) throw new Error("Configuration management permission is required.");
-  const checked = validateAttendanceFields(fields, sexBreakdownEnabled);
-  const ref = configRef(workspace, type);
-  // Compare revision inside the transaction to avoid overwriting another administrator.
-  return runTransaction(db, async tx => {
-    const current = readAttendanceConfiguration(await tx.get(ref));
-    if (current.revision !== revision) throw new Error("Configuration changed. Reload it before saving.");
-    const next = { schemaVersion: 1, revision: revision + 1, fields: checked, sexBreakdownEnabled: sexBreakdownEnabled === true };
-    tx.set(ref, { ...next, updatedAt: serverTimestamp() });
-    return next;
+  const result = await httpsCallable(functions, "manageAttendanceStructure")({
+    action: "configure", organizationId: workspace.organizationId, type, revision, plan: validatePlan(plan),
   });
+  return result.data;
 }
 
 /**
