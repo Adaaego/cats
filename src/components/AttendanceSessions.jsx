@@ -1,3 +1,4 @@
+import { usesAge, usesSex } from "../Lib/attendanceStructure";
 import { AdultSexCountFields, AdultSexBreakdown } from "./AttendanceSexBreakdown";
 import AdditionalAttendanceCounts from "./AdditionalAttendanceCounts";
 import { AttendanceCorrectionAction, AttendanceCorrectionHistory } from "./AttendanceCorrection";
@@ -62,7 +63,7 @@ export default function AttendanceSessions() {
   async function saveExtra() {
     try {
       const counts = parseAttendanceCounts(current.attendanceFields, draft.values);
-      if (await act("additionalCounts", { counts, expected: draft.expected })) setExtraDraft(null);
+      if (await act(current.attendancePlan ? "structuredCounts" : "additionalCounts", { counts, expected: draft.expected })) setExtraDraft(null);
     } catch (error) { setError(error.message); }
   }
   const canWrite = workspace.can("attendance.edit");
@@ -76,6 +77,10 @@ export default function AttendanceSessions() {
   }
   // Keep previously marked sessions editable without discarding their recorded members.
   const headcountOnly = current?.manualHeadcount === true || (selection.type !== "sunday" && !(current?.presentMemberIds.length || current?.rosterIds.length));
+  const plan = current?.attendancePlan;
+  const ageMode = !!plan && usesAge(plan.mode);
+  const derivedChildren = !!plan && (ageMode || usesSex(plan.mode));
+  const derivedAdults = ageMode && headcountOnly;
   const filteredMembers = members.filter(m => (active.includes(m) || current?.rosterIds.includes(m.id)) && (m.fullName || "").toLowerCase().includes(search.trim().toLowerCase()));
   const adults = (current?.presentMemberIds.length || 0)+(current?.adultVisitorCount || 0);
   const children = current?.childrenCount || 0;
@@ -97,6 +102,7 @@ export default function AttendanceSessions() {
             <input aria-label="Search members to mark present" className={`${input} pl-10 pr-10`} placeholder="Search member to mark present…" value={search} onChange={e=>setSearch(e.target.value)} />
             {search && <button type="button" aria-label="Clear search" className="absolute right-6 top-1/2 -translate-y-1/2" onClick={()=>setSearch("")}><X size={18}/></button>}
           </div>
+          {plan && <p className="border-b border-border px-3 py-2 text-xs text-muted-foreground">Mark registered adults present. Count children separately below.</p>}
           <div className="max-h-[45vh] overflow-y-auto divide-y divide-border">
             {filteredMembers.map(m=>{const present=current.presentMemberIds.includes(m.id);return <button key={m.id} type="button" aria-pressed={present} disabled={!editable} onClick={()=>act("mark",{id:m.id,present:!present})} className={`flex w-full items-center gap-3 p-4 text-left text-sm ${present?"bg-secondary text-primary":""}`}>{present?<CheckCircle2 size={22} className="shrink-0"/>:<Circle size={22} className="shrink-0"/>}<span className="flex-1">{m.fullName}{sexBreakdown && <span className="block text-xs text-muted-foreground">{memberSexLabel(present ? current.adultSexBreakdown.maleMemberIds.includes(m.id) ? "male" : current.adultSexBreakdown.femaleMemberIds.includes(m.id) ? "female" : undefined : m.sex)}</span>}</span>{present && <span className="text-xs">Present</span>}</button>;})}
             {!filteredMembers.length && <p className="p-4 text-sm text-muted-foreground">No matching members.</p>}
@@ -105,7 +111,7 @@ export default function AttendanceSessions() {
         <div className="surface-card p-4 space-y-4">
           {sexBreakdown && <>
             <AdultSexBreakdown breakdown={sexBreakdown} showMembers={!headcountOnly} />
-            {current.status === "open" && <div className="space-y-3 border-t border-border pt-4">
+            {current.status === "open" && !derivedAdults && <div className="space-y-3 border-t border-border pt-4">
               <h4 className="text-sm font-semibold">{headcountOnly ? "Record adult headcount" : "Record adult visitors"}</h4>
               {!headcountOnly && <p className="text-xs text-muted-foreground">Registered members are counted automatically as you mark them present. Enter only the visitors below.</p>}
               <AdultSexCountFields values={visitorValues} onChange={editVisitor} visitors={!headcountOnly} disabled={!editable} />
@@ -117,16 +123,17 @@ export default function AttendanceSessions() {
             </div>}
           </>}
           <div className={sexBreakdown ? "grid grid-cols-1 gap-3" : "grid grid-cols-2 gap-3"}>
-            {!sexBreakdown && <Count key={`${current.id}-adultVisitorCount-${current.adultVisitorCount}`} label={headcountOnly ? "Total adults" : "Adult visitors"} value={current.adultVisitorCount} disabled={!editable} save={count=>act("counts",{field:"adultVisitorCount",count})}/>}
-            <Count key={`${current.id}-childrenCount-${current.childrenCount}`} label="Children" value={current.childrenCount} disabled={!editable} save={count=>act("counts",{field:"childrenCount",count})}/>
+            {!sexBreakdown && !derivedAdults && <Count key={`${current.id}-adultVisitorCount-${current.adultVisitorCount}`} label={headcountOnly ? "Total adults" : "Adult visitors"} value={current.adultVisitorCount} disabled={!editable} save={count=>act("counts",{field:"adultVisitorCount",count})}/>}
+            {!derivedChildren && <Count key={`${current.id}-childrenCount-${current.childrenCount}`} label="Children" value={current.childrenCount} disabled={!editable} save={count=>act("counts",{field:"childrenCount",count})}/>}
+            {derivedChildren && <p className="text-sm text-muted-foreground">{derivedAdults ? "Enter the full headcount using the age groups below." : ageMode ? "Count age groups manually. The adult age groups must match the members marked present plus adult visitors; children are calculated from the age counts." : "Enter children using the breakdown below."}</p>}
           </div>
         </div>
         {!!extraRows.length && <div className="surface-card space-y-3 p-4">
-          <AdditionalAttendanceCounts fields={current.attendanceFields} values={draft?.values || extraValues} onChange={editExtra} readOnly={current.status === "closed"} disabled={!editable} />
+          <AdditionalAttendanceCounts plan={plan} fields={current.attendanceFields} values={draft?.values || extraValues} onChange={editExtra} readOnly={current.status === "closed"} disabled={!editable} />
           {extraDirty && current.status === "open" && <div className="flex flex-wrap items-center justify-end gap-2">
             <p className="mr-auto text-xs text-muted-foreground">Save or discard changes before closing attendance.</p>
             <button type="button" className="rounded-lg border border-border px-3 py-2 text-sm" disabled={busy} onClick={() => { setExtraDraft(null); setError(""); }}>Discard changes</button>
-            <button type="button" className={button} disabled={!editable} onClick={saveExtra}>Save additional counts</button>
+            <button type="button" className={button} disabled={!editable} onClick={saveExtra}>{plan ? "Save breakdown" : "Save additional counts"}</button>
           </div>}
         </div>}
         {/* Closing is final. Subsequent changes must have a reason and audit entry. */}
@@ -137,7 +144,7 @@ export default function AttendanceSessions() {
         {current.status==="open" && <button className={`${button} w-full`} disabled={!editable || extraDirty || visitorDirty} onClick={()=>{setError("");setConfirmation("close");}}>Close attendance</button>}
       </>}
     </>
-    {confirmation && createPortal(<div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4" onKeyDown={e=>{if(e.key==="Escape"&&!busy)setConfirmation(null);}}><div role="dialog" aria-modal="true" aria-labelledby="attendance-confirm-title" className="surface-card w-full max-w-md rounded-2xl p-6 shadow-xl animate-page-enter"><h2 id="attendance-confirm-title" className="text-xl font-semibold">Close attendance?</h2><p className="mt-3 text-sm text-muted-foreground">After closing, only an administrator can correct attendance, with a recorded reason.</p>{<div className="my-4 grid grid-cols-3 gap-2 text-center">{[["Adults",adults],["Children",children],["Total",adults+children]].map(([label,n])=><div key={label}><p className="text-xl font-bold text-primary">{n}</p><p className="text-xs">{label}</p></div>)}</div>}{error && <p role="alert" className="text-sm text-destructive">{error}</p>}<div className="mt-5 grid grid-cols-2 gap-3"><button autoFocus type="button" disabled={busy} className="rounded-lg border border-border p-3" onClick={()=>setConfirmation(null)}>Cancel</button><button type="button" className={button} disabled={busy} onClick={async()=>{if(await act("close"))setConfirmation(null);}}>{busy?"Saving…":"Close attendance"}</button></div></div></div>,document.body)}
+    {confirmation && createPortal(<div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4" onKeyDown={e=>{if(e.key==="Escape"&&!busy)setConfirmation(null);}}><div role="dialog" aria-modal="true" aria-labelledby="attendance-confirm-title" className="surface-card w-full max-w-md rounded-2xl p-6 shadow-xl animate-page-enter"><h2 id="attendance-confirm-title" className="text-xl font-semibold">Close attendance?</h2><p className="mt-3 text-sm text-muted-foreground">After closing, only an administrator can correct attendance, with a recorded reason.</p>{<div className="my-4 grid grid-cols-3 gap-2 text-center">{[["Adults",adults],["Children",children],["Total",adults+children]].map(([label,n])=><div key={label}><p className="text-xl font-bold text-primary">{n}</p><p className="text-xs">{label}</p></div>)}</div>}{error && <p role="alert" className="text-sm text-destructive">{error}</p>}<div className="mt-5 grid grid-cols-2 gap-3"><button autoFocus type="button" disabled={busy} className="rounded-lg border border-border p-3" onClick={()=>setConfirmation(null)}>Cancel</button><button type="button" className={button} disabled={busy} onClick={async()=>{if(await act("close",{structured:!!plan}))setConfirmation(null);}}>{busy?"Saving…":"Close attendance"}</button></div></div></div>,document.body)}
   </section>;
 }
 function Count({label,value,disabled,save}) {

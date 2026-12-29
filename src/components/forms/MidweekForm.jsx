@@ -1,3 +1,4 @@
+import { describeCounts, usesAge, usesSex, normalizeValues } from "../../Lib/attendanceStructure";
 import { AdultSexCountFields, AdultSexBreakdown } from "../AttendanceSexBreakdown";
 import AdditionalAttendanceCounts from "../AdditionalAttendanceCounts";
 import { useAttendanceConfiguration } from "../../Lib/attendanceConfiguration";
@@ -125,12 +126,19 @@ export default function MidweekForm({ onBack }) {
   }));
   const linkedBreakdown = getAdultSexBreakdown(linked);
   const sexEnabled = linked ? !!linkedBreakdown : attendanceConfig?.sexBreakdownEnabled === true;
-  const adultEntered = sexEnabled ? hasAdultSexEntry(sexDraft) : formData.numberAdults !== "";
-  const numberAdults = linked ? linked.presentMemberIds.length + linked.adultVisitorCount : sexEnabled ? adultSexCountTotal(sexDraft) : Number(formData.numberAdults || 0);
-  const numberChildren = linked ? linked.childrenCount : Number(formData.numberChildren || 0);
-  const totalAttendance = numberAdults + numberChildren;
   const [extraEntry, setExtraEntry] = useState({ key: "", values: {} });
   const extraDraft = extraEntry.key === attendanceLookupKey ? extraEntry.values : {};
+  const attendancePlan = linked ? linked.attendancePlan : attendanceConfig?.attendancePlan;
+  const ageMode = !!attendancePlan && usesAge(attendancePlan.mode);
+  const derivedChildren = !!attendancePlan && (ageMode || usesSex(attendancePlan.mode));
+  const detail = attendancePlan ? describeCounts(attendancePlan, extraDraft) : null;
+  // A manual age-group headcount is authoritative; people are not counted
+  // again in standard fields. With a linked session use the saved totals.
+  const adultEntered = ageMode ? detail.coreEntered : sexEnabled ? hasAdultSexEntry(sexDraft) : formData.numberAdults !== "";
+  const childEntered = derivedChildren ? detail.coreEntered : formData.numberChildren !== "";
+  const numberAdults = linked ? linked.presentMemberIds.length + linked.adultVisitorCount : ageMode ? detail.adults : sexEnabled ? adultSexCountTotal(sexDraft) : Number(formData.numberAdults || 0);
+  const numberChildren = linked ? linked.childrenCount : derivedChildren ? detail.children : Number(formData.numberChildren || 0);
+  const totalAttendance = numberAdults + numberChildren;
   const extraRows = linked ? attendanceRows(linked) : [];
   const extraFields = linked ? (linked.attendanceFields || []) : (attendanceConfig?.fields || []);
   const extraValues = linked ? Object.fromEntries(extraRows.map(row => [row.id, row.value])) : extraDraft;
@@ -169,18 +177,20 @@ export default function MidweekForm({ onBack }) {
       // Do not silently save a manual entry using empty fallback fields if
       // configuration could not be loaded. A linked session uses its snapshot.
       if (!linked && !attendanceConfig) throw new Error(attendanceConfigError || "Wait for attendance configuration to load.");
-      const manual = adultEntered || formData.numberChildren !== "";
+      const manual = adultEntered || childEntered;
       if (!linked && manual && ![numberAdults, numberChildren].every(n => Number.isInteger(n) && n >= 0 && n <= 100000)) throw new Error("Enter valid attendance counts.");
       let attendancePayload = {};
       if (!linked) {
-        const counts = parseAttendanceCounts(attendanceConfig?.fields || [], extraDraft);
-        if (counts.some(n => n !== null) && (!adultEntered || formData.numberChildren === "")) {
+        const rawCounts = parseAttendanceCounts(attendanceConfig?.fields || [], extraDraft);
+        const counts = attendancePlan ? normalizeValues(attendancePlan, rawCounts) : rawCounts;
+        if (counts.some(n => n !== null) && (!adultEntered || !childEntered)) {
           throw new Error("Enter both adults and children before recording additional attendance counts (use 0 when applicable).");
         }
+        if (manual && attendancePlan && (!adultEntered || !childEntered)) throw new Error("Enter the adults and children counts (use 0 when applicable).");
         if (manual) attendancePayload = {
           attendanceRevision: attendanceConfig.revision,
           attendanceCounts: counts,
-          ...(sexEnabled ? { adultSexCounts: parseAdultSexCounts(sexDraft) } : {}),
+          ...(sexEnabled ? { adultSexCounts: ageMode ? detail.adultSex : parseAdultSexCounts(sexDraft) } : {}),
         };
       }
       if (!selectedWallet) throw new Error("Select a destination wallet.");
@@ -330,26 +340,26 @@ export default function MidweekForm({ onBack }) {
             <p className="text-sm text-muted-foreground mb-3">{!attendanceReady ? "Loading attendance…" : linked ? (linked.status === "closed" ? "Final attendance from shared session" : "Provisional attendance — updates when closed") : "No session yet. Enter counts to finalise manually, or leave blank if not recorded."}</p>
             {linked?.status === "closed" && workspace.can("finance.edit") && <p className="mb-3 text-sm text-muted-foreground">To correct these counts, use Correct attendance in Service Records or Attendance.</p>}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField label="Number of Children">
-                <input type="number" name="numberChildren" min="0" max="100000" step="1" value={!attendanceReady ? "" : linked ? numberChildren : formData.numberChildren} onChange={handleInputChange} disabled={!!linked || !attendanceReady || !attendanceConfig || isLoading} className="w-full px-4 py-2 border border-border rounded-md bg-input text-foreground disabled:opacity-70" />
+              <FormField label={attendancePlan ? `Children (below ${attendancePlan.childAge})` : "Number of Children"}>
+                <input type="number" name="numberChildren" min="0" max="100000" step="1" value={!attendanceReady ? "" : linked || derivedChildren ? (linked || childEntered ? numberChildren : "") : formData.numberChildren} onChange={handleInputChange} disabled={!!linked || derivedChildren || !attendanceReady || !attendanceConfig || isLoading} className="w-full px-4 py-2 border border-border rounded-md bg-input text-foreground disabled:opacity-70" />
               </FormField>
               <FormField label="Number of Adults">
-                <input type="number" name="numberAdults" min="0" max="100000" step="1" value={!attendanceReady ? "" : linked || sexEnabled ? (linked || adultEntered ? numberAdults : "") : formData.numberAdults} onChange={handleInputChange} disabled={!!linked || sexEnabled || !attendanceReady || !attendanceConfig || isLoading} className="w-full px-4 py-2 border border-border rounded-md bg-input text-foreground disabled:opacity-70" />
+                <input type="number" name="numberAdults" min="0" max="100000" step="1" value={!attendanceReady ? "" : linked || sexEnabled || ageMode ? (linked || adultEntered ? numberAdults : "") : formData.numberAdults} onChange={handleInputChange} disabled={!!linked || sexEnabled || ageMode || !attendanceReady || !attendanceConfig || isLoading} className="w-full px-4 py-2 border border-border rounded-md bg-input text-foreground disabled:opacity-70" />
               </FormField>
-              {attendanceReady && !linked && sexEnabled && <div className="sm:col-span-2 space-y-3 rounded-lg border border-border p-4">
+              {attendanceReady && !linked && sexEnabled && !ageMode && <div className="sm:col-span-2 space-y-3 rounded-lg border border-border p-4">
                 <div><h4 className="text-sm font-semibold">Adult headcount</h4><p className="mt-1 text-xs text-muted-foreground">Enter the adults present by sex. The adult total is calculated automatically; enter a zero if no adults attended.</p></div>
                 <AdultSexCountFields values={sexDraft} onChange={setSexCount} disabled={isLoading || !!successMsg} />
               </div>}
               <div className="sm:col-span-2 flex items-center gap-3 rounded-xl bg-secondary p-4 text-secondary-foreground" aria-live="polite">
                 <span className="icon-container bg-accent text-primary shrink-0"><Users size={22} /></span>
                 <div className="flex-1"><p className="text-xs font-semibold uppercase tracking-wide">Total attendance</p><p className="text-xs text-muted-foreground mt-1">Children and adults combined</p></div>
-                <p className="financial-value text-2xl sm:text-3xl">{!attendanceReady ? "Loading…" : !linked && !adultEntered && formData.numberChildren === "" ? "Not recorded" : totalAttendance.toLocaleString("en-GH")}</p>
+                <p className="financial-value text-2xl sm:text-3xl">{!attendanceReady ? "Loading…" : !linked && !adultEntered && !childEntered ? "Not recorded" : totalAttendance.toLocaleString("en-GH")}</p>
               </div>
               {attendanceReady && linkedBreakdown && <div className="sm:col-span-2"><AdultSexBreakdown breakdown={linkedBreakdown} showMembers={!linked.manualHeadcount && !!linked.rosterIds?.length} /></div>}
               {!linked && !attendanceConfig && <p role={attendanceConfigError ? "alert" : "status"} className="sm:col-span-2 text-sm text-muted-foreground">
                 {attendanceConfigError ? <>Could not load attendance settings. {attendanceConfigError} <button type="button" className="font-medium text-primary underline" onClick={retryAttendanceConfig}>Retry</button></> : "Loading attendance configuration…"}
               </p>}
-              {attendanceReady && !!extraFields.length && <div className="sm:col-span-2"><AdditionalAttendanceCounts fields={extraFields} values={extraValues} onChange={setExtraCount} readOnly={!!linked} disabled={isLoading || !!successMsg} /></div>}
+              {attendanceReady && !!extraFields.length && <div className="sm:col-span-2">{!linked && derivedChildren && <p className="mb-3 text-sm text-muted-foreground">{ageMode ? "Enter the age groups below. Adults and children are calculated automatically." : "Enter the children’s breakdown below. The children’s total is calculated automatically."}</p>}<AdditionalAttendanceCounts plan={attendancePlan} fields={extraFields} values={extraValues} onChange={setExtraCount} readOnly={!!linked} disabled={isLoading || !!successMsg} /></div>}
             </div>
           </div>
 

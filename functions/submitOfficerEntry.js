@@ -1,5 +1,6 @@
 /* eslint-disable max-len, require-jsdoc, object-curly-spacing, indent, operator-linebreak */
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const structure = require("./attendanceStructureServer");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const {queueAssessmentIncome, finishAssessmentIncome} = require("./assessmentIncomeRefresh");
 
@@ -237,18 +238,34 @@ exports.submitOfficerEntry = onCall(async (request) => {
           "sundayAttendanceForm" : "otherAttendanceForm";
         const attendanceConfig = (await tx.get(
           org.collection("configurations").doc(attendanceForm))).data();
+        const structured = attendanceConfig?.schemaVersion === 2;
+        let plan = null;
+        if (structured) {
+          try {
+            plan = structure.validatePlan(attendanceConfig.attendancePlan);
+            if (!structure.sameFields(attendanceConfig.fields, structure.planFields(plan)) ||
+                attendanceConfig.sexBreakdownEnabled !== structure.usesSex(plan.mode)) {
+              fail("Invalid attendance configuration.");
+            }
+          } catch (error) {
+            fail(error.message);
+          }
+          if (p.attendanceRevision !== attendanceConfig.revision) {
+            fail("Attendance configuration changed. Reopen the form and retry.");
+          }
+        }
         const revision = attendanceConfig?.revision ?? 0;
         const fields = attendanceConfig?.fields ?? [];
         const sexEnabled = attendanceConfig?.sexBreakdownEnabled === true;
-        if ((attendanceConfig && (attendanceConfig.schemaVersion !== 1 ||
+        if ((attendanceConfig && (![1, 2].includes(attendanceConfig.schemaVersion) ||
             !Number.isInteger(revision) || revision < 1 ||
             (attendanceConfig.sexBreakdownEnabled !== undefined &&
             typeof attendanceConfig.sexBreakdownEnabled !== "boolean"))) ||
-            !Array.isArray(fields) || fields.length > 10 ||
+            !Array.isArray(fields) || fields.length > (structured ? structure.MAX_CELLS : 10) ||
             fields.some((f) => !f || typeof f.id !== "string" ||
-              !/^[a-zA-Z0-9_-]{1,80}$/.test(f.id) ||
+              !/^[a-zA-Z0-9_-]{1,160}$/.test(f.id) ||
               typeof f.name !== "string" || !f.name.trim() ||
-              f.name.length > 80) ||
+              f.name.length > (structured ? 200 : 80)) ||
             new Set(fields.map((f) => f.id)).size !== fields.length) {
           fail("Invalid attendance configuration.");
         }
@@ -267,7 +284,7 @@ exports.submitOfficerEntry = onCall(async (request) => {
         }
         attendanceExtras = {attendanceConfigurationRevision: revision,
           attendanceFields: fields.map((f) => ({id: f.id, name: f.name})),
-          attendanceCounts: values};
+          attendanceCounts: values, ...(structured ? {attendancePlan: plan} : {})};
         if (sexEnabled) {
           // A manual headcount has no marked roster. Store all adults in
           // the three headcount buckets, without inventing member marks.
@@ -301,6 +318,17 @@ exports.submitOfficerEntry = onCall(async (request) => {
           };
         } else if (p.adultSexCounts !== undefined) {
           fail("The adult sex breakdown is not enabled for this service.");
+        }
+        if (structured) {
+          try {
+            attendanceExtras.attendanceCounts = structure.validateFinal({
+              ...attendanceExtras, presentMemberIds: [], rosterIds: [],
+              adultVisitorCount: adults, childrenCount: children,
+              manualHeadcount: true,
+            });
+          } catch (error) {
+            fail(error.message);
+          }
         }
       }
       const eventName = kind === "special" ? text(p.eventName) : "";
