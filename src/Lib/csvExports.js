@@ -98,10 +98,10 @@ export function createServiceLabeler(records) {
   return (record) => {
     const label =
       record.serviceType === "special"
-        ? record.eventName || "Special Event"
+        ? record.eventName || record.serviceFormName || "Special Event"
         : record.serviceType === "sunday"
           ? "Sunday"
-          : "Midweek";
+          : record.serviceFormName || "Midweek";
 
     return counts.get(key(record)) > 1
       ? `${label} · Service ${record.serviceNumber || 1}`

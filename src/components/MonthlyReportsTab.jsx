@@ -139,7 +139,7 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
     serviceRecords.forEach(r => {
       // Group by the account snapshot while retaining individual descriptions.
       if (r.collections) {
-        r.collections.forEach(c => { if (c.amount) add(r, "income", c.collectionName, c.accountName, c.amount, c.collectionFieldId, { accountItemId: c.accountItemId, accountCode: c.budgetCode, accountName: c.accountName }); });
+        r.collections.forEach(c => { if (c.amount) add(r, "income", r.serviceFormName ? (r.eventName || r.serviceFormName) + " · " + c.collectionName : c.collectionName, c.accountName, c.amount, c.collectionFieldId, { accountItemId: c.accountItemId, accountCode: c.budgetCode, accountName: c.accountName }); });
         return;
       }
       const sunday = r.serviceType === "sunday";

@@ -52,7 +52,7 @@ export default function OfficerRecentRecords({ workspace, uid }) {
   const failed = collections.some((name) => sources[name]?.error);
   const records = collections.flatMap((name) => sources[name]?.records || []).sort((a, b) => b.submittedAt - a.submittedAt || String(b.date || "").localeCompare(String(a.date || "")) || a.key.localeCompare(b.key));
   const term = search.trim().toLowerCase();
-  const filtered = records.filter((record) => (filter === "all" || record.kind === filter) && [labels[record.kind], record.incomeType, record.expenseType, record.eventName, record.donor, record.description, record.recordedBy, record.approvedBy, serviceWalletName(record), record.date, record.itemCategory].some((value) => String(value || "").toLowerCase().includes(term)));
+  const filtered = records.filter((record) => (filter === "all" || record.kind === filter) && [labels[record.kind], record.incomeType, record.expenseType, record.eventName, record.serviceFormName, record.donor, record.description, record.recordedBy, record.approvedBy, serviceWalletName(record), record.date, record.itemCategory].some((value) => String(value || "").toLowerCase().includes(term)));
 
   return (
     <section className="surface-card min-w-0 space-y-4 p-4 sm:p-5">
@@ -83,7 +83,7 @@ export default function OfficerRecentRecords({ workspace, uid }) {
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
                 <p className="break-words font-semibold">{labels[record.kind] || "Service record"}</p>
-                <p className="break-words text-sm text-muted-foreground">{record.description || record.incomeType || record.expenseType || record.eventName || (record.serviceNumber ? `Service ${record.serviceNumber}` : "")}</p>
+                <p className="break-words text-sm text-muted-foreground">{record.description || record.incomeType || record.expenseType || record.eventName || record.serviceFormName || (record.serviceNumber ? `Service ${record.serviceNumber}` : "")}</p>
               </div>
               <p className={`font-semibold tabular-nums ${record.kind === "expense" ? "text-destructive" : "text-primary"}`}>{record.kind === "pledge" ? "Pledged: " : ""}{record.amount != null && Number.isFinite(Number(record.amount)) ? money(Number(record.amount)) : "—"}</p>
             </div>

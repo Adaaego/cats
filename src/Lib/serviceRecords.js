@@ -28,6 +28,9 @@ import {
       date: data.date || "",
       type: data.type || "",
       eventName: data.eventName || "",
+      serviceFormId: data.serviceFormId || "",
+      serviceFormName: data.serviceFormName || "",
+      serviceDay: data.serviceDay || "",
       serviceType:
         data.serviceType ||
         (data.type === "sunday-service"
