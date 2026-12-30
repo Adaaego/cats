@@ -1,6 +1,7 @@
 import { useOrganization } from "../firebase/organizationContext";
 import { useAuth } from "../firebase/authContext";
-import { useRef, useState } from "react";
+import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import {
   AnimatePresence,
@@ -48,6 +49,20 @@ const DASHBOARD_TABS = {
 
 const TAB_ORDER = Object.keys(DASHBOARD_TABS);
 
+// Apply the sidebar's access restrictions to URL-based navigation as well.
+// The legacy youth section is not exposed in the parish navigation.
+function isAvailableTab(tab, { canCreate, canAnalytics, canAudit }) {
+  if (!tab || !Object.hasOwn(DASHBOARD_TABS, tab) || tab === "youth-church") {
+    return false;
+  }
+
+  if (tab === "entries") return canCreate;
+  if (tab === "overview" || tab === "analytics") return canAnalytics;
+  if (tab === "audit-activity") return canAudit;
+
+  return true;
+}
+
 // Motion manages the exit and entry lifecycle, removing the need
 // for manual timers that could overlap during rapid navigation.
 
@@ -81,47 +96,47 @@ function DashboardContent({ canCreate, canAnalytics, canAudit }) {
   // The first page for authorized parish administrators is a summary,
   // not a transaction form. Other roles retain their existing entry point.
   const defaultTab = canAnalytics ? "overview" : canCreate ? "entries" : "records";
-  const [navigation, setNavigation] = useState({
-    activeTab: defaultTab,
-    direction: 1,
-  });
+  const [searchParams, setSearchParams] = useSearchParams();
+  const access = { canCreate, canAnalytics, canAudit };
 
+  // The URL is the source of truth for the selected tab. A reload or
+  // browser history navigation restores the tab without using Firestore.
+  // Invalid or unavailable destinations fall back to the role's default.
+  const requestedTab = searchParams.get("tab");
+  const activeTab = isAvailableTab(requestedTab, access)
+    ? requestedTab
+    : defaultTab;
+  const ActiveTab = DASHBOARD_TABS[activeTab];
   const reduceMotion = useReducedMotion();
 
-  // Track the last section that actually entered the screen.
-  // This keeps transition direction consistent when users select
-  // several tabs before the current exit animation finishes.
+  // Track the previous selection only for the animation direction.
+  // Adjust it when the URL changes, including Back and Forward navigation.
+  const [transition, setTransition] = useState({
+    tab: activeTab,
+    direction: 1,
+  });
+  let direction = transition.direction;
 
-  const displayedTab = useRef(defaultTab);
-
-  const { activeTab, direction } = navigation;
-
-  const ActiveTab = DASHBOARD_TABS[activeTab];
+  if (transition.tab !== activeTab) {
+    direction = TAB_ORDER.indexOf(activeTab) >= TAB_ORDER.indexOf(transition.tab)
+      ? 1
+      : -1;
+    setTransition({ tab: activeTab, direction });
+  }
 
   const transitionContext = {
     direction,
     reduceMotion: Boolean(reduceMotion),
   };
 
-  // Ignore unsupported tab identifiers and repeated selections.
-  // Selecting the current tab should not remount its component
-  // or unnecessarily restart its Firestore subscriptions.
-
+  // Preserve unrelated URL parameters and avoid remounting an active tab.
   const handleTabChange = (nextTab) => {
-    if (!Object.hasOwn(DASHBOARD_TABS, nextTab) || (nextTab === "entries" && !canCreate) || (["analytics", "overview"].includes(nextTab) && !canAnalytics) || (nextTab === "audit-activity" && !canAudit)) return;
+    if (!isAvailableTab(nextTab, access) || nextTab === activeTab) return;
 
-    const currentIndex = TAB_ORDER.indexOf(displayedTab.current);
-    const nextIndex = TAB_ORDER.indexOf(nextTab);
-
-    setNavigation((previous) => {
-      if (previous.activeTab === nextTab) {
-        return previous;
-      }
-
-      return {
-        activeTab: nextTab,
-        direction: nextIndex >= currentIndex ? 1 : -1,
-      };
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.set("tab", nextTab);
+      return next;
     });
   };
 
@@ -164,11 +179,6 @@ function DashboardContent({ canCreate, canAnalytics, canAudit }) {
               transition={{
                 duration: reduceMotion ? 0 : 0.18,
                 ease: [0.22, 0.61, 0.36, 1],
-              }}
-              onAnimationStart={(definition) => {
-                if (definition === "animate") {
-                  displayedTab.current = activeTab;
-                }
               }}
             >
               <ActiveTab {...(activeTab === "overview" ? { onNavigate: handleTabChange } : {})} />
