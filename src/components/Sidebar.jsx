@@ -48,7 +48,7 @@ const navigationGroups = [
     items: [
       { id: "entries", label: "New Entries", Icon: FilePen, badge: 3 },
       { id: "records", label: "Service Records", Icon: FileText },
-      { id: "audit-activity", label: "Audit & Activity", Icon: History },
+      { id: "audit-activity", label: "Audit Trail", Icon: History },
     ],
   },
   {
