@@ -37,12 +37,16 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
   const currentMonth = reportingMonthForDate(today, reportingPeriods);
   const [weekDate,setWeekDate] = useState(today);
   const [reportView,setReportView] = useState("detailed");
-  const toDate = useToDateBalances(workspace, reportView === "comparative");
   const [periodType,setPeriodType] = useState("monthly");
   const weekly = periodType === "weekly";
   const annual = periodType === "annual";
   const quarterly = periodType === "quarterly";
   const monthly = periodType === "monthly";
+  // A complete monthly export includes its comparative summary. Load the
+  // historical totals for that summary just as for the comparative screen.
+  const completeMonthly = monthly && reportView === "detailed";
+  const comparisonNeeded = reportView === "comparative" || completeMonthly;
+  const toDate = useToDateBalances(workspace, comparisonNeeded);
   const [selectedQuarter,setSelectedQuarter] = useState(Math.floor(currentMonth.monthIndex/3));
   const parishName = workspace.organization?.name || "Parish";
   const [selectedMonth,setSelectedMonth] = useState(currentMonth.monthIndex);
@@ -139,7 +143,7 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
     serviceRecords.forEach(r => {
       // Group by the account snapshot while retaining individual descriptions.
       if (r.collections) {
-        r.collections.forEach(c => { if (c.amount) add(r, "income", r.serviceFormName ? (r.eventName || r.serviceFormName) + " · " + c.collectionName : c.collectionName, c.accountName, c.amount, c.collectionFieldId, { accountItemId: c.accountItemId, accountCode: c.budgetCode, accountName: c.accountName }); });
+        r.collections.forEach(c => { if (c.amount) add(r, "income", c.collectionName, c.accountName, c.amount, c.collectionFieldId, { accountItemId: c.accountItemId, accountCode: c.budgetCode, accountName: c.accountName }); });
         return;
       }
       const sunday = r.serviceType === "sunday";
@@ -180,7 +184,7 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
   const ytd = inRange(rows,localDate(yearStart),end);
   // The baseline covers all activity through its cutoff. The selected report
   // end determines the cumulative amount, independently of the reporting cycle.
-  const useOpeningTotals = reportView === "comparative" && toDate.settings?.enabled &&
+  const useOpeningTotals = comparisonNeeded && toDate.settings?.enabled &&
     range.end >= toDate.settings.throughDate && start <= end;
   // A monthly summary has exactly three numeric columns. With historical
   // totals enabled, the cumulative column replaces (not adds to) year-to-date.
@@ -201,7 +205,7 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
       if (!cumulative) cumulativeError = "Unable to calculate to-date balances.";
     } catch (error) { cumulativeError = error.message; }
   }
-  const comparisonReady = reportView !== "comparative" ||
+  const comparisonReady = !comparisonNeeded ||
     Boolean(toDate.settings && !toDate.error && (!useOpeningTotals ||
       (chart.data && !chart.error && cumulative && !cumulativeError)));
   const assessmentTotals = assessmentState?.data && start <= end
@@ -277,7 +281,7 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
   ];
   const handlePrint = () => {
     if (!comparisonReady) return;
-    printWithTitle(exportTitle(workspace, titles[reportView], period));
+    printWithTitle(exportTitle(workspace, completeMonthly ? "Monthly Accounts" : titles[reportView], period));
   };
   if (loadingServices || loadingIncomes || loadingExpenses) return <p className="py-12 text-center text-muted-foreground">Loading report...</p>;
   if (loadError || positionError) return <p role="alert" className="surface-card p-5 text-destructive">Unable to load all financial records. Reload before preparing accounts.</p>;
@@ -288,26 +292,8 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
   const numberCell = `${cell} text-right tabular-nums whitespace-nowrap`;
 
   return <div className="space-y-5 animate-page-enter">
-    <style>{`
-      @page { size: A4 portrait; margin: 0; }
-      @media print {
-        html, body { height:auto !important; overflow:visible !important; background:white !important; }
-        body *:not(.accounts-print):not(.accounts-print *):not(:has(.accounts-print)) { display:none !important; }
-        body *:has(.accounts-print) { display:block !important; position:static !important; width:auto !important; max-width:none !important; height:auto !important; max-height:none !important; overflow:visible !important; margin:0 !important; padding:0 !important; transform:none !important; animation:none !important; }
-        .accounts-print, .accounts-print * { print-color-adjust:exact; -webkit-print-color-adjust:exact; box-shadow:none !important; animation:none !important; transform:none !important; }
-        .accounts-print .text-destructive { color:#b91c1c !important; }
-        .accounts-print .text-success { color:#166534 !important; }
-        .accounts-print { border:0 !important; padding:12mm !important; border-radius:0 !important; }
-        .accounts-print .overflow-x-auto { overflow:visible !important; }
-        .accounts-print table { width:100% !important; min-width:0 !important; font-size:10pt !important; }
-        .accounts-print th, .accounts-print td { padding:5px !important; }
-        .accounts-print thead { display:table-header-group; }
-        .accounts-print tr, .report-signoff { break-inside:avoid; }
-        .accounts-print tfoot { display:table-row-group; }
-        .accounts-print h3 { break-after:avoid; }
-      }
-    `}</style>
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow text-primary mb-2">Parish finances</p><h2 className="page-heading">Financial Reports</h2><p className="page-description mt-2">Prepare weekly, monthly, quarterly or annual accounts and comparative statements.</p></div><button type="button" disabled={invalidCount>0 || !positionReady || !receivablesReady || start>end || !comparisonReady} onClick={handlePrint} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"><Printer size={16}/>Print report</button></div>
+    <style>{ACCOUNTS_PRINT_CSS}</style>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow text-primary mb-2">Parish finances</p><h2 className="page-heading">Financial Reports</h2><p className="page-description mt-2">Prepare weekly, monthly, quarterly or annual accounts and comparative statements.</p></div><button type="button" disabled={invalidCount>0 || !positionReady || !receivablesReady || start>end || !comparisonReady} onClick={handlePrint} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"><Printer size={16}/>{completeMonthly ? "Print monthly accounts" : "Print report"}</button></div>
     <p className="text-xs text-muted-foreground print:hidden">In the print dialog, turn off headers and footers if your browser displays the page URL.</p>
     <div className="surface-card p-4 flex flex-wrap gap-4 items-end">
       <label className="flex flex-col gap-1 text-sm font-medium">Report<select aria-label="Report" className="rounded-lg border border-input bg-card p-2" value={reportView} onChange={e=>setReportView(e.target.value)}>{Object.entries(titles).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
@@ -325,7 +311,7 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
     </div>}
     {start > end ? <p className="surface-card p-5 text-sm text-muted-foreground">This reporting period has not started.</p> : <>
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{[["Total income",income,"text-success"],["Total expenditure",expense,"text-destructive"],[movement<0?"Deficit":"Surplus",movement,movement<0?"text-destructive":"text-primary"]].map(([label,value,tone])=><div key={label} className="surface-card p-4"><p className="text-sm text-muted-foreground">{label}</p><p className={`financial-value text-2xl mt-2 ${tone}`}>{formatCurrency(value)}</p></div>)}</div>
-    {comparisonReady && <article className="accounts-print surface-card p-4 sm:p-7 space-y-5">
+    {(reportView !== "comparative" || comparisonReady) && <article className="accounts-print surface-card p-4 sm:p-7 space-y-5">
       <p className="text-right text-xs text-muted-foreground">{parishName} · {period}</p>
       <div className="text-center border-b border-border pb-4">{workspace.logoUrl && <img src={workspace.logoUrl} alt="Parish logo" className="mx-auto mb-2 h-16 w-16 object-contain" onError={e=>{e.currentTarget.hidden=true;}} />}<p className="font-bold text-primary text-lg">{parishName}</p><h3 className="font-semibold text-lg mt-2">{titles[reportView]}</h3><p className="text-sm text-muted-foreground">For the period {dateLabel(start)} – {dateLabel(end)} · Amounts in GHS</p>
         <p className="mt-2 text-xs text-muted-foreground">Income and other expenditure on a cash basis; completed assessments recognised on their period end date. Current-period estimates are excluded.</p></div>
@@ -440,6 +426,14 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
       </section>
       <div className="report-signoff grid grid-cols-2 gap-8 pt-10 text-xs text-muted-foreground"><div className="border-t border-border pt-2">Prepared by / Date</div><div className="border-t border-border pt-2">Reviewed by / Date</div></div>
     </article>}
+    {comparisonReady && <PrintAccounts
+      {...{ completeMonthly, reportView, titles, parishName, period, start, end, weeks, current,
+        income, expense, movement, monthly, annual, monthlyHeadings, previousPeriod, yearStart,
+        range, previousRange, comparisonGroups, comparative, cumulative, toDate,
+        hasAssessmentActivity, assessmentTotals, cashBridgeRows, cashRows, cashKnown,
+        closing, difference, cashExpense, ordinaryBills, obligationsKnown, owed, receivables, expected }}
+      logoUrl={workspace.logoUrl}
+    />}
     </>}
   </div>;
 };
@@ -465,4 +459,373 @@ function WeekRows({ week, i, group, cell, numberCell }) {
 }
 export default function FinancialReports() {
   return <ReportingPeriodsGate>{reportingPeriods => <MonthlyReportsTab reportingPeriods={reportingPeriods}/>}</ReportingPeriodsGate>;
+}
+
+/*
+ * The printed accounts use their own document layout, rather than shrinking
+ * the interactive report. A4 margins repeat on every continuation page.
+ * Colour is intentionally restrained and follows the parish workspace brand.
+ */
+const ACCOUNTS_PRINT_CSS = `
+  .accounts-paper { display:none; }
+  @page { size:A4 portrait; margin:10mm 12mm; }
+  @page accounts-ledger { size:A4 portrait; margin:9mm 11mm; }
+  @page accounts-summary { size:A4 landscape; margin:9mm 11mm; }
+  @media print {
+    html, body { height:auto !important; overflow:visible !important; background:white !important; margin:0 !important; }
+    body *:not(.accounts-paper):not(.accounts-paper *):not(:has(.accounts-paper)) { display:none !important; }
+    body *:has(.accounts-paper) { display:block !important; position:static !important; width:auto !important; max-width:none !important; height:auto !important; max-height:none !important; overflow:visible !important; margin:0 !important; padding:0 !important; transform:none !important; animation:none !important; }
+    .accounts-paper, .accounts-paper * { box-sizing:border-box; print-color-adjust:exact; -webkit-print-color-adjust:exact; box-shadow:none !important; animation:none !important; transform:none !important; }
+    .accounts-paper {
+      display:block !important; background:#fff; color:#273438;
+      font-family:"Helvetica Neue", Arial, sans-serif;
+      font-size:9pt; font-weight:400; line-height:1.2; font-variant-numeric:tabular-nums;
+      --paper-teal:#217A80; --paper-deep:#16484E; --paper-soft:#F0F6F5; --paper-line:#E1E6E5;
+    }
+    .accounts-paper h1, .accounts-paper h2, .accounts-paper h3,
+    .accounts-paper p { margin:0; }
+    .accounts-paper .paper-header { display:flex; align-items:center; gap:9pt; border-bottom:.8pt solid var(--paper-teal); padding:0 0 5pt; margin:0 0 7pt; break-inside:avoid; break-after:avoid; }
+    .accounts-paper .paper-header img { width:29pt; height:29pt; object-fit:contain; flex:none; }
+    .accounts-paper .paper-parish { font-size:9.5pt; font-weight:400; color:var(--paper-teal); margin-bottom:1.5pt; overflow-wrap:anywhere; }
+    .accounts-paper h1 { font-size:14pt; font-weight:500; color:var(--paper-deep); line-height:1.12; margin-bottom:2pt; }
+    .accounts-paper .paper-period { font-size:8pt; color:#65706F; }
+    .accounts-paper h2, .accounts-paper h3 { font-size:10pt; font-weight:500; color:var(--paper-deep); margin-bottom:3pt; break-after:avoid; }
+    .accounts-paper .paper-section-heading { font-size:10.5pt; font-weight:500; color:var(--paper-deep); margin:7pt 0 4pt; break-after:avoid; }
+    .accounts-paper .paper-section-heading.paper-first-heading { margin-top:0; }
+    .accounts-paper section { margin:0 0 5pt; }
+    .accounts-paper table { border-collapse:collapse; width:100%; table-layout:fixed; font-size:9pt; line-height:1.15; }
+    .accounts-paper th, .accounts-paper td { padding:1pt 4pt; vertical-align:top; border-bottom:0.4pt solid var(--paper-line); overflow-wrap:anywhere; text-align:left; }
+    .accounts-paper th { background:var(--paper-soft); color:var(--paper-deep); font-weight:500; font-size:8.3pt; border-bottom:.6pt solid #B9CFCD; }
+    .accounts-paper thead { display:table-header-group; }
+    .accounts-paper tfoot { display:table-row-group; }
+    .accounts-paper tr { break-inside:avoid; }
+    .accounts-paper .paper-number { text-align:right; white-space:normal; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+    .accounts-paper .paper-income { color:#28614B; }
+    .accounts-paper .paper-expense { color:#984747; }
+    .accounts-paper .paper-group td { font-weight:500; color:var(--paper-teal); padding-top:2.6pt; padding-bottom:1.6pt; font-size:8.5pt; border-bottom:.5pt solid var(--paper-line); }
+    .accounts-paper .paper-group { break-after:avoid; }
+    .accounts-paper .paper-total td { background:#F7F9F8; font-weight:500; border-top:.65pt solid #CDD9D6; }
+    .accounts-paper .paper-grand td { background:var(--paper-soft); font-weight:500; color:var(--paper-deep); border-top:.85pt solid #A9C4C1; }
+    .accounts-paper .paper-grand td.paper-expense { color:#984747; }
+    .accounts-paper .paper-subtext { display:block; font-size:7.8pt; color:#697574; font-weight:400; margin-top:.5pt; line-height:1.15; }
+    .accounts-paper .paper-note { font-size:7.8pt; line-height:1.2; color:#65706F; margin:3pt 0 4pt; }
+    .accounts-paper .paper-warning { color:#984747; font-weight:400; }
+    .accounts-paper .paper-marker { color:#65706F; font-size:8pt; vertical-align:super; margin-left:2pt; }
+    .accounts-paper .paper-two-col { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); column-gap:14pt; align-items:start; }
+    .accounts-paper .paper-two-col > div { min-width:0; }
+    .accounts-paper .paper-pair { break-inside:avoid; }
+    .accounts-paper .paper-columns-stack { display:block; }
+    /* The ledger is tall; comparative columns need width. Named pages let
+       Chromium produce both orientations in one PDF, as in parish accounts. */
+    .accounts-paper .paper-ledger-sheet { page:accounts-ledger; }
+    .accounts-paper .paper-summary-sheet { page:accounts-summary; }
+    .accounts-paper .paper-ledger-sheet + .paper-summary-sheet { break-before:page; }
+    .accounts-paper .paper-ledger-sheet .paper-detail-table { font-size:9.2pt; }
+    .accounts-paper .paper-ledger-sheet.paper-dense .paper-detail-table { font-size:8.4pt; line-height:1.12; }
+    .accounts-paper .paper-ledger-sheet.paper-dense .paper-detail-table td { padding-top:.5pt; padding-bottom:.5pt; }
+    .accounts-paper .paper-ledger-sheet.paper-dense .paper-entry td { border-bottom:none; }
+    .accounts-paper .paper-ledger-sheet.paper-dense .paper-entry:nth-child(even) { background:#F8FAF9; }
+    .accounts-paper .paper-ledger-sheet.paper-dense .paper-header { margin-bottom:4pt; padding-bottom:4pt; }
+    .accounts-paper .paper-summary-sheet .paper-dense-summary table { font-size:8.4pt; line-height:1.1; }
+    .accounts-paper .paper-dense-summary td { padding-top:.5pt; padding-bottom:.5pt; border-bottom:none; }
+    .accounts-paper .paper-dense-summary tbody tr:nth-child(even):not(.paper-grand) { background:#F8FAF9; }
+    .accounts-paper .paper-dense-summary section { margin-bottom:3pt; }
+    .accounts-paper .paper-dense-summary h2, .accounts-paper .paper-dense-summary h3 { margin-bottom:2pt; }
+    .accounts-paper .paper-dense-summary .paper-subtext { margin-top:0; font-size:7.6pt; }
+    .accounts-paper .paper-dense-summary .paper-monthly-columns > div > section + section { margin-top:4pt; }
+
+    .accounts-paper .paper-ledger-sheet.paper-dense .paper-group td { padding-top:2pt; padding-bottom:1.2pt; }
+    .accounts-paper .paper-summary-sheet table { font-size:8.8pt; }
+    .accounts-paper .paper-summary-sheet .paper-comparison-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14pt; align-items:start; break-inside:avoid; }
+    .accounts-paper .paper-comparison-grid > section,
+    .accounts-paper .paper-comparison-grid > div { min-width:0; }
+    .accounts-paper .paper-monthly-columns > div > section + section { margin-top:6pt; }
+    .accounts-paper .paper-closing-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14pt; align-items:start; break-inside:avoid; }
+    .accounts-paper .paper-closing-grid > div { min-width:0; }
+    .accounts-paper .paper-note + .paper-note { margin-top:0; }
+    .accounts-paper .paper-date { white-space:nowrap; overflow-wrap:normal; }
+
+    .accounts-paper .paper-signoff { display:grid; grid-template-columns:1fr 1fr; gap:36pt; padding-top:8pt; margin-top:3pt; break-inside:avoid; break-before:avoid; color:#65706F; font-size:8pt; }
+    .accounts-paper .paper-signoff div { border-top:0.6pt solid #8C9995; padding-top:3pt; }
+    .accounts-paper .paper-dense-summary .paper-signoff-wrap { display:grid; grid-template-columns:1fr 2fr; column-gap:20pt; align-items:end; break-inside:avoid; }
+    .accounts-paper .paper-dense-summary .paper-signoff { margin-top:0; padding-top:5pt; }
+    .accounts-paper .paper-dense-summary .paper-signoff-wrap .paper-note { margin:0; }
+    .accounts-paper .paper-summary-sheet:has(.paper-dense-summary) .paper-header { margin-bottom:4pt; padding-bottom:4pt; }
+    .accounts-paper .paper-dense-summary .paper-monthly-columns section { margin-bottom:2pt; }
+
+  }
+`;
+
+function PaperHeader({ parishName, logoUrl, title, period }) {
+  return <header className="paper-header">
+    {logoUrl && <img src={logoUrl} alt="" onError={e => { e.currentTarget.hidden = true; }}/>}
+    <div><p className="paper-parish">{parishName}</p><h1>{title}</h1>
+      <p className="paper-period">{period} · Amounts in GHS</p></div>
+  </header>;
+}
+
+function PaperNumber({ value, tone = "" }) {
+  return <td className={`paper-number ${tone}`}>{value === null ? "Unavailable" : money(value)}</td>;
+}
+
+// The underlying report already validates and calculates each period. Reuse
+// its rows and totals, including the original assessment rate and dates.
+function PaperDetail({ weeks, current, income, expense, movement }) {
+  // Busy months use the dated subtotal as the week label instead of
+  // spending a second row on a heading for every week.
+  const dense = current.length > 46;
+  return <section>
+    <table className="paper-detail-table" aria-label="Detailed accounts">
+      <colgroup><col style={{width:"20%"}}/><col style={{width:"41%"}}/><col style={{width:"13%"}}/><col style={{width:"13%"}}/><col style={{width:"13%"}}/></colgroup>
+      <thead><tr><th>Date</th><th>Item / activity</th><th className="paper-number">Income</th><th className="paper-number">Expense</th><th className="paper-number">Balance</th></tr></thead>
+      <tbody>{weeks.map((week,i) => {
+        const group = inRange(current,week.start,week.end);
+        if (!group.length) return null;
+        const label = week.label || `Week ${i+1}`;
+        return <PaperWeek key={i} {...{week, group, label, dense}}/>;
+      })}
+      {!current.length && <tr><td colSpan={5}>No transactions recorded for this period.</td></tr>}</tbody>
+      <tfoot><tr className="paper-grand"><td colSpan={2}>Grand total</td>
+        <PaperNumber value={income} tone="paper-income"/><PaperNumber value={expense} tone="paper-expense"/>
+        <PaperNumber value={movement} tone={movement<0?"paper-expense":"paper-income"}/></tr></tfoot>
+    </table>
+    <p className="paper-note">Income and other expenditure on a cash basis; completed assessments are recognised on their period end date. Current estimates are excluded.</p>
+  </section>;
+}
+
+function PaperWeek({week,group,label,dense}) {
+  const movement = net(group);
+  return <>
+    {!dense && <tr className="paper-group"><td colSpan={5}>{label} · {dateLabel(week.start)} – {dateLabel(week.end)}</td></tr>}
+    {group.map(r => <tr className="paper-entry" key={r.id}>
+      <td className="paper-date">{dateLabel(r.date)}</td>
+      <td>{r.description}{r.assessment && <span className="paper-subtext">{dateLabel(parseDate(r.periodStart))} – {dateLabel(parseDate(r.periodEnd))}</span>}</td>
+      {r.type==="income" ? <PaperNumber value={r.amount} tone="paper-income"/> : <td className="paper-number"/>}
+      {r.type==="expense" ? <PaperNumber value={r.amount} tone="paper-expense"/> : <td className="paper-number"/>}
+      <td className="paper-number"/>
+    </tr>)}
+    <tr className="paper-total"><td colSpan={2}>{label} subtotal{dense && ` · ${dateLabel(week.start)} – ${dateLabel(week.end)}`}</td>
+      <PaperNumber value={total(group,"income")} tone="paper-income"/><PaperNumber value={total(group,"expense")} tone="paper-expense"/>
+      <PaperNumber value={movement} tone={movement<0?"paper-expense":"paper-income"}/></tr>
+  </>;
+}
+
+// Build the comparison once from the same report data used on screen.
+function paperComparisonParts({monthly,annual,monthlyHeadings,previousPeriod,period,
+  comparisonGroups,comparative,cumulative}) {
+  return ["income","expense"].map(type => {
+    const section = cumulative?.[type];
+    const rows = section ? section.rows : comparative(type);
+    const totals = section ? section.totals : comparisonGroups.map(g => total(g,type));
+    const headings = monthly ? monthlyHeadings : [previousPeriod,period];
+    return {type,rows,totals,headings:[...headings,
+      ...(!annual && !(monthly && section) ? ["Year to date"] : []),
+      ...(section ? ["To date"] : [])]};
+  });
+}
+
+// Wider periods and unusually long registers must be allowed to paginate.
+function paperComparisonFits(parts) {
+  return parts.every(({rows, totals, headings}) =>
+    headings.length <= 3 && rows.length <= 26 &&
+    [...totals, ...rows.flatMap(row => row.values)].every(value =>
+      value === null || money(value).length <= 13
+    )
+  );
+}
+
+function PaperComparisonPart({part,compact}) {
+  const {type,rows,totals,headings} = part;
+  const title = type==="income"?"Income":"Expenditure";
+  const tone = type==="income"?"paper-income":"paper-expense";
+  const itemWidth = compact ? 44 : headings.length > 3 ? 42 : 49;
+  return <section>
+    <h3>{title}</h3>
+    <table aria-label={title+" comparison"}><colgroup>
+      <col style={{width:itemWidth+"%"}}/>
+      {headings.map((_,i)=><col key={i} style={{width:((100-itemWidth)/headings.length)+"%"}}/>)}
+    </colgroup><thead><tr><th>Item</th>{headings.map((h,i)=><th className="paper-number" key={i}>{h}</th>)}</tr></thead>
+    <tbody>{rows.map(r=><tr key={r.key||r.name}><td>{r.name}
+      {r.distinguish && <span className="paper-subtext">{r.distinguish}</span>}
+      {r.unmatched && <span className="paper-marker" aria-label="Unmatched account">†</span>}
+      {r.assessmentLabels?.some(label=>label!==r.name) && <span className="paper-subtext">{r.assessmentLabels.filter(label=>label!==r.name).join(" · ")}</span>}
+    </td>{r.values.map((v,i)=><PaperNumber key={i} value={v} tone={tone}/>)}</tr>)}</tbody>
+    <tfoot><tr className="paper-grand"><td>Total</td>{totals.map((v,i)=><PaperNumber key={i} value={v} tone={tone}/>)}</tr></tfoot></table>
+  </section>;
+}
+
+function PaperComparativeNotes({monthly,annual,yearStart,range,previousRange,cumulative,toDate}) {
+  return <>
+    {cumulative && <p className="paper-note">To date: historical totals from {formatDisplayDate(toDate.settings.startDate)} to {formatDisplayDate(toDate.settings.throughDate)}, plus recorded transactions after the cutoff through {formatDisplayDate(range.end)}.{previousRange.start<=toDate.settings.throughDate?" Period columns show recorded transactions only.":""} Update historical totals for corrections on or before the cutoff.</p>}
+    {!cumulative && toDate.settings?.enabled && range.end<toDate.settings.throughDate && <p className="paper-note">Historical totals are available from {formatDisplayDate(toDate.settings.throughDate)}. This report uses recorded activity only.</p>}
+    {!monthly && !annual && <p className="paper-note">Year to date: {formatReportingRange({start:yearStart,end:range.end})}.</p>}
+    {cumulative?.unmatchedCount>0 && <p className="paper-note paper-warning">† Unmatched historical accounts are shown separately and retained in the totals.</p>}
+  </>;
+}
+
+function PaperComparative(props) {
+  const parts = paperComparisonParts(props);
+  const compact = paperComparisonFits(parts);
+  return <>
+    <div className={compact ? "paper-comparison-grid" : "paper-columns-stack"}>
+      {parts.map(part=><PaperComparisonPart key={part.type} {...{part,compact}}/>)}
+    </div>
+    <PaperComparativeNotes {...props}/>
+  </>;
+}
+
+function PaperAssessments({assessmentTotals,end}) {
+  return <section>
+    <h2>Assessments</h2>
+    <table aria-label="Assessments">
+      <colgroup><col style={{width:"40%"}}/>{[0,1,2,3].map(i=><col key={i} style={{width:"15%"}}/>)}</colgroup>
+      <thead><tr><th>Assessment</th><th className="paper-number">Opening owed</th><th className="paper-number">Charged</th><th className="paper-number">Paid</th><th className="paper-number">Outstanding</th></tr></thead>
+      <tbody>{assessmentTotals.rows.map(row=><tr key={row.id}><td>{row.label}{row.overpaid>0&&<span className="paper-subtext">Overpaid: {formatCurrency(row.overpaid)}</span>}</td>
+        <PaperNumber value={row.opening}/><PaperNumber value={row.charged} tone="paper-expense"/><PaperNumber value={row.paid}/><PaperNumber value={row.outstanding}/></tr>)}</tbody>
+      <tfoot><tr className="paper-grand"><td>Total assessments</td>{["opening","charged","paid","outstanding"].map(key=><PaperNumber key={key} value={assessmentTotals[key]}/>)}</tr></tfoot>
+    </table>
+    <p className="paper-note">Paid includes settlements of earlier periods. Outstanding is the amount owed as at {dateLabel(end)}. Overpayments do not offset other obligations.</p>
+  </section>;
+}
+
+function PaperBalanceTable({title,rows}) {
+  return <section><h2>{title}</h2>
+    <table aria-label={title}><colgroup><col style={{width:"67%"}}/><col style={{width:"33%"}}/></colgroup>
+      <tbody>{rows.map(({id,label,value,emphasis,tone},i)=><tr key={id||i} className={emphasis?"paper-grand":""}>
+        <td>{label}</td><PaperNumber value={value} tone={tone}/></tr>)}</tbody>
+    </table>
+  </section>;
+}
+
+// Prepare display rows without changing the underlying financial figures.
+function paperClosingLists({hasAssessmentActivity,assessmentTotals,cashBridgeRows,cashRows,closing,
+  ordinaryBills,obligationsKnown,owed,receivables,expected}) {
+  const bridge = cashBridgeRows.filter(([label,value]) =>
+    !["Opening deposits into new wallets","Unreconciled difference"].includes(label) || value!==0
+  ).map(([label,value])=>({label,value,emphasis:label==="Closing cash balance",tone:value!==null&&value<0?"paper-expense":""}));
+  const cash = [...cashRows.map(w=>({id:w.id,label:w.name,value:w.balance})),
+    {label:"Total cash and bank balances",value:closing,emphasis:true}];
+  const payables = [
+    ...(obligationsKnown?ordinaryBills.map(o=>({id:o.id,label:o.name,value:o.balance,tone:"paper-expense"})):[]),
+    ...(obligationsKnown&&hasAssessmentActivity?[{label:"Assessment liabilities (see assessment summary)",value:assessmentTotals.outstanding,tone:"paper-expense"}]:[]),
+    {label:"Total outstanding obligations",value:owed,emphasis:true,tone:"paper-expense"},
+    {label:"Net available funds",value:closing===null||owed===null?null:closing-owed,emphasis:true},
+  ];
+  const incoming = [...(receivables||[]).map(r=>({id:r.id,label:`${r.name} · ${r.donor}`,value:r.balance})),
+    {label:"Total funds to receive",value:expected,emphasis:true}];
+  return {bridge,cash,payables,incoming};
+}
+
+function paperClosingFits(lists, assessmentTotals) {
+  return assessmentTotals.rows.length <= 6 && Object.values(lists).every(list =>
+    list.length <= 10 && list.every(row => row.label.length <= 72 &&
+      (row.value === null || money(row.value).length <= 13))
+  );
+}
+
+function PaperFinalAccounts({bridge,hasAssessmentActivity,cashExpense,cashKnown,difference}) {
+  return <>
+    <PaperBalanceTable title="Final accounts" rows={bridge}/>
+    {hasAssessmentActivity && <p className="paper-note">Actual cash expenditure: {formatCurrency(cashExpense)}.</p>}
+    {!cashKnown && <p className="paper-note paper-warning">Historical cash balances unavailable: wallet opening data or ledger reconciliation is incomplete.</p>}
+    {difference!==null && Math.abs(difference)>0.01 && <p className="paper-note paper-warning">Recorded cash movements do not reconcile with wallet balances. Review before signing.</p>}
+  </>;
+}
+function PaperPayables({payables,obligationsKnown,assessmentTotals}) {
+  return <>
+    <PaperBalanceTable title="Outstanding obligations" rows={payables}/>
+    {!obligationsKnown && <p className="paper-note paper-warning">Historical obligations unavailable until payment history is complete.</p>}
+    {assessmentTotals.overpaid>0 && <p className="paper-note paper-warning">Assessment overpayments: {formatCurrency(assessmentTotals.overpaid)}. No refund or credit recorded.</p>}
+  </>;
+}
+function PaperIncoming({incoming,receivables}) {
+  return <>
+    <PaperBalanceTable title="Outstanding contributions" rows={incoming}/>
+    <p className="paper-note">{receivables===null?"Outstanding contribution history is unavailable.":"Expected receipts are excluded from cash, income and available funds until received."}</p>
+  </>;
+}
+function PaperSignoff() {
+  return <div className="paper-signoff-wrap">
+    <p className="paper-note">Cash and liabilities summary, not a full balance sheet.</p>
+    <div className="paper-signoff"><div>Prepared by / Date</div><div>Reviewed by / Date</div></div>
+  </div>;
+}
+
+function PaperClosing(props) {
+  const lists = paperClosingLists(props);
+  const compact = !props.portrait && paperClosingFits(lists,props.assessmentTotals);
+  return <>
+    <div className={compact ? "paper-closing-grid" : "paper-columns-stack"}>
+      <div>
+        <PaperFinalAccounts {...props} {...lists}/>
+        <PaperPayables {...props} {...lists}/>
+      </div>
+      <div>
+        {props.hasAssessmentActivity && <PaperAssessments {...props}/>}
+        <PaperBalanceTable title="Final cash analysis" rows={lists.cash}/>
+        <PaperIncoming {...props} {...lists}/>
+      </div>
+    </div>
+    <PaperSignoff/>
+  </>;
+}
+
+// The two columns flow independently, rather than forcing each section
+// to align to the height of the larger neighbouring table.
+function PaperMonthlySummary(props) {
+  const parts = paperComparisonParts(props);
+  const lists = paperClosingLists(props);
+  if (!paperComparisonFits(parts) || !paperClosingFits(lists,props.assessmentTotals)) {
+    return <>
+      <PaperComparative {...props}/>
+      <h2 className="paper-section-heading">Closing position</h2>
+      <PaperClosing {...props}/>
+    </>;
+  }
+  const dense = Math.max(...parts.map(part=>part.rows.length)) >= 16;
+  return <div className={dense ? "paper-dense-summary" : ""}>
+    <div className="paper-comparison-grid paper-monthly-columns">
+      <div>
+        <PaperComparisonPart part={parts[0]} compact/>
+        <PaperFinalAccounts {...props} {...lists}/>
+        {props.hasAssessmentActivity && <PaperAssessments {...props}/>}
+      </div>
+      <div>
+        <PaperComparisonPart part={parts[1]} compact/>
+        <PaperBalanceTable title="Final cash analysis" rows={lists.cash}/>
+        <PaperPayables {...props} {...lists}/>
+        <PaperIncoming {...props} {...lists}/>
+      </div>
+    </div>
+    <PaperComparativeNotes {...props}/>
+    <PaperSignoff/>
+  </div>;
+}
+
+// A monthly statement uses a portrait ledger followed by a landscape
+// summary, matching the practical two-sheet structure used by parishes.
+// Named pages continue naturally if a register exceeds the available space.
+function PrintAccounts(props) {
+  const {completeMonthly,reportView,titles,parishName,logoUrl,period,current,monthly} = props;
+  const header = title => <PaperHeader {...{parishName,logoUrl,period,title}}/>;
+  const detailClass = "paper-ledger-sheet" + (current.length > 46 ? " paper-dense" : "");
+  return <article className="accounts-paper" aria-label="Printable financial accounts">
+    {reportView === "detailed" && <div className={detailClass}>
+      {header(titles.detailed)}
+      <PaperDetail {...props}/>
+      {!completeMonthly && <>
+        <h2 className="paper-section-heading">Closing position</h2>
+        <PaperClosing {...props} portrait/>
+      </>}
+    </div>}
+    {(completeMonthly || reportView !== "detailed") && <div className="paper-summary-sheet">
+      {header(completeMonthly ? "Monthly comparative summary" :
+        reportView === "comparative" ? titles.comparative : titles.closing)}
+      {(completeMonthly || (monthly && reportView === "comparative")) ? <PaperMonthlySummary {...props}/> : <>
+        {reportView === "comparative" && <PaperComparative {...props}/>}
+        {reportView!=="closing" && <h2 className="paper-section-heading">Closing position</h2>}
+        <PaperClosing {...props}/>
+      </>}
+    </div>}
+  </article>;
 }
