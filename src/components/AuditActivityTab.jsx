@@ -1,11 +1,10 @@
 /**
- * A single read-only register for parish leadership. Audit trail records
- * are distinguished from ordinary saved activity, because earlier modules
- * do not necessarily preserve the original editor or every historical edit.
+ * Read-only audit trail for parish leadership. Focus on significant saved
+ * events, with original values and reasons accessible on demand.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, ClipboardList,
-  Download, FileText, History, RefreshCw, Search, ShieldCheck, X } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight,
+  Download, FileText, History, RefreshCw, Search, X } from "lucide-react";
 import { useOrganization } from "../firebase/organizationContext";
 import { useAuth } from "../firebase/authContext";
 import { canReadAuditRegister, loadAuditRegister } from "../Lib/auditRegisterService";
@@ -14,12 +13,10 @@ import { AUDIT_AREAS, auditCsv, auditDate, auditTime, defaultAuditRange, filterA
 import { exportFilename, exportTitle } from "../Lib/exportNaming";
 import "./auditRegister.css";
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 10;
 const number = n => n.toLocaleString("en-GH");
-const evidenceClass = row => row.evidence === "Audit trail" ? "ar-audited"
-  : row.evidence === "Latest saved state" ? "ar-snapshot" : "ar-record";
 const actorLabel = row => row.actor;
-const reportName = "Audit & Activity Register";
+const reportName = "Audit Trail";
 const displayDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value || "") &&
   Number.isFinite(Date.parse(value + "T00:00:00Z"))
   ? auditDate(Date.parse(value + "T00:00:00Z")) : value;
@@ -40,7 +37,7 @@ function downloadCsv(workspace, rows, range) {
 
 // The print window contains only text nodes, never concatenated raw parish
 // labels or notes into HTML. Export all filtered events, not just one page.
-function printRegister(workspace, rows, range, view, area, search) {
+function printRegister(workspace, rows, range, area, search) {
   const win = window.open("", "_blank");
   if (!win) throw new Error("Allow pop-ups to export the register as PDF.");
   const doc = win.document;
@@ -71,10 +68,10 @@ function printRegister(workspace, rows, range, view, area, search) {
   const headings = add(header, "div");
   add(headings, "h1", workspace.organization?.name || "Parish");
   add(headings, "h2", reportName);
-  add(headings, "p", "Action dates: " + range.from + " to " + range.to + " · Ghana time · " + number(rows.length) + " events");
-  add(headings, "p", (view === "audit" ? "Audit trail only" : "All recorded activity") + (area !== "all" ? " · " + area : "") + (search ? " · Search: " + search : ""));
+  add(headings, "p", "Recorded dates: " + displayDate(range.from) + " – " + displayDate(range.to) + " · Ghana time · " + number(rows.length) + " events");
+  add(headings, "p", (area !== "all" ? area : "All areas") + (search ? " · Search: " + search : ""));
   const table = add(doc.body, "table"), head = add(add(table, "thead"), "tr");
-  for (const [label,width] of [["Recorded on","13%"],["Activity / area","18%"],["Record / reference","19%"],["Recorded by","15%"],["Reason / changes / saved details","35%"]]) {
+  for (const [label,width] of [["Recorded on","13%"],["Action / area","18%"],["Record / reference","19%"],["Recorded by","15%"],["Reason / changes / saved details","35%"]]) {
     add(head, "th", label).style.width = width;
   }
   const body = add(table, "tbody");
@@ -82,9 +79,10 @@ function printRegister(workspace, rows, range, view, area, search) {
     const tr = add(body, "tr");
     add(tr, "td", auditDate(row.time) + " · " + auditTime(row.time));
     const event = add(tr, "td");
-    add(event, "strong", row.action); add(event, "p", row.area + " · " + row.evidence, "evidence");
+    add(event, "strong", row.action); add(event, "p", row.area + (row.evidence === "Audit trail" ? "" : " · " + row.evidence), "evidence");
     const record = add(tr, "td", row.record);
-    if (row.effectiveDate) add(record, "p", "Effective date: " + row.effectiveDate);
+    if (row.effectiveDate) add(record, "p", recordDateLabel(row) + ": " + displayDate(row.effectiveDate));
+    if (row.periodLabel) add(record, "p", row.periodLabel + ": " + (row.period || "Not available"));
     add(record, "p", row.reference, "reference");
     const author = add(tr, "td", row.actor);
     if (row.actorUid) add(author, "p", row.actorUid, "reference");
@@ -94,17 +92,13 @@ function printRegister(workspace, rows, range, view, area, search) {
     for (const d of row.details) add(description, "div", d.label + ": " + d.value);
     if (!row.changes.length && !row.details.length) add(description, "span", row.summary || "No further details recorded.");
   }
-  add(doc.body, "footer", "Audit trail entries retain saved historical changes. Saved activity reflects available source records; it does not reconstruct missing edits, deletions, logins or unrecorded actors.");
+  add(doc.body, "footer", "Member registrations reflect the saved directory. Missing historical dates, names or editors cannot be reconstructed.");
   // Print even if the optional logo is unavailable; avoid waiting forever.
   const ready = !img || img.complete ? Promise.resolve() : new Promise(resolve => {
     const timeout = setTimeout(resolve, 3000);
     img.onload = img.onerror = () => { clearTimeout(timeout); resolve(); };
   });
   ready.then(() => { if (!win.closed) { win.focus(); win.print(); } });
-}
-
-function Evidence({ row }) {
-  return <span className={"ar-evidence " + evidenceClass(row)}>{row.evidence}</span>;
 }
 
 function DetailsDialog({ row, close }) {
@@ -120,14 +114,16 @@ function DetailsDialog({ row, close }) {
     aria-labelledby="ar-dialog-title" onClick={e => { if (e.target === e.currentTarget) close(); }}>
     <div className="ar-dialog-inner">
       <header className="ar-dialog-header">
-        <div><Evidence row={row}/><h3 id="ar-dialog-title">{row.action}</h3><p>{row.record}</p></div>
+        <div><h3 id="ar-dialog-title">{row.action}</h3><p>{row.record}</p></div>
         <button type="button" className="ar-icon-button" aria-label="Close details" onClick={close}><X size={20}/></button>
       </header>
       <dl className="ar-detail-grid">
         <div><dt>Recorded on</dt><dd>{auditDate(row.time)} · {auditTime(row.time)}</dd></div>
         <div><dt>Recorded by</dt><dd>{actorLabel(row)}</dd></div>
         <div><dt>Area</dt><dd>{row.area}</dd></div>
-        <div><dt>{recordDateLabel(row)}</dt><dd>{displayDate(row.effectiveDate) || "Not recorded"}</dd></div>
+        {row.effectiveDate && <div><dt>{recordDateLabel(row)}</dt><dd>{displayDate(row.effectiveDate)}</dd></div>}
+        {row.periodLabel && <div><dt>{row.periodLabel}</dt><dd>{row.period || "Not available"}</dd></div>}
+        {row.evidence !== "Audit trail" && <div><dt>Source</dt><dd>{row.evidence}</dd></div>}
       </dl>
       {row.reason ? <section className="ar-reason"><div className="ar-section-label">Reason for change</div><p>{row.reason}</p></section>
         : row.correction ? <section className="ar-reason"><div className="ar-section-label">Reason for change</div><p>Not recorded.</p></section> : null}
@@ -139,7 +135,7 @@ function DetailsDialog({ row, close }) {
       {row.details.length > 0 && <section><h4>{row.evidence === "Audit trail" ? "Recorded details" : "Current saved details"}</h4>
         <dl className="ar-detail-list">{row.details.map((d,i) => <div key={i}><dt>{d.label}</dt><dd>{d.value}</dd></div>)}</dl>
       </section>}
-      {row.evidence !== "Audit trail" && <p className="ar-note">This entry is based on a saved record, not a permanent before-and-after history. Values and names may have changed since it was first recorded.</p>}
+      {row.evidence !== "Audit trail" && <p className="ar-note">This registration is based on the saved member record. The original registrar and any later name changes are not stored in this record’s history.</p>}
       <details className="ar-reference"><summary>Record references</summary>
         <dl className="ar-detail-list"><div><dt>Record ID</dt><dd>{row.reference}</dd></div><div><dt>Event ID</dt><dd>{row.id}</dd></div>
           {row.actorUid && <div><dt>Recorder user ID</dt><dd>{row.actorUid}</dd></div>}</dl>
@@ -156,7 +152,6 @@ function RegisterBody({ workspace, authUser }) {
   const [result, setResult] = useState(null);
   const [rangeError, setRangeError] = useState("");
   const [exportError, setExportError] = useState("");
-  const [view, setView] = useState("all");
   const [area, setArea] = useState("all");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
@@ -179,7 +174,7 @@ function RegisterBody({ workspace, authUser }) {
 
   const current = result?.key === key ? result : null;
   const rows = current?.rows ?? [];
-  const filtered = useMemo(() => filterActivity(rows, { view, area, search }), [rows, view, area, search]);
+  const filtered = useMemo(() => filterActivity(rows, { area, search }), [rows, area, search]);
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const visiblePage = Math.min(page, totalPages - 1);
   const visible = filtered.slice(visiblePage * PAGE_SIZE, (visiblePage + 1) * PAGE_SIZE);
@@ -201,12 +196,12 @@ function RegisterBody({ workspace, authUser }) {
     if (!exportable) return;
     try {
       if (kind === "csv") downloadCsv(workspace, filtered, range);
-      else printRegister(workspace, filtered, range, view, area, search.trim());
+      else printRegister(workspace, filtered, range, area, search.trim());
     } catch (error) { setExportError(error.message); }
   }
   return <div className="emble-audit-register">
-    <header className="ar-header"><div><h2 className="page-heading">Audit & Activity Register</h2>
-      <p className="page-description mt-2">Review recorded actions and changes across {workspace.organization?.name || "your parish"}.</p></div>
+    <header className="ar-header"><div><h2 className="page-heading">Audit Trail</h2>
+      <p className="page-description mt-2">Review important changes and member registrations across {workspace.organization?.name || "your parish"}.</p></div>
       <div className="ar-actions">
         <button type="button" className="ar-secondary" onClick={reload}><RefreshCw size={16}/>Refresh</button>
         <button type="button" className="ar-secondary" disabled={!exportable} onClick={() => handleExport("csv")}><Download size={16}/>Export CSV</button>
@@ -214,60 +209,48 @@ function RegisterBody({ workspace, authUser }) {
       </div>
     </header>
     {exportError && <p className="ar-alert" role="alert">{exportError}</p>}
-    <form className="ar-card ar-date-filter" onSubmit={applyDates}>
-      <div className="ar-date-heading"><CalendarDays size={18}/><div><strong>Recorded dates</strong>
-        <small>When the action was saved, not the transaction date.</small></div></div>
-      <div className="ar-date-controls">
-        <label>From<input type="date" required max={draft.to} value={draft.from} onChange={e => setDraft(d => ({ ...d, from:e.target.value }))}/></label>
-        <label>To<input type="date" required min={draft.from} max={dayKey()} value={draft.to} onChange={e => setDraft(d => ({ ...d, to:e.target.value }))}/></label>
-        <button type="submit" className="ar-primary">Apply dates</button>
-      </div>
-      {rangeError && <p className="ar-alert" role="alert">{rangeError}</p>}
-    </form>
-    {current?.error ? <div className="ar-card ar-status" role="alert"><strong>Register unavailable</strong>
-      <p>{current.error}</p><button type="button" className="ar-secondary" onClick={reload}>Try again</button></div>
-      : !ready ? <div className="ar-card ar-status" role="status">Loading confirmed parish activity…</div>
-      : <>
-        <div className="ar-metrics">
-          <div className="ar-card ar-metric"><div><span>Recorded activity</span><History size={19}/></div><strong>{number(rows.length)}{truncated ? "+" : ""}</strong><small>All available events in these dates</small></div>
-          <div className="ar-card ar-metric"><div><span>Audit trail entries</span><ShieldCheck size={19}/></div><strong>{number(rows.filter(row => row.evidence === "Audit trail").length)}{truncated ? "+" : ""}</strong><small>Recorded historical changes and revisions</small></div>
-          <div className="ar-card ar-metric"><div><span>Corrections & adjustments</span><ClipboardList size={19}/></div><strong>{number(rows.filter(row => row.correction).length)}{truncated ? "+" : ""}</strong><small>Changes to previously recorded amounts or commitments</small></div>
+    <section className="ar-card ar-register">
+      <form className="ar-date-filter" onSubmit={applyDates}>
+        <div className="ar-date-heading"><CalendarDays size={18}/><div><strong>Recorded dates</strong>
+          <small>Choose when changes were recorded.</small></div></div>
+        <div className="ar-date-controls">
+          <label>From<input type="date" required max={draft.to} value={draft.from} onChange={e => setDraft(d => ({ ...d, from:e.target.value }))}/></label>
+          <label>To<input type="date" required min={draft.from} max={dayKey()} value={draft.to} onChange={e => setDraft(d => ({ ...d, to:e.target.value }))}/></label>
+          <button type="submit" className="ar-primary">Apply dates</button>
         </div>
-        {truncated && <p className="ar-alert" role="alert">Some sources have more than 500 matching records. This is a partial register. Select a shorter date range before exporting.</p>}
-        <section className="ar-card ar-register">
-          <div className="ar-register-head"><div><h3>Activity register</h3>
-            <p>{auditDate(Date.parse(range.from + "T00:00:00Z"))} – {auditDate(Date.parse(range.to + "T00:00:00Z"))} · Ghana time</p></div>
-            <span className="ar-count">{number(filtered.length)} {truncated ? "available" : "matching"} {filtered.length === 1 ? "event" : "events"}</span></div>
-          <div className="ar-tabs" role="group" aria-label="Register view">
-            {[["all","All activity"],["audit","Audit trail"]].map(([value,label]) =>
-              <button key={value} type="button" aria-pressed={view === value} onClick={() => { setView(value); resetPage(); }}>{label}</button>)}
-          </div>
+        {rangeError && <p className="ar-alert" role="alert">{rangeError}</p>}
+      </form>
+      {current?.error ? <div className="ar-status" role="alert"><strong>Register unavailable</strong>
+        <p>{current.error}</p><button type="button" className="ar-secondary" onClick={reload}>Try again</button></div>
+        : !ready ? <div className="ar-status" role="status">Loading audit trail…</div>
+        : <>
+          {truncated && <p className="ar-alert" role="alert">Some sources have more than 500 matching records. This is a partial register. Select a shorter date range before exporting.</p>}
           <div className="ar-filters">
-            <label className="ar-search">Search<div><Search size={17}/><input type="search" aria-label="Search" value={search} placeholder="Name, activity, reason or reference" onChange={e => { setSearch(e.target.value); resetPage(); }}/></div></label>
+            <label className="ar-search">Search<div><Search size={17}/><input type="search" aria-label="Search" value={search} placeholder="Name, action, reason or reference" onChange={e => { setSearch(e.target.value); resetPage(); }}/></div></label>
             <label>Area<select aria-label="Area" value={area} onChange={e => { setArea(e.target.value); resetPage(); }}><option value="all">All areas</option>
               {AUDIT_AREAS.map(value => <option key={value}>{value}</option>)}</select></label>
           </div>
-          {!filtered.length ? <div className="ar-status"><History size={27}/><strong>No matching activity</strong><p>Try different dates, a different area or another search.</p></div>
+          <div className="ar-results"><span>{number(filtered.length)} {truncated ? "available" : "matching"} {filtered.length === 1 ? "event" : "events"}</span><span>{displayDate(range.from)} – {displayDate(range.to)}</span></div>
+          {!filtered.length ? <div className="ar-status"><History size={27}/><strong>No matching audit events</strong><p>Try different dates, a different area or another search.</p></div>
             : <div className="ar-table-wrap"><table className="ar-log-table"><thead><tr>
-              <th>Recorded on</th><th>Activity</th><th>Record</th><th>Recorded by</th><th>Details</th>
+              <th>Recorded on</th><th>Action</th><th>Record</th><th>Recorded by</th><th>Details</th>
             </tr></thead><tbody>{visible.map(row => <tr key={row.id}>
               <td className="ar-date-cell"><strong>{auditDate(row.time)}</strong><small>{auditTime(row.time)}</small></td>
-              <td><strong>{row.action}</strong><div className="ar-row-meta"><span>{row.area}</span><Evidence row={row}/></div></td>
-              <td><strong>{row.record}</strong>{row.context && <small>Current: {row.context}</small>}{row.summary && <small>{row.evidence !== "Audit trail" && row.summary.startsWith("GH₵") ? "Current: " : ""}{row.summary}</small>}{row.effectiveDate && <small>{recordDateLabel(row)}: {displayDate(row.effectiveDate)}</small>}</td>
+              <td><strong>{row.action}</strong><div className="ar-row-meta">{row.area}</div></td>
+              <td><strong>{row.record}</strong>{row.context && <small>Current: {row.context}</small>}{row.summary && <small className="ar-change-summary">{row.summary}</small>}{row.periodLabel && <small>{row.periodLabel}: <span className="ar-period">{row.period || "Not available"}</span></small>}{row.effectiveDate && <small>{recordDateLabel(row)}: {displayDate(row.effectiveDate)}</small>}</td>
               <td>{actorLabel(row)}{row.actorUid && row.actor === "Name not recorded" && <small>User ID ending {row.actorUid.slice(-6)}</small>}</td>
-              <td><button type="button" className="ar-view" aria-label={"View details: " + row.action + " — " + row.record} onClick={() => setSelectedId(row.id)}>View details <ArrowRight size={14}/></button></td>
+              <td><button type="button" className="ar-view" aria-label={"View details: " + row.action + " — " + row.record} onClick={() => setSelectedId(row.id)}>View details</button></td>
             </tr>)}</tbody></table></div>}
           {filtered.length > 0 && <div className="ar-pagination"><span>Showing {number(visiblePage * PAGE_SIZE + 1)}–{number(Math.min((visiblePage+1)*PAGE_SIZE, filtered.length))} of {number(filtered.length)}</span>
             <div><button type="button" className="ar-secondary" disabled={visiblePage === 0} onClick={() => setPage(visiblePage - 1)} aria-label="Previous page"><ChevronLeft size={16}/>Previous</button>
               <span>{visiblePage + 1} of {totalPages}</span>
               <button type="button" className="ar-secondary" disabled={visiblePage + 1 >= totalPages} onClick={() => setPage(visiblePage + 1)} aria-label="Next page">Next<ChevronRight size={16}/></button></div></div>}
-        </section>
-        <details className="ar-coverage"><summary>What is included in this register?</summary>
-          <p><strong>Audit trail:</strong> saved service, income, expense, wallet and outstanding-fund corrections; assessment calculations and configuration revisions.</p>
-          <p><strong>Saved activity:</strong> source submissions, payments, receipts, wallet creation, member registrations, latest attendance closures, and available account, budget and configuration updates. These are not complete historical change logs.</p>
-          <p>Only records with saved action timestamps are shown. Missing names, earlier edits, deleted records, logins and screen views cannot be reconstructed. A split wallet or ledger posting is not counted as a separate submission.</p>
-        </details>
       </>}
+    </section>
+    <details className="ar-coverage"><summary>What is included?</summary>
+      <p>Recorded corrections to attendance, collections, income, expenses, transfers and outstanding funds; assessment calculations and revisions; to-date balance changes; and member registrations still in the directory.</p>
+      <p>Routine submissions are excluded. Older member records may not have a registrar or edit history. Linked assessment periods can reflect the current charge when the historical dates were not saved.</p>
+    </details>
     {/* Opening detail is a read-only interaction; no data is changed. */}
     <DetailsDialog row={selected} close={() => setSelectedId("")}/>
   </div>;
