@@ -214,8 +214,8 @@ function GivingView({ result: r, collectionLabel }) {
 
 // Export only aggregated analytics and the paired service totals (no personal
 // names or member IDs). Guard user-configured labels against CSV formulas.
-function downloadAnalytics(workspace, tab, period, kind, r, collectionLabel) {
-  const rows=[["Parish",workspace.organization?.name || "Parish"],["Analytics",TABS.find(t=>t[0]===tab)[1]],["From",period.range.start],["To",period.range.end],["Service type",tab==="finance"?"All":serviceName(kind)],...(tab==="giving"?[["Collections",collectionLabel]]:[]),[]];
+function downloadAnalytics(workspace, tab, period, kind, r, collectionLabel, selectedServiceLabel=serviceName(kind)) {
+  const rows=[["Parish",workspace.organization?.name || "Parish"],["Analytics",TABS.find(t=>t[0]===tab)[1]],["From",period.range.start],["To",period.range.end],["Service type",tab==="finance"?"All":selectedServiceLabel],...(tab==="giving"?[["Collections",collectionLabel]]:[]),[]];
   const push=(heading,headers,values)=>rows.push([heading],headers,...values,[]);
   const showAdultRemainder = (r.serviceDetails || []).some(row => (row.sex?.unknown ?? row.adults) > 0);
   if (tab==="finance") {
@@ -235,13 +235,13 @@ function downloadAnalytics(workspace, tab, period, kind, r, collectionLabel) {
     push("Additional counts",["Field","Count","Services recorded","Applicable services","Attendance in captured services","Share (%)"],r.extras.map(a=>[a.name,a.captured?a.count:null,a.captured,a.configured,a.denominator,a.share]));
   } else {
     push("Summary",["Matched services","Attendance","Matched collections","Collections per attendee","Unmatched collections","Unmatched services","Services without these collections"],[[r.services,r.total,r.collections,r.perAttendee,r.unpairedCollections,r.unpairedServices,r.attendanceOnly]]);
-    push("Service comparison",["Date","Service","Number","Men","Women",...(showAdultRemainder?["Adults without breakdown"]:[]),"Children","Attendance","Collections","Per attendee","Previous service date","Previous service number","Attendance change","Collections change (GHS)"],r.paired.map(p=>[p.date,serviceName(serviceGroup(p)),p.showServiceNumber?p.number:null,p.sex?.male,p.sex?.female,...(showAdultRemainder?[p.sex?.unknown??p.adults]:[]),p.children,p.total,p.collections,p.perAttendee,p.previous?.date,p.previous?.showServiceNumber?p.previous.number:null,p.attendanceChange,p.collectionsChange]));
-    push("Collection breakdown by service",["Date","Service","Number","Collection","GHS","Share (%)"],r.paired.flatMap(p=>p.collectionSources.map(c=>[p.date,serviceName(serviceGroup(p)),p.number,c.label,c.amount,c.share])));
+    push("Service comparison",["Date","Service","Number","Men","Women",...(showAdultRemainder?["Adults without breakdown"]:[]),"Children","Attendance","Collections","Per attendee","Previous service date","Previous service number","Attendance change","Collections change (GHS)"],r.paired.map(p=>[p.date,(p.eventName || serviceName(serviceGroup(p), p)),p.showServiceNumber?p.number:null,p.sex?.male,p.sex?.female,...(showAdultRemainder?[p.sex?.unknown??p.adults]:[]),p.children,p.total,p.collections,p.perAttendee,p.previous?.date,p.previous?.showServiceNumber?p.previous.number:null,p.attendanceChange,p.collectionsChange]));
+    push("Collection breakdown by service",["Date","Service","Number","Collection","GHS","Share (%)"],r.paired.flatMap(p=>p.collectionSources.map(c=>[p.date,(p.eventName || serviceName(serviceGroup(p), p)),p.number,c.label,c.amount,c.share])));
     push("Trend",["From","To","Attendance","Collections"],r.trend.map(p=>[p.start,p.end,p.services?p.total:null,p.services?p.collections:null]));
   }
   if(tab!=="finance"){
-    if(tab==="congregation")push("Attendance by service",["Date","Service","Number","Men","Women",...(showAdultRemainder?["Adults without breakdown"]:[]),"Children","Total"],r.serviceDetails.map(p=>[p.date,serviceName(serviceGroup(p)),p.number,p.sex?.male,p.sex?.female,...(showAdultRemainder?[p.sex?.unknown??p.adults]:[]),p.children,p.total]));
-    push("Additional attendance by service",["Date","Service","Number","Field","Count","Share of attendance (%)"],r.serviceDetails.flatMap(p=>p.extras.map(f=>[p.date,serviceName(serviceGroup(p)),p.number,f.name,f.value,f.value!=null&&p.total>0&&f.value<=p.total?100*f.value/p.total:null])));
+    if(tab==="congregation")push("Attendance by service",["Date","Service","Number","Men","Women",...(showAdultRemainder?["Adults without breakdown"]:[]),"Children","Total"],r.serviceDetails.map(p=>[p.date,(p.eventName || serviceName(serviceGroup(p), p)),p.number,p.sex?.male,p.sex?.female,...(showAdultRemainder?[p.sex?.unknown??p.adults]:[]),p.children,p.total]));
+    push("Additional attendance by service",["Date","Service","Number","Field","Count","Share of attendance (%)"],r.serviceDetails.flatMap(p=>p.extras.map(f=>[p.date,(p.eventName || serviceName(serviceGroup(p), p)),p.number,f.name,f.value,f.value!=null&&p.total>0&&f.value<=p.total?100*f.value/p.total:null])));
   }
   const cell=value=>{
     if(typeof value==="number")return Number.isFinite(value)?String(Math.round(value*100)/100):"";
@@ -276,6 +276,7 @@ function AnalyticsContent({ settings }) {
     ? attendance : {events:[],groups:[]}),[attendance]);
   // If a parish or available records change, do not retain a hidden weekday filter.
   const visibleKind=serviceOptions.some(row=>row.id===kind)?kind:"all";
+  const selectedServiceLabel=serviceOptions.find(row=>row.id===visibleKind)?.label || "All services";
   const options=useMemo(()=>{
     if(!attendance||attendance.error||!period||tab!=="giving")return [];
     try { return givingCollectionOptions(attendance,period,visibleKind); }
@@ -296,13 +297,13 @@ function AnalyticsContent({ settings }) {
     setExportError("");
     if(!ready)return;
     try {
-      await exportAnalyticsReport({source:reportContent.current,workspace,title:TABS.find(t=>t[0]===tab)[1],period,serviceType:tab==="finance"?"All income and expenses":serviceName(visibleKind)+(tab==="giving"?" · "+collectionLabel:"")});
+      await exportAnalyticsReport({source:reportContent.current,workspace,title:TABS.find(t=>t[0]===tab)[1],period,serviceType:tab==="finance"?"All income and expenses":selectedServiceLabel+(tab==="giving"?" · "+collectionLabel:"")});
     } catch(err){setExportError(err.message);}
   }
   const years=Array.from({length:Math.max(1,current.year-1999)},(_,i)=>current.year-i);
   return <div className="emble-analytics">
     <header className="an-header"><div><p className="eyebrow text-primary mb-2">Parish insights</p><h2 className="page-heading">Analytics</h2><p className="page-description mt-2">See how the church is doing financially, who attends and how collections change.</p></div>
-      <div className="an-actions"><button type="button" className="an-secondary" onClick={retry}><RefreshCw size={16}/>Refresh</button><button type="button" className="an-secondary" disabled={!ready} onClick={()=>downloadAnalytics(workspace,tab,period,visibleKind,result.value,collectionLabel)}><Download size={16}/>Export CSV</button><button type="button" className="an-primary" disabled={!ready} onClick={printAnalytics}><FileText size={16}/>Export PDF</button></div></header>
+      <div className="an-actions"><button type="button" className="an-secondary" onClick={retry}><RefreshCw size={16}/>Refresh</button><button type="button" className="an-secondary" disabled={!ready} onClick={()=>downloadAnalytics(workspace,tab,period,visibleKind,result.value,collectionLabel,selectedServiceLabel)}><Download size={16}/>Export CSV</button><button type="button" className="an-primary" disabled={!ready} onClick={printAnalytics}><FileText size={16}/>Export PDF</button></div></header>
     {exportError&&<p className="an-note an-negative" role="alert">{exportError}</p>}
     <nav aria-label="Analytics sections" className="an-tabs">{TABS.map(([id,label])=><button key={id} type="button" aria-current={id===tab?"page":undefined} onClick={()=>setTab(id)}>{label}</button>)}</nav>
     <div className="an-card an-filter">

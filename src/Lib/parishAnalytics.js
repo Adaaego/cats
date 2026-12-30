@@ -83,20 +83,35 @@ function serviceKind(row) {
 // the saved service date (UTC calendar day), not the device's time zone.
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 export function serviceGroup(row) {
-  const type = row.type || serviceKind(row);
+  const type = ["sunday", "midweek", "special", "unknown"].includes(row.type) ? row.type : serviceKind(row);
+  if (type !== "sunday" && row.serviceFormId && row.serviceFormName) return type + ":form:" + row.serviceFormId;
   const day = new Date(dateKey(row.date) + "T00:00:00Z").getUTCDay();
   return type === "midweek" && Number.isInteger(day) ? "midweek:" + day : type;
 }
-export function serviceName(group) {
+export function serviceName(group, row) {
+  if (group.includes(":form:")) return clean(row?.serviceFormName) || "Named service";
   if (group.startsWith("midweek:")) return weekdays[Number(group.split(":")[1])] + " midweek service";
   return { all: "All services", sunday: "Sunday service", midweek: "All midweek services",
     special: "Special service", unknown: "Other service" }[group] || "Other service";
 }
+// Pick the latest saved name for a reusable form in filter options. Older
+// service rows retain the name they were recorded with.
+function latestServiceRows(rows) {
+  const latest = new Map();
+  for (const row of rows) {
+    const key = serviceGroup(row);
+    if (!latest.has(key) || row.date >= latest.get(key).date) latest.set(key, row);
+  }
+  return latest;
+}
 export function serviceFilterOptions(dataset) {
-  const keys = new Set([...dataset.events, ...dataset.groups].map(serviceGroup));
+  const latest = latestServiceRows([...dataset.events, ...dataset.groups]);
+  const named = type => [...latest.keys()].filter(key => key.startsWith(type + ":form:"))
+    .sort((a,b) => serviceName(a, latest.get(a)).localeCompare(serviceName(b, latest.get(b))));
   return ["all", "sunday", "midweek", ...[1,2,3,4,5,6,0].map(day => "midweek:" + day)
-    .filter(key => keys.has(key)), "special", ...(keys.has("unknown") ? ["unknown"] : [])]
-    .map(id => ({ id, label: serviceName(id) }));
+    .filter(key => latest.has(key)), ...named("midweek"), "special", ...named("special"),
+    ...(latest.has("unknown") ? ["unknown"] : [])]
+    .map(id => ({ id, label: serviceName(id, latest.get(id)) }));
 }
 function serviceMatches(row, kind) {
   return kind === "all" || row.type === kind || serviceGroup(row) === kind;
@@ -199,7 +214,9 @@ export function financialAnalytics(data, period) {
     return { type, amount: money(sum(records.flatMap(serviceLines), "amount")) };
   });
   const byDay = new Map();
-  for (const record of data["service-records"].filter(r => containsDate(period.range, r.date))) {
+  const periodServices = data["service-records"].filter(r => containsDate(period.range, r.date));
+  const namesByDay = latestServiceRows(periodServices);
+  for (const record of periodServices) {
     const key = serviceGroup({ ...record, type: serviceKind(record) });
     byDay.set(key, (byDay.get(key) || 0) + sum(serviceLines(record), "amount"));
   }
@@ -228,7 +245,7 @@ export function financialAnalytics(data, period) {
       ...row, share: percentage(row.amount, collectionTotal),
     })),
     collectionServiceDays: [...byDay].map(([id,amount]) => ({
-      id, label: serviceName(id), amount: money(amount), share: percentage(money(amount), collectionTotal),
+      id, label: serviceName(id, namesByDay.get(id)), amount: money(amount), share: percentage(money(amount), collectionTotal),
     })).sort((a,b) => b.amount-a.amount || a.label.localeCompare(b.label)),
     walletRows, walletBalance, expenseShare: percentage(totals.expense, totals.income),
     incomeSources: breakdown(incomeDisplayRows(rows).filter(r => containsDate(period.range, r.date)), "income"), expenseSources: breakdown(current, "expense"),
@@ -329,8 +346,7 @@ function finalizedSession(session) {
     ? session.attendanceFields.filter(f => f && clean(f.id) && clean(f.name)).map(f => {
       const index = session.attendanceFields.findIndex(field => field?.id === f.id);
       return { id: f.id, name: f.name, value: headcount(session.attendanceCounts[index]),
-        // Only structured legacy cells are hidden when empty. Do not filter
-        // arbitrary custom field labels or discard historical nonzero counts.
+        // Preserve historic nonzero counts without adding empty legacy cells.
         legacySex: !!session.attendancePlan && f.id.endsWith("_unclassified") && f.name.endsWith(" · Sex not recorded") };
     }) : [];
   if (session.attendancePlan) {
@@ -399,6 +415,19 @@ export function attendanceDataset(sessions, records) {
         ...counts[0], sex: historicalSex(group.records, counts[0].adults), extras: [], marked: null, legacy: true });
     } else excluded.push({ date: group.date, type: group.type, number: group.number, reason: "missing" });
   }
+  // A financial record names the service; the attendance register continues
+  // to use the existing date/type/number identity. Never infer a name from
+  // a conflicting or mismatched historical link.
+  for (const group of groups.values()) {
+    if (group.mismatched) continue;
+    const named = group.records.filter(r => r.serviceFormId && r.serviceFormName);
+    if (!named.length || !named.every(r => r.serviceFormId === named[0].serviceFormId)) continue;
+    const snapshot = named[0];
+    const metadata = { serviceFormId: snapshot.serviceFormId, serviceFormName: snapshot.serviceFormName };
+    if (named.every(r => r.eventName === snapshot.eventName)) metadata.eventName = snapshot.eventName || "";
+    Object.assign(group, metadata);
+    if (events.has(group.id)) Object.assign(events.get(group.id), metadata);
+  }
   return { events: [...events.values()], groups: [...groups.values()], excluded };
 }
 
@@ -450,6 +479,7 @@ export function serviceComparisons(events, knownServices = events) {
         ? money(cents(event.collections) - cents(previous.collections)) : null };
     previousByKind.set(key, {
       date: event.date, type: event.type, number: event.number, showServiceNumber, total: event.total,
+      serviceFormId: event.serviceFormId, serviceFormName: event.serviceFormName, eventName: event.eventName,
       adults: event.adults, children: event.children, sex: event.sex,
       collections: event.collections ?? null,
     });
@@ -555,7 +585,7 @@ export function congregationAnalytics(dataset, members, period, kind = "all") {
     trend: period.parts.map(part => ({ ...part, ...attendanceTotals(events.filter(e => containsDate(part, e.date))),
       registered: registered.filter(m => containsDate(part,m.createdAt)).length })),
     serviceTypes: [...new Set(events.map(serviceGroup))].sort().map(id => ({
-      id, type: id.split(":")[0], label: serviceName(id),
+      id, type: id.split(":")[0], label: serviceName(id, latestServiceRows(events).get(id)),
       ...attendanceTotals(events.filter(e => serviceGroup(e) === id)),
     })),
   };

@@ -75,10 +75,10 @@ function serviceName(record) {
   const date = first(record.date, record.serviceDate);
   const day = /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date))
     ? new Date(date + "T00:00:00Z").toLocaleDateString("en-GB", { weekday: "long", timeZone: zone }) : "";
-  const label = kind === "sunday" || kind === "sunday-service" ? "Sunday service"
+  const label = first(record.eventName, record.serviceFormName) || (kind === "sunday" || kind === "sunday-service" ? "Sunday service"
     : kind === "midweek" || kind === "mid-week-service" || kind === "midweek-service"
       ? (record.serviceDay || day ? (record.serviceDay || day) + " midweek service" : "Midweek service")
-      : first(record.eventName, kind === "special" || kind === "special-service" ? "Special service" : "", "Service");
+      : first(record.eventName, kind === "special" || kind === "special-service" ? "Special service" : "", "Service"));
   const number = record.serviceNumber ?? record.number;
   return label + (number != null && String(number) !== "1" ? " " + number : "");
 }

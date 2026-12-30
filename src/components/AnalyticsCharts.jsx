@@ -18,7 +18,7 @@ const periodLabel = row => row?.start ? date(row.start) +
   (row.end !== row.start ? " – " + date(row.end) : "") : row?.label || "";
 // ECharts may provide an object or an array depending on the trigger.
 const dataIndex = params => (Array.isArray(params) ? params[0] : params)?.dataIndex;
-const shortService = row => serviceName(serviceGroup(row)).split(" ")[0].slice(0,3);
+const shortService = row => serviceName(serviceGroup(row), row).split(" ")[0].slice(0,3);
 
 function tooltip(title, rows) {
   const e = escapeChartText;
@@ -222,7 +222,7 @@ export const attendanceGroups = [
 ];
 
 export function serviceTitle(row) {
-  return serviceName(serviceGroup(row)) + (row.showServiceNumber ? " " + row.number : "");
+  return (row.eventName || serviceName(serviceGroup(row), row)) + (row.showServiceNumber ? " " + row.number : "");
 }
 export function serviceLabel(row) {
   return date(row.date) + " · " + serviceTitle(row);
