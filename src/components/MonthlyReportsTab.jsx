@@ -49,6 +49,8 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
   const toDate = useToDateBalances(workspace, comparisonNeeded);
   const [selectedQuarter,setSelectedQuarter] = useState(Math.floor(currentMonth.monthIndex/3));
   const parishName = workspace.organization?.name || "Parish";
+  // Use the authorised workspace branding, including an inherited logo.
+  const logoUrl = workspace.logoUrl || workspace.organization?.logoUrl;
   const [selectedMonth,setSelectedMonth] = useState(currentMonth.monthIndex);
   const [selectedYear,setSelectedYear] = useState(currentMonth.year);
   const [serviceRecords,setServiceRecords] = useState([]);
@@ -313,7 +315,7 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{[["Total income",income,"text-success"],["Total expenditure",expense,"text-destructive"],[movement<0?"Deficit":"Surplus",movement,movement<0?"text-destructive":"text-primary"]].map(([label,value,tone])=><div key={label} className="surface-card p-4"><p className="text-sm text-muted-foreground">{label}</p><p className={`financial-value text-2xl mt-2 ${tone}`}>{formatCurrency(value)}</p></div>)}</div>
     {(reportView !== "comparative" || comparisonReady) && <article className="accounts-print surface-card p-4 sm:p-7 space-y-5">
       <p className="text-right text-xs text-muted-foreground">{parishName} · {period}</p>
-      <div className="text-center border-b border-border pb-4">{workspace.logoUrl && <img src={workspace.logoUrl} alt="Parish logo" className="mx-auto mb-2 h-16 w-16 object-contain" onError={e=>{e.currentTarget.hidden=true;}} />}<p className="font-bold text-primary text-lg">{parishName}</p><h3 className="font-semibold text-lg mt-2">{titles[reportView]}</h3><p className="text-sm text-muted-foreground">For the period {dateLabel(start)} – {dateLabel(end)} · Amounts in GHS</p>
+      <div className="text-center border-b border-border pb-4">{logoUrl && <img key={logoUrl} src={logoUrl} alt="Parish logo" className="mx-auto mb-2 h-16 w-16 object-contain" onError={e=>{e.currentTarget.hidden=true;}} />}<p className="font-bold text-primary text-lg">{parishName}</p><h3 className="font-semibold text-lg mt-2">{titles[reportView]}</h3><p className="text-sm text-muted-foreground">For the period {dateLabel(start)} – {dateLabel(end)} · Amounts in GHS</p>
         <p className="mt-2 text-xs text-muted-foreground">Income and other expenditure on a cash basis; completed assessments recognised on their period end date. Current-period estimates are excluded.</p></div>
       {reportView === "detailed" && <>
         <div className="overflow-x-auto">
@@ -432,7 +434,7 @@ const MonthlyReportsTab = ({ reportingPeriods }) => {
         range, previousRange, comparisonGroups, comparative, cumulative, toDate,
         hasAssessmentActivity, assessmentTotals, cashBridgeRows, cashRows, cashKnown,
         closing, difference, cashExpense, ordinaryBills, obligationsKnown, owed, receivables, expected }}
-      logoUrl={workspace.logoUrl}
+      logoUrl={logoUrl}
     />}
     </>}
   </div>;
@@ -444,7 +446,7 @@ function WeekRows({ week, i, group, cell, numberCell }) {
     <tr className="font-semibold text-primary"><td className={`${cell} pt-5`} colSpan={5}>{week.label || `Week ${i + 1}`} · {dateLabel(week.start)} – {dateLabel(week.end)}</td></tr>
     {group.map(r => <tr key={r.id}>
       <td className={`${cell} whitespace-nowrap`}>{dateLabel(r.date)}</td>
-      <td className={cell}>{r.description}{r.assessment && <p className="mt-0.5 text-xs text-muted-foreground">Assessment · {dateLabel(parseDate(r.periodStart))} – {dateLabel(parseDate(r.periodEnd))}</p>}</td>
+      <td className={cell}>{r.description}</td>
       <td className={`${numberCell} text-success`}>{r.type === "income" ? money(r.amount) : "—"}</td>
       <td className={`${numberCell} text-destructive`}>{r.type === "expense" ? money(r.amount) : "—"}</td>
       <td className={numberCell}>—</td>
@@ -485,7 +487,8 @@ const ACCOUNTS_PRINT_CSS = `
     .accounts-paper h1, .accounts-paper h2, .accounts-paper h3,
     .accounts-paper p { margin:0; }
     .accounts-paper .paper-header { display:flex; align-items:center; gap:9pt; border-bottom:.8pt solid var(--paper-teal); padding:0 0 5pt; margin:0 0 7pt; break-inside:avoid; break-after:avoid; }
-    .accounts-paper .paper-header img { width:29pt; height:29pt; object-fit:contain; flex:none; }
+    /* Keep the parish crest in the header without adding a separate row. */
+    .accounts-paper .paper-header img { width:40pt; height:40pt; object-fit:contain; flex:none; }
     .accounts-paper .paper-parish { font-size:9.5pt; font-weight:400; color:var(--paper-teal); margin-bottom:1.5pt; overflow-wrap:anywhere; }
     .accounts-paper h1 { font-size:14pt; font-weight:500; color:var(--paper-deep); line-height:1.12; margin-bottom:2pt; }
     .accounts-paper .paper-period { font-size:8pt; color:#65706F; }
@@ -558,7 +561,7 @@ const ACCOUNTS_PRINT_CSS = `
 
 function PaperHeader({ parishName, logoUrl, title, period }) {
   return <header className="paper-header">
-    {logoUrl && <img src={logoUrl} alt="" onError={e => { e.currentTarget.hidden = true; }}/>}
+    {logoUrl && <img key={logoUrl} src={logoUrl} alt="Parish logo" loading="eager" decoding="sync" onError={e => { e.currentTarget.hidden = true; }}/>}
     <div><p className="paper-parish">{parishName}</p><h1>{title}</h1>
       <p className="paper-period">{period} · Amounts in GHS</p></div>
   </header>;
@@ -599,7 +602,7 @@ function PaperWeek({week,group,label,dense}) {
     {!dense && <tr className="paper-group"><td colSpan={5}>{label} · {dateLabel(week.start)} – {dateLabel(week.end)}</td></tr>}
     {group.map(r => <tr className="paper-entry" key={r.id}>
       <td className="paper-date">{dateLabel(r.date)}</td>
-      <td>{r.description}{r.assessment && <span className="paper-subtext">{dateLabel(parseDate(r.periodStart))} – {dateLabel(parseDate(r.periodEnd))}</span>}</td>
+      <td>{r.description}</td>
       {r.type==="income" ? <PaperNumber value={r.amount} tone="paper-income"/> : <td className="paper-number"/>}
       {r.type==="expense" ? <PaperNumber value={r.amount} tone="paper-expense"/> : <td className="paper-number"/>}
       <td className="paper-number"/>
