@@ -1,17 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { getDocFromServer } from "firebase/firestore";
 import { createWorkspaceScope } from "./firestoreScope";
-import { defaultFields, validateCollectionAccounts } from "./collectionFormService";
-import { resolveServiceForm } from "./midweekServiceForms";
+import { defaultFields, validateCollectionAccounts, resolveMidweekCollections } from "./collectionFormService";
 
-/** Load a fixed configuration revision. Named forms use only the fields for
+/** Load a fixed configuration revision. Scheduled entries use only the fields for
  * the selected service; both the browser and callable enforce that selection. */
 export function useCollectionEntry(workspace, formId, selection = {}) {
   const [config, setConfig] = useState(null);
   const [draft, setDraft] = useState({ key: "", values: {} });
   const [loadError, setLoadError] = useState("");
   const [checked, setChecked] = useState(null);
-  const { date, mode, templateId } = selection;
+  const { date, choice } = selection;
   useEffect(() => {
     let active = true;
     setConfig(null); setDraft({key: "", values: {}}); setLoadError(""); setChecked(null);
@@ -24,10 +23,11 @@ export function useCollectionEntry(workspace, formId, selection = {}) {
   const resolved = useMemo(() => {
     if (!config) return {fields: []};
     try {
-      const schedule = formId === "midweekOfferingForm" ? resolveServiceForm(config, {date, mode, templateId}) : null;
-      return {schedule, fields: schedule ? schedule.fields : config.fields.filter(f => f.isActive)};
+      if (formId === "midweekOfferingForm" && config.serviceForms) throw new Error("The previous template configuration must be preserved before this parish can use the simpler dated fields.");
+      const schedule = formId === "midweekOfferingForm" ? resolveMidweekCollections(config.fields, date, choice) : null;
+      return {schedule, fields: schedule ? schedule.selected?.fields || [] : config.fields.filter(f => f.isActive)};
     } catch (error) { return {fields: [], error: error.message}; }
-  }, [config, formId, date, mode, templateId]);
+  }, [config, formId, date, choice]);
   const { fields, schedule } = resolved;
   // The account check is tied to a specific set of fields, not each selected
   // date. Unrelated services cannot block this entry because of archived accounts.
@@ -42,7 +42,7 @@ export function useCollectionEntry(workspace, formId, selection = {}) {
     }).catch(error => { if (active) setChecked({ key: validationKey, error: error.message }); });
     return () => { active = false; };
   }, [validationKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const draftKey = JSON.stringify([validationKey, formId === "midweekOfferingForm" ? [date, mode, schedule?.selected?.id] : null]);
+  const draftKey = JSON.stringify([validationKey, formId === "midweekOfferingForm" ? [date, choice, schedule?.selected?.mode] : null]);
   const values = draft.key === draftKey ? draft.values : {};
   const total = fields.reduce((sum, f) => sum + Math.round((Number(values[f.id]) || 0) * 100), 0) / 100;
   const error = loadError || resolved.error || (checked?.key === validationKey ? checked.error : "");
@@ -58,6 +58,6 @@ export function useCollectionEntry(workspace, formId, selection = {}) {
         return {fieldId: f.id, amount: Number(raw)};
       });
       return {configurationRevision: config.revision, collections,
-        ...(schedule?.selected ? {serviceFormId: schedule.selected.id} : {})};
+        ...(schedule?.selected ? {collectionScheduleMode: schedule.selected.mode} : {})};
     }};
 }

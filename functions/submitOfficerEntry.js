@@ -39,66 +39,53 @@ const denied = () => {
   throw new HttpsError("permission-denied", "Authorized contributor access required.");
 };
 
-// Resolve the saved template on the server. A client cannot submit fields
-// from another service, choose a different weekday or claim its identity.
-const resolveNamedForm = (config, p, kind, weekday, number, activeFields) => {
-  if (kind === "sunday" || !config || !Object.hasOwn(config, "serviceForms")) {
-    if (p.serviceFormId !== undefined) {
-      fail("Collection configuration changed. Reopen the form and retry.");
+// Validate collection schedules against the saved parish configuration,
+// not a list of fields selected by an untrusted recording client.
+const datedCollections = (active, date, weekday, kind, p, number) => {
+  if (kind === "sunday" || !active.some((f) => f.schedule)) {
+    if (p.collectionScheduleMode !== undefined) {
+      fail("Collection configuration changed. Reopen the form.");
     }
     return null;
   }
-  const forms = config.serviceForms;
-  if (!Array.isArray(forms) || !forms.length || forms.length > 40) {
-    fail("Invalid named service configuration.");
-  }
-  const active = new Map(activeFields.map((f) => [f.id, f]));
-  const ids = new Set();
-  const slots = new Set();
-  const names = new Set();
-  for (const form of forms) {
-    if (!form || typeof form !== "object" || Array.isArray(form) ||
-        typeof form.id !== "string" || !form.id || form.id.length > 200 ||
-        form.id.includes("/") || ids.has(form.id) ||
-        typeof form.name !== "string" || !form.name.trim() || form.name.length > 100 ||
-        !(form.weekday === null || Number.isInteger(form.weekday) &&
-          form.weekday >= 0 && form.weekday <= 6) ||
-        !Array.isArray(form.fieldIds) || !form.fieldIds.length ||
-        new Set(form.fieldIds).size !== form.fieldIds.length ||
-        form.fieldIds.some((key) => !active.has(key))) {
-      fail("Invalid named service configuration.");
+  for (const f of active) {
+    const schedule = f.schedule;
+    if (schedule === undefined || schedule === "") continue;
+    if (typeof schedule !== "string") {
+      fail("Invalid collection schedule.");
     }
-    const nameKey = JSON.stringify([form.weekday, form.name.trim().toLowerCase()]);
-    const labels = form.fieldIds.map((key) => text(active.get(key).name).toLowerCase());
-    if (names.has(nameKey) || new Set(labels).size !== labels.length) {
-      fail("Duplicate service or collection name.");
-    }
-    ids.add(form.id);
-    names.add(nameKey);
-    if (form.weekday !== null) {
-      const slot = JSON.stringify([form.weekday, form.serviceNumber]);
-      if (!["1", "2", "3", "4", "5"].includes(form.serviceNumber) || slots.has(slot)) {
-        fail("Invalid or duplicate service number.");
-      }
-      slots.add(slot);
-    } else if (form.serviceNumber !== null) {
-      fail("Invalid event template.");
+    if (/^weekday:[0-6]$/.test(schedule)) continue;
+    const value = schedule.slice(5);
+    const parsed = new Date(value + "T12:00:00Z");
+    if (!schedule.startsWith("date:") || !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+        !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
+      fail("Invalid collection schedule.");
     }
   }
-  const form = forms.find((f) => f.id === p.serviceFormId);
-  if (!form) {
-    fail("Select a configured service or event form.");
-  }
-  if (form.weekday === null) {
-    if (kind !== "special" || ([0, 6].includes(weekday) &&
-        slots.has(JSON.stringify([weekday, number])))) {
-      fail("Choose an available service number for the event.");
+  const weekly = active.filter((f) => f.schedule === "weekday:" + weekday);
+  const dated = active.filter((f) => f.schedule === "date:" + date);
+  const shared = active.filter((f) => !f.schedule);
+  const hasWeekly = active.some((f) => f.schedule?.startsWith("weekday:"));
+  const weekend = [0, 6].includes(weekday);
+  const mode = p.collectionScheduleMode;
+  const validWeekly = weekly.length || (!dated.length && !hasWeekly && shared.length);
+  if (mode === "weekly") {
+    if (!validWeekly || kind !== (weekend ? "special" : "midweek") ||
+        (weekend && dated.length && number !== "1")) {
+      fail("This regular service is not configured for the selected date or attendance number.");
     }
-  } else if (form.weekday !== weekday || form.serviceNumber !== number ||
-      kind !== ([0, 6].includes(weekday) ? "special" : "midweek")) {
-    fail("This service form does not match the selected date or service number.");
+  } else if (mode === "event") {
+    if (!dated.length || kind !== "special" || (weekend && weekly.length && number === "1")) {
+      fail("This special event is not configured for the selected date or attendance number.");
+    }
+  } else {
+    fail("Choose the configured service or event for the selected date.");
   }
-  return form;
+  const assigned = mode === "event" ? dated : weekly;
+  const names = assigned.map((f) => text(f.name)).join(" · ");
+  const label = names.length > 200 ? text(assigned[0].name) + " and other collections" :
+    names || new Date(date + "T12:00:00Z").toLocaleDateString("en-GB", {weekday: "long", timeZone: "UTC"}) + " service";
+  return {fields: active.filter((f) => !f.schedule || assigned.includes(f)), name: label, mode};
 };
 
 exports.submitOfficerEntry = onCall(async (request) => {
@@ -290,14 +277,13 @@ exports.submitOfficerEntry = onCall(async (request) => {
         ["sunday-tithe", "Tithe", "tithes", "tithe"],
       ] : [["midweek-offering", "Offering", "mid-week-service", "offering"]];
       const revision = config?.revision ?? 0;
-      if (config && (!Array.isArray(config.fields) || config.schemaVersion !== 1)) {
+      if (config && (!Array.isArray(config.fields) || config.schemaVersion !== 1 || config.serviceForms)) {
         fail("Invalid collection configuration.");
       }
       const activeFields = config ? config.fields.filter((f) => f.isActive) : defaults.map(([fieldId, name, code, semanticKey]) => ({id: fieldId, name, accountItemId: `income-${code}`, semanticKey}));
-      const template = resolveNamedForm(config, p, kind, day.getUTCDay(), number, activeFields);
-      const fields = template ? activeFields.filter((f) => template.fieldIds.includes(f.id)) : activeFields;
-      const formSnapshot = template ? {serviceFormId: template.id, serviceFormName: text(template.name)} : {};
-      if (p.configurationRevision !== revision || !Array.isArray(p.collections) || p.collections.length !== fields.length || !fields.length || fields.length > 40 || (!template && fields.filter((f) => f.semanticKey === "offering").length !== 1) || new Set(fields.map((f) => f.id)).size !== fields.length) {
+      const scheduled = datedCollections(activeFields, date, day.getUTCDay(), kind, p, number);
+      const fields = scheduled ? scheduled.fields : activeFields;
+      if (p.configurationRevision !== revision || !Array.isArray(p.collections) || p.collections.length !== fields.length || !fields.length || fields.length > 40 || (!scheduled && fields.filter((f) => f.semanticKey === "offering").length !== 1) || new Set(fields.map((f) => f.id)).size !== fields.length) {
         fail("Collection configuration changed. Reopen the form and retry.");
       }
       const attendanceSessionId = `session_${date}_${kind}_${number}`;
@@ -414,16 +400,15 @@ exports.submitOfficerEntry = onCall(async (request) => {
           }
         }
       }
-      const eventName = kind === "special" ?
-        text(template && template.weekday !== null ? template.name : p.eventName || template?.name) : "";
+      const eventName = scheduled ? scheduled.name : kind === "special" ? text(p.eventName) : "";
       const serviceDay = day.toLocaleDateString("en-GB", {weekday: "long", timeZone: "UTC"});
-      data = {...common, ...formSnapshot, recordedBy: actor, serviceType: kind, serviceNumber: number,
+      data = {...common, recordedBy: actor, serviceType: kind, serviceNumber: number,
         attendanceSessionId, numberAdults: adults, numberChildren: children,
         totalAttendance: adults === null ? null : adults + children,
         type: kind === "sunday" ? "sunday-service" : kind === "special" ?
           "special-service" : "mid-week-service"};
       if (kind !== "sunday") {
-        Object.assign(data, {eventName, serviceDay});
+        Object.assign(data, {eventName, serviceDay, ...(scheduled ? {collectionScheduleMode: scheduled.mode} : {})});
       }
       const values = new Map(p.collections.map((f) => [id(f.fieldId), cents(f.amount)]));
       if (values.size !== fields.length || fields.some((f) => !values.has(f.id))) {
@@ -478,7 +463,7 @@ exports.submitOfficerEntry = onCall(async (request) => {
               lines.push({...collection, ...allocation, configurationRevision: revision,
                 collectionFormId: formId, description: collection.collectionName,
                 lineItem: collection.collectionName, recordedBy: actor,
-                serviceType: kind, eventName, serviceDay, ...formSnapshot});
+                serviceType: kind, eventName, serviceDay});
             }
           }
         } else {
@@ -489,7 +474,7 @@ exports.submitOfficerEntry = onCall(async (request) => {
           if (amount) {
             lines.push({...collection, configurationRevision: revision, collectionFormId: formId,
               description: collection.collectionName, lineItem: collection.collectionName,
-              recordedBy: actor, serviceType: kind, eventName, serviceDay, ...formSnapshot});
+              recordedBy: actor, serviceType: kind, eventName, serviceDay});
           }
         }
         total += amount;
