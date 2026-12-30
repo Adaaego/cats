@@ -39,6 +39,68 @@ const denied = () => {
   throw new HttpsError("permission-denied", "Authorized contributor access required.");
 };
 
+// Resolve the saved template on the server. A client cannot submit fields
+// from another service, choose a different weekday or claim its identity.
+const resolveNamedForm = (config, p, kind, weekday, number, activeFields) => {
+  if (kind === "sunday" || !config || !Object.hasOwn(config, "serviceForms")) {
+    if (p.serviceFormId !== undefined) {
+      fail("Collection configuration changed. Reopen the form and retry.");
+    }
+    return null;
+  }
+  const forms = config.serviceForms;
+  if (!Array.isArray(forms) || !forms.length || forms.length > 40) {
+    fail("Invalid named service configuration.");
+  }
+  const active = new Map(activeFields.map((f) => [f.id, f]));
+  const ids = new Set();
+  const slots = new Set();
+  const names = new Set();
+  for (const form of forms) {
+    if (!form || typeof form !== "object" || Array.isArray(form) ||
+        typeof form.id !== "string" || !form.id || form.id.length > 200 ||
+        form.id.includes("/") || ids.has(form.id) ||
+        typeof form.name !== "string" || !form.name.trim() || form.name.length > 100 ||
+        !(form.weekday === null || Number.isInteger(form.weekday) &&
+          form.weekday >= 0 && form.weekday <= 6) ||
+        !Array.isArray(form.fieldIds) || !form.fieldIds.length ||
+        new Set(form.fieldIds).size !== form.fieldIds.length ||
+        form.fieldIds.some((key) => !active.has(key))) {
+      fail("Invalid named service configuration.");
+    }
+    const nameKey = JSON.stringify([form.weekday, form.name.trim().toLowerCase()]);
+    const labels = form.fieldIds.map((key) => text(active.get(key).name).toLowerCase());
+    if (names.has(nameKey) || new Set(labels).size !== labels.length) {
+      fail("Duplicate service or collection name.");
+    }
+    ids.add(form.id);
+    names.add(nameKey);
+    if (form.weekday !== null) {
+      const slot = JSON.stringify([form.weekday, form.serviceNumber]);
+      if (!["1", "2", "3", "4", "5"].includes(form.serviceNumber) || slots.has(slot)) {
+        fail("Invalid or duplicate service number.");
+      }
+      slots.add(slot);
+    } else if (form.serviceNumber !== null) {
+      fail("Invalid event template.");
+    }
+  }
+  const form = forms.find((f) => f.id === p.serviceFormId);
+  if (!form) {
+    fail("Select a configured service or event form.");
+  }
+  if (form.weekday === null) {
+    if (kind !== "special" || ([0, 6].includes(weekday) &&
+        slots.has(JSON.stringify([weekday, number])))) {
+      fail("Choose an available service number for the event.");
+    }
+  } else if (form.weekday !== weekday || form.serviceNumber !== number ||
+      kind !== ([0, 6].includes(weekday) ? "special" : "midweek")) {
+    fail("This service form does not match the selected date or service number.");
+  }
+  return form;
+};
+
 exports.submitOfficerEntry = onCall(async (request) => {
   if (!request.auth || request.auth.token.email_verified !== true) {
     denied();
@@ -217,6 +279,27 @@ exports.submitOfficerEntry = onCall(async (request) => {
       if (!["1", "2", "3", "4", "5"].includes(number)) {
         fail("Invalid service number.");
       }
+      // Read the saved revision and account metadata inside the transaction.
+      // A stale form must fail rather than silently post to a different account.
+      const formId = kind === "sunday" ? "sundayOfferingForm" : "midweekOfferingForm";
+      const config = (await tx.get(org.collection("configurations").doc(formId))).data();
+      const defaults = kind === "sunday" ? [
+        ["sunday-offering", "Offering", "sunday-service", "offering"],
+        ["sunday-children", "Children's Offering", "children-service", "children_offering"],
+        ["sunday-contributions", "Contributions", "special-offering", null],
+        ["sunday-tithe", "Tithe", "tithes", "tithe"],
+      ] : [["midweek-offering", "Offering", "mid-week-service", "offering"]];
+      const revision = config?.revision ?? 0;
+      if (config && (!Array.isArray(config.fields) || config.schemaVersion !== 1)) {
+        fail("Invalid collection configuration.");
+      }
+      const activeFields = config ? config.fields.filter((f) => f.isActive) : defaults.map(([fieldId, name, code, semanticKey]) => ({id: fieldId, name, accountItemId: `income-${code}`, semanticKey}));
+      const template = resolveNamedForm(config, p, kind, day.getUTCDay(), number, activeFields);
+      const fields = template ? activeFields.filter((f) => template.fieldIds.includes(f.id)) : activeFields;
+      const formSnapshot = template ? {serviceFormId: template.id, serviceFormName: text(template.name)} : {};
+      if (p.configurationRevision !== revision || !Array.isArray(p.collections) || p.collections.length !== fields.length || !fields.length || fields.length > 40 || (!template && fields.filter((f) => f.semanticKey === "offering").length !== 1) || new Set(fields.map((f) => f.id)).size !== fields.length) {
+        fail("Collection configuration changed. Reopen the form and retry.");
+      }
       const attendanceSessionId = `session_${date}_${kind}_${number}`;
       const ref = org.collection("attendanceRecords").doc(attendanceSessionId);
       const session = (await tx.get(ref)).data();
@@ -331,33 +414,16 @@ exports.submitOfficerEntry = onCall(async (request) => {
           }
         }
       }
-      const eventName = kind === "special" ? text(p.eventName) : "";
+      const eventName = kind === "special" ?
+        text(template && template.weekday !== null ? template.name : p.eventName || template?.name) : "";
       const serviceDay = day.toLocaleDateString("en-GB", {weekday: "long", timeZone: "UTC"});
-      data = {...common, recordedBy: actor, serviceType: kind, serviceNumber: number,
+      data = {...common, ...formSnapshot, recordedBy: actor, serviceType: kind, serviceNumber: number,
         attendanceSessionId, numberAdults: adults, numberChildren: children,
         totalAttendance: adults === null ? null : adults + children,
         type: kind === "sunday" ? "sunday-service" : kind === "special" ?
           "special-service" : "mid-week-service"};
       if (kind !== "sunday") {
         Object.assign(data, {eventName, serviceDay});
-      }
-      // Read the saved revision and account metadata inside the transaction.
-      // A stale form must fail rather than silently post to a different account.
-      const formId = kind === "sunday" ? "sundayOfferingForm" : "midweekOfferingForm";
-      const config = (await tx.get(org.collection("configurations").doc(formId))).data();
-      const defaults = kind === "sunday" ? [
-        ["sunday-offering", "Offering", "sunday-service", "offering"],
-        ["sunday-children", "Children's Offering", "children-service", "children_offering"],
-        ["sunday-contributions", "Contributions", "special-offering", null],
-        ["sunday-tithe", "Tithe", "tithes", "tithe"],
-      ] : [["midweek-offering", "Offering", "mid-week-service", "offering"]];
-      const revision = config?.revision ?? 0;
-      if (config && (!Array.isArray(config.fields) || config.schemaVersion !== 1)) {
-        fail("Invalid collection configuration.");
-      }
-      const fields = config ? config.fields.filter((f) => f.isActive) : defaults.map(([fieldId, name, code, semanticKey]) => ({id: fieldId, name, accountItemId: `income-${code}`, semanticKey}));
-      if (p.configurationRevision !== revision || !Array.isArray(p.collections) || p.collections.length !== fields.length || !fields.length || fields.length > 40 || fields.filter((f) => f.semanticKey === "offering").length !== 1 || new Set(fields.map((f) => f.id)).size !== fields.length) {
-        fail("Collection configuration changed. Reopen the form and retry.");
       }
       const values = new Map(p.collections.map((f) => [id(f.fieldId), cents(f.amount)]));
       if (values.size !== fields.length || fields.some((f) => !values.has(f.id))) {
@@ -412,7 +478,7 @@ exports.submitOfficerEntry = onCall(async (request) => {
               lines.push({...collection, ...allocation, configurationRevision: revision,
                 collectionFormId: formId, description: collection.collectionName,
                 lineItem: collection.collectionName, recordedBy: actor,
-                serviceType: kind, eventName, serviceDay});
+                serviceType: kind, eventName, serviceDay, ...formSnapshot});
             }
           }
         } else {
@@ -423,7 +489,7 @@ exports.submitOfficerEntry = onCall(async (request) => {
           if (amount) {
             lines.push({...collection, configurationRevision: revision, collectionFormId: formId,
               description: collection.collectionName, lineItem: collection.collectionName,
-              recordedBy: actor, serviceType: kind, eventName, serviceDay});
+              recordedBy: actor, serviceType: kind, eventName, serviceDay, ...formSnapshot});
           }
         }
         total += amount;

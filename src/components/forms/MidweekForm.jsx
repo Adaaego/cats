@@ -17,6 +17,7 @@ import { useCollectionEntry } from "../../Lib/useCollectionEntry";
 import { sessionKey } from "../../Lib/attendanceService";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { validServiceDate } from "../../Lib/serviceDates";
+import { scheduledKind, SERVICE_NUMBERS } from "../../Lib/midweekServiceForms";
 import FormField from "./FormField";
 import WalletAllocationField from "./WalletAllocationField";
 import { walletSplitPayload } from "../../Lib/serviceWallets";
@@ -36,12 +37,8 @@ export default function MidweekForm({ onBack }) {
   // Use that workspace for every reference, including related transaction records.
   const scope = createWorkspaceScope(workspace);
 
-  const collections = useCollectionEntry(workspace, "midweekOfferingForm");
   const [walletList, setWalletList] = useState([]);
   const [walletSplits, setWalletSplits] = useState([]);
-  const allocationRows = collections.fields.map(field => ({
-    fieldId: field.id, name: field.name, amount: collections.values[field.id] ?? "",
-  }));
   const [loadingWallets, setLoadingWallets] = useState(true);
 
   const reduceMotion = useReducedMotion();
@@ -57,11 +54,27 @@ export default function MidweekForm({ onBack }) {
         recordedBy: recorderName,
   });
 
+  const [mode, setMode] = useState("recurring");
+  const [templateId, setTemplateId] = useState("");
+  const collections = useCollectionEntry(workspace, "midweekOfferingForm", {
+    date: formData.date, mode, templateId,
+  });
+  const schedule = collections.schedule;
+  const template = schedule?.selected;
+  const recurring = !!template && template.weekday !== null;
+  const serviceType = template ? scheduledKind(template.weekday) : formData.serviceType;
+  const eventNumbers = schedule && !recurring ? schedule.eventNumbers : SERVICE_NUMBERS;
+  const serviceNumber = recurring ? template.serviceNumber
+    : eventNumbers.includes(formData.serviceNumber) ? formData.serviceNumber : eventNumbers[0] || "";
+  const canEnter = collections.ready && !!serviceNumber && validServiceDate(formData.date, serviceType);
+  const allocationRows = collections.fields.map(field => ({
+    fieldId: field.id, name: field.name, amount: collections.values[field.id] ?? "",
+  }));
   const [isLoading, setIsLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
-  const serviceDay = formData.date
+  const serviceDay = validServiceDate(formData.date, "special")
     ? new Date(`${formData.date}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" })
     : "";
   const offeringAmount = collections.total;
@@ -90,14 +103,15 @@ export default function MidweekForm({ onBack }) {
     return walletList.find((wallet) => wallet.id === formData.sourceWalletId);
   }, [walletList, formData.sourceWalletId]);
 
-  const attendanceId = sessionKey(formData.date, formData.serviceType, formData.serviceNumber);
+  const attendanceId = canEnter ? sessionKey(formData.date, serviceType, serviceNumber) : "";
   const [attendance, setAttendance] = useState(null);
   const [loadedAttendanceId, setLoadedAttendanceId] = useState(null);
   const attendanceLookupKey = `${workspace.organizationId}/${attendanceId}`;
-  const attendanceReady = loadedAttendanceId === attendanceLookupKey;
+  const attendanceReady = !!attendanceId && loadedAttendanceId === attendanceLookupKey;
   useEffect(() => {
     setLoadedAttendanceId(null);
     setAttendance(null);
+    if (!attendanceId) return undefined;
     let active = true;
     const unsubscribe = onSnapshot(scope.doc("attendanceRecords", attendanceId), { includeMetadataChanges: true }, (snap) => {
       // A cached missing document does not prove that nobody has taken
@@ -117,7 +131,7 @@ export default function MidweekForm({ onBack }) {
   // The configuration is independent of the linked attendance document.
   // For a service without a session, these are the actual manual form fields.
   const { config: attendanceConfig, error: attendanceConfigError, retry: retryAttendanceConfig } =
-    useAttendanceConfiguration(workspace, formData.serviceType, attendanceLookupKey);
+    useAttendanceConfiguration(workspace, serviceType, attendanceLookupKey);
   const [sexEntry, setSexEntry] = useState({ key: "", values: emptyAdultSexCounts() });
   const sexDraft = sexEntry.key === attendanceLookupKey ? sexEntry.values : emptyAdultSexCounts();
   const setSexCount = (key, value) => setSexEntry(old => ({
@@ -149,8 +163,30 @@ export default function MidweekForm({ onBack }) {
   }));
 
 
+  // Reset financial and manual attendance values when the identity changes.
+  // The same account may be used in different services; its previous amount
+  // must never silently carry into another dated submission.
+  const clearFigures = () => {
+    collections.reset(); setWalletSplits([]);
+    setExtraEntry({ key: "", values: {} });
+    setSexEntry({ key: "", values: emptyAdultSexCounts() });
+    setFormData(prev => ({...prev, numberAdults: "", numberChildren: ""}));
+    setErrorMsg("");
+  };
+  const chooseMode = next => {
+    clearFigures(); setMode(next); setTemplateId("");
+    setFormData(prev => ({...prev, eventName: "", serviceNumber: "1"}));
+  };
+  const chooseTemplate = id => {
+    clearFigures(); setTemplateId(id);
+    setFormData(prev => ({...prev, eventName: "", serviceNumber: "1"}));
+  };
   const handleInputChange = (e) => {
     const { name, value } = e.target;
+    if (name === "date") {
+      clearFigures(); setTemplateId("");
+      setFormData(prev => ({...prev, eventName: ""}));
+    }
     setFormData((prev) => ({ ...prev, [name]: value, ...(["date", "serviceNumber"].includes(name) ? { numberAdults: "", numberChildren: "" } : {}) }));
     if (errorMsg) setErrorMsg("");
   };
@@ -171,8 +207,10 @@ export default function MidweekForm({ onBack }) {
     setErrorMsg("");
 
     try {
-      if (!validServiceDate(formData.date, formData.serviceType)) throw new Error("Midweek services can only be recorded Monday to Friday. Select Special Service / Event for other days.");
-      if (formData.serviceType === "special" && !formData.eventName.trim()) throw new Error("Enter an event name.");
+      if (!canEnter) throw new Error(collections.error || "Select a valid date and service form.");
+      if (serviceType === "special" && !template && !formData.eventName.trim()) throw new Error("Enter an event name.");
+      const eventName = serviceType === "special"
+        ? recurring ? template.name : formData.eventName.trim() || template?.name || "" : "";
       if (!attendanceReady) throw new Error("Wait for attendance to load.");
       // Do not silently save a manual entry using empty fallback fields if
       // configuration could not be loaded. A linked session uses its snapshot.
@@ -198,15 +236,15 @@ export default function MidweekForm({ onBack }) {
       // diverge between administrator and officer submissions.
       await httpsCallable(functions, "submitOfficerEntry")({
         organizationId: workspace.organizationId, date: formData.date,
-        walletId: formData.sourceWalletId, kind: formData.serviceType,
-        actor: formData.recordedBy, serviceNumber: formData.serviceNumber,
+        walletId: formData.sourceWalletId, kind: serviceType,
+        actor: formData.recordedBy, serviceNumber,
         linked: Boolean(linked), manual, numberAdults, numberChildren, ...attendancePayload,
-        eventName: formData.eventName || "", ...walletSplitPayload(collections.payload(), formData.sourceWalletId, walletSplits, walletList),
+        eventName, ...walletSplitPayload(collections.payload(), formData.sourceWalletId, walletSplits, walletList),
       });
       collections.reset();
       setExtraEntry({ key: "", values: {} });
       setSexEntry({ key: "", values: emptyAdultSexCounts() });
-      setWalletSplits([]);
+      setWalletSplits([]); setTemplateId(""); setMode("recurring");
 
       setSuccessMsg("Service / event recorded successfully!");
       setFormData({
@@ -251,33 +289,50 @@ export default function MidweekForm({ onBack }) {
 
         <form onSubmit={handleSubmit} className="space-y-8">
           <div className="space-y-4"><h3 className="section-heading flex items-center gap-3"><span className="icon-container bg-[#E8E5F2] text-[#6F6295] dark:bg-[#393349] dark:text-[#C2B4E5]"><CalendarDays size={20} /></span>Service &amp; event details</h3>
-          {/* Keep both service options compact and equally sized on narrow screens. */}
-          <div className="relative grid grid-cols-2 gap-1 rounded-xl bg-secondary p-1" role="group" aria-label="Service type">
-            <motion.div aria-hidden="true" className="absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-lg bg-primary" animate={{ x: formData.serviceType === "special" ? "100%" : "0%" }} transition={{ duration: reduceMotion ? 0 : 0.22 }} />
-            {[["midweek", "Midweek Service"], ["special", "Special Service / Event"]].map(([type,label]) => <button key={type} type="button" disabled={isLoading} aria-pressed={formData.serviceType === type} onClick={() => {setFormData(prev => ({...prev, serviceType:type, numberAdults:"", numberChildren:""})); setErrorMsg("");}} className={`relative z-10 min-w-0 min-h-11 rounded-lg px-1.5 py-1.5 text-xs leading-tight font-semibold transition-colors sm:px-2 sm:text-sm ${formData.serviceType === type ? "text-primary-foreground" : "text-foreground"}`}>{label}</button>)}
-          </div>
-          <AnimatePresence initial={false}>{formData.serviceType === "special" && <motion.div key="event" initial={{opacity:0,height:0}} animate={{opacity:1,height:"auto"}} exit={{opacity:0,height:0}} transition={{duration:reduceMotion?0:0.2}} className="overflow-hidden"><FormField label="Event name" name="eventName" value={formData.eventName} onChange={handleInputChange} required /></motion.div>}</AnimatePresence>
-          {!validServiceDate(formData.date, formData.serviceType) && <p role="alert" className="text-sm text-destructive">Midweek services can only be recorded Monday to Friday.</p>}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <FormField
-            label="Service / Event Date"
-            type="date"
-            name="date"
-            value={formData.date}
-            onChange={handleInputChange}
-            required
-          />
-          <div className="space-y-1.5"><p className="text-sm font-medium">Day of the week</p><div className="flex h-11 items-center gap-2 rounded-lg bg-secondary px-4 text-sm font-semibold text-secondary-foreground"><CalendarDays size={16} />{serviceDay || "Select a date"}</div><p className="text-xs text-muted-foreground">Automatically determined from the date.</p></div>
-          </div></div>
+            <FormField label="Service / Event Date" type="date" name="date" value={formData.date} onChange={handleInputChange} required />
+            <div className="space-y-1.5"><p className="text-sm font-medium">Day of the week</p><div className="flex h-11 items-center gap-2 rounded-lg bg-secondary px-4 text-sm font-semibold text-secondary-foreground"><CalendarDays size={16}/>{serviceDay || "Select a date"}</div></div>
+          </div>
+          {collections.error && <p role="alert" className="text-sm text-destructive">{collections.error}</p>}
+          {!collections.loaded && !collections.error && <p role="status" className="text-sm text-muted-foreground">Loading collection forms…</p>}
+          {schedule ? <>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Service type">
+              {[["recurring", "Scheduled service"], ["event", "Special event"]].map(([value,label]) => <button key={value} type="button" aria-pressed={mode === value} disabled={isLoading || !!successMsg} onClick={() => { if (mode !== value) chooseMode(value); }} className={`min-h-11 px-4 rounded-lg border border-border font-semibold text-sm ${mode === value ? "bg-primary text-primary-foreground" : "bg-card text-foreground"}`}>{label}</button>)}
+            </div>
+            {!schedule.options.length ? <div role="status" className="rounded-xl bg-secondary/40 p-4 text-sm">
+              <strong>{mode === "event" ? "No special event form configured" : "No scheduled service on this day"}</strong>
+              <p className="text-muted-foreground mt-1">{mode === "event" ? "Ask your administrator to add an Any date form in Configuration → Collection Forms." : "Choose another date or record a special event using an event form."}</p>
+            </div> : schedule.options.length > 1 ? <label className="block text-sm font-medium">Service / event form
+              <select aria-label="Service / event form" value={template?.id || ""} onChange={e => chooseTemplate(e.target.value)} disabled={isLoading || !!successMsg} className="mt-2 w-full min-h-11 rounded-lg border border-border bg-card px-3">
+                <option value="">Choose the service</option>{schedule.options.map(form => <option key={form.id} value={form.id}>{form.name}{form.weekday !== null ? " · Service " + form.serviceNumber : ""}</option>)}
+              </select>
+            </label> : <div className="rounded-xl border border-primary/20 bg-secondary/40 px-4 py-3" aria-live="polite">
+              <p className="text-xs text-muted-foreground">Service / event form</p><p className="text-lg font-semibold text-foreground">{template?.name}</p>
+              {recurring && schedule.recurring.length > 1 && <p className="text-sm text-muted-foreground">Service {template.serviceNumber}</p>}
+            </div>}
+            {template && !recurring && <FormField label="Event name (optional)" name="eventName" value={formData.eventName} onChange={handleInputChange} placeholder={template.name}/>}
+            {template && !serviceNumber && <p role="alert" className="text-sm text-destructive">All five attendance service numbers are reserved for this date. Choose another event date or ask your administrator.</p>}
+            {template && <p className="text-xs text-muted-foreground">Changing the date or form clears entered collection and attendance figures.</p>}
+          </> : collections.loaded && !collections.error && <>
+            {/* Existing settings keep their original entry behaviour until the
+                administrator assigns named service forms. */}
+            <div className="relative grid grid-cols-2 gap-1 rounded-xl bg-secondary p-1" role="group" aria-label="Service type">
+              <motion.div aria-hidden="true" className="absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-lg bg-primary" animate={{ x: formData.serviceType === "special" ? "100%" : "0%" }} transition={{ duration: reduceMotion ? 0 : 0.22 }} />
+              {[["midweek", "Midweek Service"], ["special", "Special Service / Event"]].map(([type,label]) => <button key={type} type="button" disabled={isLoading} aria-pressed={formData.serviceType === type} onClick={() => {if (formData.serviceType !== type) {clearFigures(); setFormData(prev => ({...prev, serviceType:type}));}}} className={`relative z-10 min-w-0 min-h-11 rounded-lg px-1.5 py-1.5 text-xs leading-tight font-semibold transition-colors sm:px-2 sm:text-sm ${formData.serviceType === type ? "text-primary-foreground" : "text-foreground"}`}>{label}</button>)}
+            </div>
+            <AnimatePresence initial={false}>{formData.serviceType === "special" && <motion.div key="event" initial={{opacity:0,height:0}} animate={{opacity:1,height:"auto"}} exit={{opacity:0,height:0}} transition={{duration:reduceMotion?0:0.2}} className="overflow-hidden"><FormField label="Event name" name="eventName" value={formData.eventName} onChange={handleInputChange} required/></motion.div>}</AnimatePresence>
+            {!validServiceDate(formData.date, formData.serviceType) && <p role="alert" className="text-sm text-destructive">Midweek services can only be recorded Monday to Friday.</p>}
+          </>}
+          {collections.loaded && !collections.error && (!schedule || template) && !!serviceNumber && !collections.ready && <p className="text-sm text-muted-foreground">Loading collection fields…</p>}
+          </div>
 
+          {canEnter && <>
           <FormField label="Recorded by" name="recordedBy" type="text" value={formData.recordedBy} onChange={handleInputChange} required />
 
           <div className="border-t border-border pt-6">
             <h3 className="section-heading flex items-center gap-3 mb-4"><span className="icon-container bg-success-soft text-success"><Wallet size={20} /></span>
               Financial information
             </h3>
-            {collections.error && <p role="alert" className="text-sm text-destructive">{collections.error}</p>}
-            {!collections.ready && !collections.error && <p className="text-sm text-muted-foreground">Loading collection fields...</p>}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {collections.fields.map(field => <FormField key={field.id} label={`${field.name} (GHS)`}
                 type="number" name={field.id} value={collections.values[field.id] ?? ""}
@@ -332,11 +387,11 @@ export default function MidweekForm({ onBack }) {
             <h3 className="section-heading flex items-center gap-3 mb-4"><span className="icon-container bg-[#E8E5F2] text-[#6F6295] dark:bg-[#393349] dark:text-[#C2B4E5]"><Users size={20} /></span>
               Attendance
             </h3>
-            <label className="block text-sm mb-3">Service number
-              <select className="ml-2 rounded-lg border border-border bg-background p-2" name="serviceNumber" value={formData.serviceNumber} onChange={handleInputChange}>
-                {[1,2,3,4,5].map(n => <option key={n} value={String(n)}>{["1st service", "2nd service", "3rd service", "4th service", "5th service"][n - 1]}</option>)}
+            {recurring ? <p className="text-sm text-muted-foreground mb-3">Attendance linked to {template.name} · Service {serviceNumber}</p> : <label className="block text-sm mb-3">Service number
+              <select className="ml-2 rounded-lg border border-border bg-background p-2" name="serviceNumber" value={serviceNumber} onChange={handleInputChange}>
+                {eventNumbers.map(n => <option key={n} value={n}>{["1st service", "2nd service", "3rd service", "4th service", "5th service"][Number(n) - 1]}</option>)}
               </select>
-            </label>
+            </label>}
             <p className="text-sm text-muted-foreground mb-3">{!attendanceReady ? "Loading attendance…" : linked ? (linked.status === "closed" ? "Final attendance from shared session" : "Provisional attendance — updates when closed") : "No session yet. Enter counts to finalise manually, or leave blank if not recorded."}</p>
             {linked?.status === "closed" && workspace.can("finance.edit") && <p className="mb-3 text-sm text-muted-foreground">To correct these counts, use Correct attendance in Service Records or Attendance.</p>}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -363,6 +418,7 @@ export default function MidweekForm({ onBack }) {
             </div>
           </div>
 
+          </>}
           {errorMsg && (
             <div role="alert" className="p-4 bg-destructive-soft border border-destructive/20 rounded-lg text-destructive text-sm font-medium">
               {errorMsg}
@@ -386,7 +442,7 @@ export default function MidweekForm({ onBack }) {
             </button>
             <button
               type="submit"
-              disabled={isLoading || !!successMsg || !collections.ready || loadingWallets || walletList.length === 0}
+              disabled={isLoading || !!successMsg || !canEnter || !attendanceReady || loadingWallets || walletList.length === 0}
               className="flex-[2] px-4 py-3 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
             >
               {isLoading ? "Saving..." : "Save Entry"}

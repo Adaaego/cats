@@ -301,6 +301,8 @@ exports.correctServiceRecord = onCall(async (request) => {
             "sundayOfferingForm" : "midweekOfferingForm"),
           description: field.collectionName, lineItem: field.collectionName,
           serviceType: record.serviceType, eventName: record.eventName || "",
+          ...(record.serviceFormId && record.serviceFormName ?
+            {serviceFormId: record.serviceFormId, serviceFormName: record.serviceFormName} : {}),
           serviceDay: record.serviceDay || new Date(record.date + "T12:00:00Z")
               .toLocaleDateString("en-GB", {weekday: "long", timeZone: "UTC"})});
       }
@@ -340,6 +342,9 @@ exports.correctServiceRecord = onCall(async (request) => {
       reason, editedByUid: uid, editedByName: editor, editedAt: stamp(),
       serviceDate: record.date, serviceType: record.serviceType,
       serviceNumber: record.serviceNumber || "1", ...walletAudit,
+      ...(record.serviceFormId && record.serviceFormName ?
+        {serviceFormId: record.serviceFormId, serviceFormName: record.serviceFormName,
+          eventName: record.eventName || ""} : {}),
       previousTotal: plan.previousTotal / 100, newTotal: plan.nextTotal / 100,
       walletDelta: net / 100, changes});
     const assessmentQueued = queueAssessmentIncome(tx, db, p.organizationId, [record.date]);
