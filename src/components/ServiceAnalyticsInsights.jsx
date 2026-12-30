@@ -8,7 +8,8 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { attendanceGroups, serviceLabel, serviceTitle, SourceDonut, sourceColors,
   ServiceTimelineChart } from "./AnalyticsCharts";
 import { ordinalServiceDate } from "../Lib/parishAnalytics";
-import { chartColors } from "../Lib/embleChartTheme";
+import { chartColors, escapeChartText, valueAxis } from "../Lib/embleChartTheme";
+import EmbleChart from "./EmbleChart";
 
 const n = (value, decimals=0) => value == null ? "—" : Number(value).toLocaleString("en-GH", {
   minimumFractionDigits:decimals, maximumFractionDigits:decimals,
@@ -149,6 +150,107 @@ export function ServiceExplorer({ rows, giving=false }) {
   </section>;
 }
 
+// Use the existing chart tooltip styling and escape labels from service records.
+function givingTooltip(title, rows) {
+  return '<div class="an-echart-tooltip"><strong>' + escapeChartText(title) + "</strong>" +
+    rows.map(([label, value]) => "<div><span>" + escapeChartText(label) +
+      "</span><b>" + escapeChartText(value) + "</b></div>").join("") + "</div>";
+}
+
+// Attendance and collections are distinct measures. Keep both on the same
+// service timeline but on their own zero-based numeric axes. Distinguish the
+// lines with color and shape so the chart remains readable in a printed report.
+function GivingComparisonChart({ rows }) {
+  const attendanceColor = chartColors.male;
+  const givingColor = "#A4782B";
+  const buildOption = useMemo(() => (theme, width) => {
+    const axisNumber = value => Number(value).toLocaleString("en-GH", {
+      maximumFractionDigits: 2,
+    });
+    // Dates remain chronological; same-day services retain distinct slots.
+    const labels = rows.map(row => {
+      const day = new Date(row.date + "T12:00:00Z");
+      const label = day.toLocaleDateString("en-US", {
+        day: "numeric", month: "short", timeZone: "UTC",
+        ...(rows[0]?.date.slice(0, 4) !== rows.at(-1)?.date.slice(0, 4) ? { year: "2-digit" } : {}),
+      });
+      const sameDate = rows.filter(service => service.date === row.date).length > 1;
+      const shortTitle = row.type === "midweek"
+        ? "Midweek" + (row.showServiceNumber ? " " + row.number : "")
+        : serviceTitle(row).replace(/\bservice\b/i, "").replace(/\s+/g, " ").trim();
+      return sameDate ? label + "\n" + shortTitle : label;
+    });
+    const axis = (color, name, count, position) => ({
+      ...valueAxis(theme, axisNumber, count),
+      position,
+      name,
+      nameLocation: "end",
+      nameGap: 12,
+      nameTextStyle: { color, fontSize: 12, fontWeight: 600, align: position === "left" ? "left" : "right" },
+      axisLabel: {
+        color, fontSize: width < 420 ? 10 : 12, margin: 8,
+        formatter: axisNumber,
+      },
+      axisLine: { show: true, lineStyle: { color, opacity: 0.5 } },
+      splitLine: { show: position === "left", lineStyle: { color: theme.colors.line, type: "dashed" } },
+      // Ensure a period containing only zeros still has a usable scale.
+      max: rows.every(row => (count ? row.total : row.collections) === 0) ? 1 : undefined,
+    });
+    return {
+      grid: { left: 7, right: 7, top: 36, bottom: 12, containLabel: true },
+      xAxis: {
+        type: "category", data: rows.map(row => row.id), boundaryGap: rows.length === 1,
+        axisLine: { lineStyle: { color: theme.colors.line } },
+        axisTick: { show: false },
+        axisLabel: {
+          color: theme.colors.muted, fontSize: width < 420 ? 10 : 11,
+          margin: 11, hideOverlap: true, interval: "auto", showMinLabel: true, showMaxLabel: true,
+          formatter: id => labels[rows.findIndex(row => row.id === id)] ?? "",
+          width: width < 420 ? 62 : 102, overflow: "truncate",
+        },
+      },
+      yAxis: [
+        axis(attendanceColor, "Attendance (people)", true, "left"),
+        axis(givingColor, "Giving (GH₵)", false, "right"),
+      ],
+      tooltip: {
+        trigger: "axis", axisPointer: { type: "line", lineStyle: { color: theme.colors.muted, type: "dashed" } },
+        formatter: params => {
+          const index = (Array.isArray(params) ? params[0] : params)?.dataIndex;
+          const row = rows[index];
+          if (!row) return "";
+          return givingTooltip(serviceLabel(row), [
+            ["Attendance", n(row.total) + " people"],
+            ["Giving", cash(row.collections)],
+          ]);
+        },
+      },
+      series: [
+        { id: "attendance", name: "Attendance", type: "line", yAxisIndex: 0,
+          data: rows.map(row => row.total), symbol: "circle", symbolSize: 8,
+          showSymbol: true, smooth: false, connectNulls: false,
+          lineStyle: { color: attendanceColor, width: 3 },
+          itemStyle: { color: attendanceColor, borderColor: theme.colors.surface, borderWidth: 1.5 } },
+        { id: "giving", name: "Giving", type: "line", yAxisIndex: 1,
+          data: rows.map(row => row.collections), symbol: "diamond", symbolSize: 9,
+          showSymbol: true, smooth: false, connectNulls: false,
+          lineStyle: { color: givingColor, width: 3, type: "dashed" },
+          itemStyle: { color: givingColor, borderColor: theme.colors.surface, borderWidth: 1.5 } },
+      ],
+    };
+  }, [rows, attendanceColor, givingColor]);
+
+  return <div className="an-service-chart">
+    <div className="an-legend">
+      <span><i style={{ background: attendanceColor, borderRadius: "50%" }}/>Attendance · left scale</span>
+      <span><i className="an-symbol-diamond" style={{ background: givingColor }}/>Giving · right scale</span>
+    </div>
+    <EmbleChart className="an-chart-frame an-attendance-chart"
+      description="Attendance and giving by service date. The left scale counts people and the right scale measures Ghana cedis. Exact figures appear in the service table."
+      buildOption={buildOption}/>
+  </div>;
+}
+
 export function ServiceHistoryInsights({ rows, giving=false }) {
   const [expanded,setExpanded]=useState(false);
   // Show readable groups of ten services rather than squeezing a year of
@@ -168,7 +270,7 @@ export function ServiceHistoryInsights({ rows, giving=false }) {
   const shown=expanded?tableRows:tableRows.slice(0,10);
   return <section className="an-card an-panel">
     <div className="an-panel-heading"><h3>{giving?"How attendance and giving moved":"Attendance at each service"}</h3>
-      <p>{rows.length>10?"Move through groups of services in the selected period. Exact figures for all services are below.":"Recorded headcounts for each service in the selected period."}{giving?" Read the two lines together: attendance at the top and collections at the bottom, using the same service dates.":""}</p></div>
+      <p>{giving ? "Compare both lines by service date. Attendance is on the left scale and giving is on the right. Follow their direction rather than comparing their heights." : rows.length>10 ? "Move through groups of services in the selected period. Exact figures for all services are below." : "Recorded headcounts for each service in the selected period."}</p></div>
     <div className="an-highlights">
       <div><span>Highest attendance</span><strong>{n(highest.total)} people</strong><small>{serviceLabel(highest)}{giving?" · "+cash(highest.collections):""}</small></div>
       {giving&&<div><span>Highest collections</span><strong>{cash(highestGiving.collections)}</strong><small>{sameGiving?"Same amount at every service":serviceLabel(highestGiving)+" · "+n(highestGiving.total)+" people"}</small></div>}
@@ -179,7 +281,7 @@ export function ServiceHistoryInsights({ rows, giving=false }) {
       <span className="an-note">Services {first+1}–{end} of {rows.length}</span>
       <button type="button" className="an-secondary" disabled={selectedPage===0} onClick={()=>setPage(selectedPage-1)}>Later services <ChevronRight size={16}/></button>
     </div>}
-    <ServiceTimelineChart rows={rows.slice(first,end)} giving={giving}/>
+    {giving ? <GivingComparisonChart rows={rows.slice(first,end)}/> : <ServiceTimelineChart rows={rows.slice(first,end)}/> }
     {rows.length>10&&<p className="an-note">Chart: {serviceLabel(rows[first])} to {serviceLabel(rows[end-1])}.</p>}
     <div className="an-table-wrap">
       <table><thead><tr><th>Date / service</th><th>Men</th><th>Women</th>{showAdultRemainder&&<th>Adults without breakdown</th>}<th>Children</th><th>Total</th>{giving&&<><th>Collections</th><th>Per attendee</th></>}</tr></thead>
