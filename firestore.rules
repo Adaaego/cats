@@ -290,9 +290,13 @@ service cloud.firestore {
             && (d.columns.size() < 2 || d.columns[1] is string)
             && (d.columns.size() < 3 || d.columns[2] is string)
             && d.updatedAt == request.time
-          ) : d.keys().hasOnly(['schemaVersion', 'revision', 'fields', 'updatedAt', 'sexBreakdownEnabled'])
+          ) : d.keys().hasOnly(['schemaVersion', 'revision', 'fields', 'updatedAt', 'sexBreakdownEnabled', 'serviceForms'])
             && d.keys().hasAll(['schemaVersion', 'revision', 'fields', 'updatedAt'])
             && d.schemaVersion == 1
+            && (!d.keys().hasAny(['serviceForms']) || (
+              configId == 'midweekOfferingForm'
+              && d.serviceForms is list && d.serviceForms.size() > 0
+              && d.serviceForms.size() <= 40))
             && d.revision is int && d.revision > 0
             && (attendanceConfig()
               ? attendanceFields(d.fields)
@@ -309,6 +313,7 @@ service cloud.firestore {
         allow update: if supported() && canContribute(organizationId)
           && validConfig()
           && (!attendanceConfig() || resource.data.schemaVersion == 1)
+          && (!resource.data.keys().hasAny(['serviceForms']) || request.resource.data.keys().hasAll(['serviceForms']))
           && request.resource.data.revision == resource.data.revision + 1;
       }
 
