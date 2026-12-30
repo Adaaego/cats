@@ -114,21 +114,22 @@ function wrongWeekday(value, weekday) {
 function describeService(record, date, group, rows, amount, difference) {
   const weekday = WEEKDAYS[calendarDate(date).getUTCDay()];
   const event = record.eventName || "";
-  const eventConflict = !record.serviceFormName && group.id === "midweek" && wrongWeekday(event, weekday);
+  const named = !!record.collectionScheduleMode && !!event;
+  const eventConflict = !named && group.id === "midweek" && wrongWeekday(event, weekday);
   return {
     id: record.id,
     date,
     weekday,
     number: record.serviceNumber || "1",
-    title: group.id === "midweek" ? record.serviceFormName || weekday + " midweek service"
+    title: group.id === "midweek" ? (named ? event : weekday + " midweek service")
       : group.id === "sunday" ? "Sunday service"
-      : event || record.serviceFormName || (group.id === "special" ? "Special service / event" : "Service"),
-    event: group.id === "midweek" && !eventConflict ? event : "",
+      : event || (group.id === "special" ? "Special service / event" : "Service"),
+    event: group.id === "midweek" && !named && !eventConflict ? event : "",
     recordedEvent: eventConflict ? event : "",
     total: amount,
     difference,
     rows: rows.map((row, index) => {
-      const conflict = !record.serviceFormName && group.id === "midweek" && wrongWeekday(row.name, weekday);
+      const conflict = !named && group.id === "midweek" && wrongWeekday(row.name, weekday);
       return {
         ...row,
         key: JSON.stringify([record.id, row.fieldId, row.name, index]),
